@@ -108,28 +108,28 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     description: 'Rides a bottle-cap skateboard. Sees far, moves fast, folds in a straight fight.',
     cost: { plastic: 45, power: 0 }, buildTime: 7, hp: 50, armor: 0, speed: 4.8, radius: 0.38, vision: 14,
     weapon: { shot: 'rifle', damage: 6, cooldown: 0.7, range: 5.5 },
-    vehicle: false, trainedAt: 'barracks', requires: [], hotkey: 'W',
+    vehicle: false, trainedAt: 'barracks', requires: [], hotkey: 'E',
   },
   medic: {
     name: 'Patcher', plural: 'Patchers', role: 'Support: heals infantry',
     description: 'Glues cracked soldiers back together. Follows the squad and heals whoever is hurt nearby.',
     cost: { plastic: 80, power: 0 }, buildTime: 12, hp: 65, armor: 0, speed: 2.8, radius: 0.36, vision: 8,
     weapon: null, heal: { perSecond: 8, range: 4 },
-    vehicle: false, trainedAt: 'barracks', requires: [], hotkey: 'E',
+    vehicle: false, trainedAt: 'barracks', requires: [], hotkey: 'R',
   },
   lobber: {
     name: 'Lobber', plural: 'Lobbers', role: 'Support: long-range splash',
     description: 'Lobs popping caps over the front line. Devastating against packed ants, helpless up close.',
     cost: { plastic: 110, power: 0 }, buildTime: 14, hp: 65, armor: 0, speed: 2.3, radius: 0.38, vision: 9,
     weapon: { shot: 'lob', damage: 30, cooldown: 2.6, range: 9.5, minRange: 2.5, splash: 1.7, projectileSpeed: 9, vsBuilding: 1.5 },
-    vehicle: false, trainedAt: 'barracks', requires: ['depot'], hotkey: 'R',
+    vehicle: false, trainedAt: 'barracks', requires: ['depot'], hotkey: 'T',
   },
   sprayer: {
     name: 'Sprayer', plural: 'Sprayers', role: 'Close-range swarm killer',
     description: 'Carries a pump tank of bug spray. Soaks everything in a short cone.',
     cost: { plastic: 110, power: 25 }, buildTime: 14, hp: 115, armor: 1, speed: 2.4, radius: 0.4, vision: 8,
     weapon: { shot: 'spray', damage: 9, cooldown: 0.4, range: 3.4, splash: 1.3, vsBuilding: 0.7 },
-    vehicle: false, trainedAt: 'barracks', requires: ['power'], hotkey: 'T',
+    vehicle: false, trainedAt: 'barracks', requires: ['power'], hotkey: 'F',
   },
   tank: {
     name: 'Windup Tank', plural: 'Windup Tanks', role: 'Armoured breakthrough',
@@ -185,7 +185,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
   depot: {
     name: 'Depot', role: 'Drop-off point', description: 'Haulers unload here. Place it next to broken toys to shorten the trip.',
     cost: { plastic: 100, power: 0 }, buildTime: 14, hp: 550, armor: 1, size: 3, vision: 8,
-    weapon: null, dropOff: true, trains: [], requires: ['hq'], hotkey: 'D', constructible: true,
+    weapon: null, dropOff: true, trains: [], requires: ['hq'], hotkey: 'E', constructible: true,
   },
   barracks: {
     name: 'Barracks', role: 'Trains infantry', description: 'Trains Troopers, Skaters, Patchers, Lobbers and Sprayers.',
@@ -200,7 +200,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
   workshop: {
     name: 'Workshop', role: 'Builds vehicles', description: 'Assembles Windup Tanks.',
     cost: { plastic: 220, power: 40 }, buildTime: 28, hp: 950, armor: 1, size: 4, vision: 8,
-    weapon: null, dropOff: false, trains: ['tank'], requires: ['barracks', 'power'], hotkey: 'W', constructible: true,
+    weapon: null, dropOff: false, trains: ['tank'], requires: ['barracks', 'power'], hotkey: 'K', constructible: true,
   },
   barricade: {
     name: 'Barricade', role: 'Blocks a path', description: 'Popsicle-stick wall. Place several in a row to slow a rush.',

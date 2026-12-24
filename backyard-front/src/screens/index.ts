@@ -1,17 +1,466 @@
-import type { CreateScreens } from '../shared/ui';
+import './screens.css';
+import { carefulLimit, medalsFor } from '../campaign/progress';
+import { BUILDING_DEFS, UNIT_DEFS } from '../shared/catalog';
+import type { MissionDef, ObjectiveView } from '../shared/mission';
+import { MISSION_COUNT, type Settings } from '../shared/save';
+import type { UnitType } from '../shared/types';
+import type { CreateScreens, MissionResult, Screens } from '../shared/ui';
+import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, buildKeys, defeatTips, firstSeen, trainKeys, type ControlRow } from './content';
+import { drawDiagram } from './diagram';
+import { button, formatTime, h } from './dom';
+import { moveFocus } from './focus';
+import { medalPips, partArt } from './parts';
+import { buildSprue } from './sprue';
 
-/** Placeholder menus; replaced by the campaign workstream. */
-export const createScreens: CreateScreens = (host, missions, _progress, handlers) => {
-  const show = (html: string) => { host.innerHTML = `<div style="padding:40px">${html}</div>`; };
-  const on = (sel: string, fn: () => void) => host.querySelector(sel)?.addEventListener('click', fn);
-  return {
-    get visible() { return host.childElementCount > 0; },
-    showMainMenu() { show('<h1>Backyard Front</h1><button id="go">Play</button>'); on('#go', () => handlers.openMission(1)); },
-    showMissionSelect() { this.showMainMenu(); },
-    showBriefing(m) { show(`<h1>${m.title}</h1><button id="go">Start</button>`); on('#go', () => handlers.startMission(m.id)); },
-    showPause() { show('<h1>Paused</h1><button id="go">Resume</button>'); on('#go', () => handlers.resume()); },
-    showResult(r) { show(`<h1>${r.outcome}</h1>`); },
-    showCampaignComplete() { show(`<h1>${missions.length} missions done</h1>`); },
-    hide() { host.innerHTML = ''; },
+type ScreenName =
+  | 'main-menu'
+  | 'mission-select'
+  | 'briefing'
+  | 'pause'
+  | 'victory'
+  | 'defeat'
+  | 'campaign-complete'
+  | 'settings'
+  | 'how-to-play';
+
+/** Every menu, printed on the kit's instruction sheet. Plain DOM, no framework. */
+export const createScreens: CreateScreens = (host, missions, progress, handlers) => {
+  let current: HTMLElement | null = null;
+  /** What Esc does on the current screen. */
+  let escape: (() => void) | null = null;
+  let onResize: (() => void) | null = null;
+
+  const mission = (id: number) => missions.find((m) => m.id === id);
+  const hasProgress = () => progress.data.unlocked > 1 || Object.values(progress.data.missions).some((r) => r.attempts > 0);
+  const totalMedals = () => Object.values(progress.data.missions).reduce((n, r) => n + r.medals, 0);
+  const wins = () => Object.values(progress.data.missions).filter((r) => r.completed).length;
+
+  function show(name: ScreenName, layout: string, content: (Node | null)[], options: { onEscape?: () => void; focus?: string; label: string }): HTMLElement {
+    hide();
+    const sheet = h('section', { class: `sheet ${layout}`, role: 'dialog', 'aria-label': options.label }, content);
+    current = h('div', { class: `screen screen-${name}`, 'data-screen': name }, sheet);
+    escape = options.onEscape ?? null;
+    host.append(current);
+    const first = current.querySelector<HTMLElement>(options.focus ?? '.btn-primary') ?? current.querySelector<HTMLElement>('button');
+    first?.focus({ preventScroll: true });
+    return current;
+  }
+
+  function hide(): void {
+    current?.remove();
+    current = null;
+    escape = null;
+    onResize = null;
+  }
+
+  addEventListener('keydown', (e) => {
+    if (!current || e.repeat && e.key === 'Escape') return;
+    if (e.key === 'Escape' && escape) {
+      e.preventDefault();
+      escape();
+    } else if (e.key.startsWith('Arrow') && moveFocus(current, e.key, e.target)) {
+      e.preventDefault();
+    }
+  });
+  addEventListener('resize', () => onResize?.());
+
+  // --- Main menu -----------------------------------------------------------
+
+  function mainMenu(): void {
+    const { data } = progress;
+    const next = mission(Math.min(data.unlocked, missions.length)) ?? missions[0];
+    const done = data.campaignComplete;
+    const menu = h('nav.menu-list');
+    if (done) {
+      menu.append(button('campaign-complete', 'Finished kit', campaignComplete, 'primary', `${totalMedals()} of ${MISSION_COUNT * 3} medals`));
+    } else if (hasProgress()) {
+      menu.append(button('continue', 'Continue', () => handlers.openMission(next.id), 'primary', `Mission ${next.id}: ${next.title}`));
+    } else {
+      menu.append(button('new-campaign', 'New campaign', () => handlers.openMission(1), 'primary', `Mission 1: ${missions[0].title}`));
+    }
+    menu.append(
+      button('mission-select', 'Mission select', missionSelect),
+      button('how-to-play', 'How to play', () => howToPlay(mainMenu)),
+      button('settings', 'Settings', () => settingsScreen(mainMenu)),
+    );
+    if (hasProgress()) menu.append(button('reset-progress', 'Reset progress', confirmReset, 'quiet'));
+
+    show(
+      'main-menu',
+      'sheet-menu',
+      [
+        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Fifteen missions. Some assembly required.')),
+        menu,
+        h('footer.menu-foot', null, partArt(done ? MISSION_COUNT : next.id, wins() >= next.id), h('p', null, h('strong', null, `${wins()} of ${missions.length}`), ` missions won`, h('br'), h('strong', null, totalMedals()), ' medals earned')),
+      ],
+      { label: 'Main menu' },
+    );
+  }
+
+  function confirmReset(): void {
+    show(
+      'main-menu',
+      'sheet-small',
+      [
+        h('h2', null, 'Reset progress?'),
+        h('p', null, 'Missions 2 to 15 lock again, and all medals and best times are deleted. Your settings stay as they are. This cannot be undone.'),
+        h('div.actions', null,
+          button('confirm-reset', 'Reset progress', () => {
+            progress.reset();
+            mainMenu();
+          }, 'primary'),
+          button('back', 'Keep my progress', mainMenu)),
+      ],
+      { label: 'Reset progress', onEscape: mainMenu, focus: '[data-action="back"]' },
+    );
+  }
+
+  // --- Mission select ------------------------------------------------------
+
+  function missionSelect(): void {
+    const info = h('aside.part-info', { 'aria-live': 'polite' });
+    const describe = (id: number) => {
+      const m = mission(id);
+      if (!m) return;
+      const r = progress.data.missions[id];
+      const open = progress.isUnlocked(id);
+      info.replaceChildren(
+        h('p.part-number', null, `Mission ${id}`),
+        h('h3', null, m.title),
+        h('p.part-focus', null, m.focus),
+        ...(open
+          ? [
+              h('p', null, m.briefing.situation),
+              h('dl.facts', null,
+                h('div', null, h('dt', null, 'Best time'), h('dd', null, r?.bestTime ? formatTime(r.bestTime) : 'Not won yet')),
+                h('div', null, h('dt', null, 'Medals'), h('dd', null, medalPips(r?.medals ?? 0))),
+                h('div', null, h('dt', null, 'Attempts'), h('dd', null, r?.attempts ?? 0))),
+              h('p.fine', null, medalRule(m)),
+            ]
+          : [h('p', null, `Still on the frame. Win mission ${id - 1} to clip this part out.`)]),
+      );
+    };
+    const newest = Math.min(progress.data.unlocked, missions.length);
+    show(
+      'mission-select',
+      'sheet-wide sheet-select',
+      [
+        h('header.sheet-head', null, h('h2', null, 'Mission select'), h('p', null, `${wins()} of ${missions.length} parts assembled`)),
+        h('div.select-body', null, buildSprue(missions, progress, { open: (id) => handlers.openMission(id), describe }), info),
+        h('div.actions', null, button('back', 'Main menu', () => handlers.quitToMenu())),
+      ],
+      { label: 'Mission select', onEscape: () => handlers.quitToMenu(), focus: `[data-mission="${newest}"]` },
+    );
+    describe(newest);
+  }
+
+  const medalRule = (m: MissionDef) =>
+    `Medals: one for winning, one for winning within ${formatTime(m.parTime)}, one for losing ${carefulLimit(m.id)} units or fewer.`;
+
+  // --- Briefing ------------------------------------------------------------
+
+  function briefing(m: MissionDef): void {
+    const canvas = h('canvas.plan', { role: 'img', 'aria-label': `Map of ${m.title}` });
+    const frame = h('div.plan-frame', null, canvas);
+    const fresh = firstSeen(m, missions);
+    const difficulty = DIFFICULTIES.find((d) => d.id === progress.data.settings.difficulty)!.name;
+    const back = () => handlers.quitToMissions();
+    const root = show(
+      'briefing',
+      'sheet-wide sheet-briefing',
+      [
+        h('header.sheet-head', null, h('h2', null, m.title), h('p', null, `Mission ${m.id} of ${missions.length}: ${m.focus}`)),
+        h('div.briefing-body', null,
+          h('div.briefing-text', null,
+            h('p.lead', null, m.briefing.situation),
+            h('ol.steps', null, m.briefing.orders.map((o, i) => h('li', null, h('span.step-no', { 'aria-hidden': 'true' }, i + 1), h('span', null, o)))),
+            h('div.advice', null, h('h3', null, 'Before you start'), h('ul', null, m.briefing.advice.map((a) => h('li', null, a))))),
+          h('div.briefing-map', null,
+            frame,
+            h('ul.legend', null,
+              legend('start', 'Your squad'),
+              m.start.buildings.some((b) => !['nest', 'burrow', 'mound'].includes(b.building)) ? legend('base', 'Friendly base') : null,
+              legend('goal', 'Objective'),
+              m.start.nodes.some((n) => n.node !== 'crumbs' && n.node !== 'batteryPack') ? legend('plastic', 'Plastic') : null,
+              m.start.nodes.some((n) => n.node === 'batteryPack') ? legend('battery', 'Batteries') : null,
+              m.ants.waves.length ? legend('ants', 'Expected ants') : null))),
+        h('div.parts-bag', null,
+          bagSection('In the bag', startingForce(m)),
+          fresh.length ? bagSection('New in this mission', fresh) : null,
+          h('p.fine', null, medalRule(m), ` Difficulty: ${difficulty}.`)),
+        h('div.actions', null, button('start-mission', 'Start mission', () => handlers.startMission(m.id), 'primary'), button('back', 'Mission select', back)),
+      ],
+      { label: `Briefing: ${m.title}`, onEscape: back },
+    );
+    const draw = () => {
+      if (!root.isConnected) return;
+      canvas.style.width = canvas.style.height = '0';
+      drawDiagram(canvas, m, frame.clientWidth, frame.clientHeight);
+    };
+    onResize = draw;
+    draw();
+    // Labels need the bundled font; redraw once if it was still loading.
+    if (document.fonts && !document.fonts.check(`600 14px 'Barlow Condensed'`)) void document.fonts.load(`600 14px 'Barlow Condensed'`).then(draw);
+  }
+
+  const legend = (kind: string, text: string) => h('li', null, h('span', { class: `key key-${kind}`, 'aria-hidden': 'true' }), text);
+  const bagSection = (title: string, items: string[]) => h('div.bag', null, h('h3', null, title), h('ul', null, items.map((i) => h('li', null, i))));
+
+  function startingForce(m: MissionDef): string[] {
+    const counts = new Map<UnitType, number>();
+    for (const u of m.start.units) {
+      if (u.stranded || !['player', undefined].includes(u.faction) || UNIT_DEFS[u.unit].role === '' || u.unit.startsWith('ant')) continue;
+      counts.set(u.unit, (counts.get(u.unit) ?? 0) + (u.count ?? 1));
+    }
+    const units = [...counts].map(([type, n]) => `${n} ${n === 1 ? UNIT_DEFS[type].name : UNIT_DEFS[type].plural}`);
+    const buildings = m.start.buildings.filter((b) => (b.faction ?? 'player') === 'player' && !['nest', 'burrow', 'mound'].includes(b.building)).map((b) => BUILDING_DEFS[b.building].name);
+    const stock = [m.start.plastic ? `${m.start.plastic} plastic` : '', m.start.power ? `${m.start.power} power` : ''].filter(Boolean);
+    return [...new Set(buildings), ...units, ...stock];
+  }
+
+  // --- Pause ---------------------------------------------------------------
+
+  function pause(m: MissionDef, objectives: readonly ObjectiveView[]): void {
+    const again = () => pause(m, objectives);
+    show(
+      'pause',
+      'sheet-pause',
+      [
+        h('header.sheet-head', null, h('h2', null, 'Paused'), h('p', null, `Mission ${m.id}: ${m.title}`)),
+        h('div.pause-body', null,
+          h('div.pause-actions', null,
+            button('resume', 'Resume', () => handlers.resume(), 'primary'),
+            button('restart', 'Restart mission', () => handlers.restart()),
+            button('how-to-play', 'How to play', () => howToPlay(again)),
+            button('settings', 'Settings', () => settingsScreen(again)),
+            button('quit-missions', 'Quit to mission select', () => handlers.quitToMissions()),
+            button('quit-menu', 'Quit to main menu', () => handlers.quitToMenu())),
+          h('div.pause-goals', null, h('h3', null, 'Objectives'), objectiveList(objectives))),
+      ],
+      { label: 'Paused', onEscape: () => handlers.resume() },
+    );
+  }
+
+  function objectiveList(objectives: readonly ObjectiveView[]): HTMLElement {
+    return h('ul.goals', null,
+      objectives.filter((o) => o.status !== 'hidden').map((o) =>
+        h('li', { class: `goal goal-${o.status}` },
+          h('span.goal-box', { role: 'img', 'aria-label': o.status === 'complete' ? 'Complete' : o.status === 'failed' ? 'Failed' : 'Open' }),
+          h('span', null, o.text, o.optional ? h('em', null, ' (optional)') : null, progressText(o)))));
+  }
+
+  function progressText(o: ObjectiveView): HTMLElement | null {
+    if (!o.progress || o.status !== 'active' || (o.progress.unit === 'count' && o.progress.target === 1)) return null;
+    const { current: n, target, unit } = o.progress;
+    const text = unit === 'time' ? `${formatTime(n)} / ${formatTime(target)}` : `${Math.floor(n)} / ${target}${unit === 'count' ? '' : ` ${unit}`}`;
+    return h('span.goal-progress', null, text);
+  }
+
+  // --- Result --------------------------------------------------------------
+
+  function result(r: MissionResult): void {
+    if (r.outcome === 'victory') victory(r);
+    else defeat(r);
+  }
+
+  function statsTable(r: MissionResult): HTMLElement {
+    const row = (label: string, value: string | number) => h('div', null, h('dt', null, label), h('dd', null, value));
+    return h('dl.facts', null,
+      row('Time', formatTime(r.time)),
+      row('Ants beaten', r.stats.antsKilled),
+      row('Units trained', r.stats.unitsTrained),
+      row('Units lost', r.stats.unitsLost),
+      row('Structures built', r.stats.buildingsBuilt),
+      row('Structures lost', r.stats.buildingsLost));
+  }
+
+  function victory(r: MissionResult): void {
+    const m = r.mission;
+    const next = mission(m.id + 1);
+    const earned = medalsFor(m.id, { time: r.time, par: m.parTime, unitsLost: r.stats.unitsLost });
+    const medal = (won: boolean, name: string, rule: string) =>
+      h('li', { class: won ? 'medal on' : 'medal' }, h('span.pip', { role: 'img', 'aria-label': won ? 'Earned' : 'Not earned' }), h('span', null, h('strong', null, name), h('br'), rule));
+    show(
+      'victory',
+      'sheet-result',
+      [
+        h('header.sheet-head', null, h('h2', null, 'Mission complete'), h('p', null, `Mission ${m.id}: ${m.title}`)),
+        h('div.result-body', null,
+          h('div.result-part', null,
+            partArt(m.id, true),
+            h('ul.medals', null,
+              medal(earned.won, 'Assembled', 'Mission won'),
+              medal(earned.swift, 'Swift', `Within ${formatTime(m.parTime)}`),
+              medal(earned.careful, 'Careful', `${carefulLimit(m.id)} units lost or fewer`))),
+          h('div.result-text', null,
+            h('p.lead', null, m.debrief),
+            statsTable(r),
+            r.newBest ? h('p.note', null, 'New best time.') : null,
+            r.unlocked && next ? h('p.unlock', null, partArt(next.id, false), h('span', null, h('strong', null, `Mission ${next.id} unlocked: `), next.title)) : null)),
+        h('div.actions', null,
+          next
+            ? button('next-mission', 'Next mission', () => handlers.openMission(next.id), 'primary', next.title)
+            : button('next-mission', 'Finish the campaign', campaignComplete, 'primary'),
+          button('replay', 'Replay', () => handlers.restart()),
+          button('mission-select', 'Mission select', () => handlers.quitToMissions())),
+      ],
+      { label: 'Mission complete' },
+    );
+  }
+
+  function defeat(r: MissionResult): void {
+    const m = r.mission;
+    show(
+      'defeat',
+      'sheet-result',
+      [
+        h('header.sheet-head.head-bad', null, h('h2', null, 'Mission failed'), h('p', null, `Mission ${m.id}: ${m.title}`)),
+        h('div.result-body', null,
+          h('div.result-part.broken', null, partArt(m.id, false)),
+          h('div.result-text', null,
+            h('p.lead', null, r.reason),
+            h('div.advice', null, h('h3', null, 'Next time'), h('p', null, defeatTips(m, { ...r.stats, time: r.time }))),
+            h('h3', null, 'Where you got to'),
+            objectiveList(r.objectives),
+            statsTable(r))),
+        h('div.actions', null,
+          button('retry', 'Retry mission', () => handlers.restart(), 'primary'),
+          button('mission-select', 'Mission select', () => handlers.quitToMissions())),
+      ],
+      { label: 'Mission failed' },
+    );
+  }
+
+  // --- Campaign complete ---------------------------------------------------
+
+  function campaignComplete(): void {
+    const records = Object.values(progress.data.missions).filter((r) => r.completed);
+    const time = records.reduce((n, r) => n + (r.bestTime ?? 0), 0);
+    const attempts = Object.values(progress.data.missions).reduce((n, r) => n + r.attempts, 0);
+    const medals = totalMedals();
+    const row = (label: string, value: string | number) => h('div', null, h('dt', null, label), h('dd', null, value));
+    show(
+      'campaign-complete',
+      'sheet-wide sheet-complete',
+      [
+        h('header.sheet-head', null, h('h2', null, 'The backyard is ours'), h('p', null, 'Campaign complete')),
+        h('ol.shelf', null, missions.map((m) => h('li', null, partArt(m.id, true), h('span', null, m.title), medalPips(progress.data.missions[m.id]?.medals ?? 0)))),
+        h('div.complete-text', null,
+          h('div', null,
+            h('p.lead', null, 'The nest gate is shut, the frame is empty and every part has found its place. The ants have moved to the neighbour’s garden, where they are said to be very happy.'),
+            h('p', null, medals === MISSION_COUNT * 3
+              ? 'Every medal earned. Colonel Resin has asked for a larger shelf.'
+              : `Colonel Resin sends his thanks and a small reminder: ${MISSION_COUNT * 3 - medals} ${MISSION_COUNT * 3 - medals === 1 ? 'medal is' : 'medals are'} still in the box. Any mission can be replayed.`)),
+          h('dl.facts', null,
+            row('Missions won', `${records.length} of ${MISSION_COUNT}`),
+            row('Medals', `${medals} of ${MISSION_COUNT * 3}`),
+            row('Best times, added up', formatTime(time)),
+            row('Attempts', attempts))),
+        h('div.actions', null,
+          button('mission-select', 'Mission select', () => handlers.quitToMissions(), 'primary'),
+          button('quit-menu', 'Main menu', () => handlers.quitToMenu())),
+      ],
+      { label: 'Campaign complete', onEscape: () => handlers.quitToMenu() },
+    );
+  }
+
+  // --- Settings ------------------------------------------------------------
+
+  function settingsScreen(back: () => void): void {
+    const s = () => progress.data.settings;
+    const apply = (patch: Partial<Settings>) => {
+      progress.updateSettings(patch);
+      handlers.settingsChanged(s());
+    };
+    const row = (label: string, control: Node, note?: string) => h('div.setting', null, h('span.setting-label', null, label, note ? h('small', null, note) : null), control);
+    const slider = (key: 'masterVolume' | 'effectsVolume' | 'ambienceVolume' | 'cameraSpeed', label: string, min: number, max: number, step: number) => {
+      const format = (v: number) => `${Math.round(v * 100)}%`;
+      const out = h('output', null, format(s()[key]));
+      const input = h('input', {
+        type: 'range', min, max, step, value: s()[key], 'aria-label': label,
+        oninput: (e) => {
+          const v = Number((e.target as HTMLInputElement).value);
+          out.textContent = format(v);
+          apply({ [key]: v });
+        },
+      });
+      return row(label, h('span.slider', null, input, out));
+    };
+    const choice = <K extends 'quality' | 'healthBars' | 'edgeScroll' | 'showTips'>(key: K, label: string, options: [Settings[K], string][], note?: string) => {
+      const buttons = options.map(([value, text]) =>
+        h('button', { type: 'button', class: 'seg', 'aria-pressed': String(s()[key] === value), onclick: () => {
+          apply({ [key]: value } as Partial<Settings>);
+          buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === value)));
+        } }, text));
+      return row(label, h('span.segments', { role: 'group', 'aria-label': label }, buttons), note);
+    };
+    const cards = DIFFICULTIES.map((d) =>
+      h('button', { type: 'button', class: 'difficulty', 'data-difficulty': d.id, 'aria-pressed': String(s().difficulty === d.id), onclick: () => {
+        apply({ difficulty: d.id });
+        cards.forEach((c, i) => c.setAttribute('aria-pressed', String(DIFFICULTIES[i].id === d.id)));
+      } }, h('strong', null, d.name), h('span', null, d.text)));
+
+    show(
+      'settings',
+      'sheet-settings',
+      [
+        h('header.sheet-head', null, h('h2', null, 'Settings'), h('p', null, 'Saved as you change them')),
+        h('div.settings-body', null,
+          h('section.settings-difficulty', null, h('h3', null, 'Difficulty'), h('div.difficulties', { role: 'group', 'aria-label': 'Difficulty' }, cards), h('p.fine', null, 'Takes effect the next time a mission starts. Medals count the same on every level.')),
+          h('section', null, h('h3', null, 'Sound'), slider('masterVolume', 'Master volume', 0, 1, 0.05), slider('effectsVolume', 'Effects', 0, 1, 0.05), slider('ambienceVolume', 'Ambience', 0, 1, 0.05)),
+          h('section', null, h('h3', null, 'Camera'), slider('cameraSpeed', 'Camera speed', 0.5, 2, 0.1), choice('edgeScroll', 'Move at screen edge', [[true, 'On'], [false, 'Off']])),
+          h('section', null, h('h3', null, 'Display'),
+            choice('healthBars', 'Health bars', [['damaged', 'Hurt or selected'], ['always', 'Always']]),
+            choice('showTips', 'Tutorial tips', [[true, 'On'], [false, 'Off']]),
+            choice('quality', 'Graphics', [['high', 'High'], ['low', 'Low']], 'Choose Low if the picture stutters.'))),
+        h('div.actions', null, button('back', 'Back', back, 'primary')),
+      ],
+      { label: 'Settings', onEscape: back },
+    );
+  }
+
+  // --- How to play ---------------------------------------------------------
+
+  function howToPlay(back: () => void, tab: 'basics' | 'controls' | 'ants' = 'basics'): void {
+    const keys = (row: ControlRow) =>
+      h('li', null,
+        h('span.keys', null, row[0].map((k) => (k === '|' ? h('i', null, 'or') : h('kbd', null, k)))),
+        h('span', null, row[1]));
+    const panel = {
+      basics: () => h('ol.basics', null, BASICS.map((b, i) => h('li', null, h('span.step-no', { 'aria-hidden': 'true' }, i + 1), h('div', null, h('h3', null, b.title), h('p', null, b.text))))),
+      controls: () => {
+        const [camera, selecting, orders] = CONTROLS.map((c) => [h('h3', null, c.title), h('ul.keylist', null, c.rows.map(keys))]);
+        const building = [h('h3', null, 'Building: B, then'), h('ul.keylist.two', null, buildKeys().map(keys))];
+        const training = [h('h3', null, 'Training'), ...trainKeys().map((t) => h('div.train', null, h('span', null, t.at), h('ul.keylist.inline', null, t.rows.map(keys))))];
+        return h('div.controls', null, h('section', null, camera, building), h('section', null, selecting), h('section', null, orders, training));
+      },
+      ants: () => h('ul.guide', null, FIELD_GUIDE.map((g) => h('li', null, h('h3', null, UNIT_DEFS[g.ant].name), h('p', null, UNIT_DEFS[g.ant].description), h('p.answer', null, g.answer)))),
+    }[tab]();
+    const tabButton = (id: typeof tab, label: string) =>
+      h('button', { type: 'button', role: 'tab', class: 'tab', 'data-tab': id, 'aria-selected': String(id === tab), onclick: () => howToPlay(back, id) }, label);
+    show(
+      'how-to-play',
+      'sheet-wide sheet-howto',
+      [
+        h('header.sheet-head', null, h('h2', null, 'How to play'), h('div.tabs', { role: 'tablist' }, tabButton('basics', 'Basics'), tabButton('controls', 'Controls'), tabButton('ants', 'Know your ants'))),
+        h('div.howto-body', null, panel),
+        h('div.actions', null, button('back', 'Back', back, 'primary')),
+      ],
+      { label: 'How to play', onEscape: back, focus: `[data-tab="${tab}"]` },
+    );
+  }
+
+  const api: Screens = {
+    get visible() {
+      return current !== null;
+    },
+    showMainMenu: mainMenu,
+    showMissionSelect: missionSelect,
+    showBriefing: briefing,
+    showPause: pause,
+    showResult: result,
+    showCampaignComplete: campaignComplete,
+    hide,
   };
+  return api;
 };

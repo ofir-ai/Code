@@ -1,0 +1,70 @@
+import { h, svg } from './dom';
+
+/**
+ * The fifteen kit parts, one per mission, drawn in a 100 x 80 box. Classes:
+ * a/b/c are surfaces, l is a raised line. On the sprue they are all one colour
+ * of plastic; a finished part is painted.
+ */
+const PARTS: string[] = [
+  // 1 sandbox bucket
+  `<path class="l" d="M27 25C29 4 71 4 73 25" fill="none"/><path class="a" d="M29 28h42l-6 45H35z"/><rect class="b" x="24" y="21" width="52" height="10" rx="3"/><path class="l" d="M41 40l2 24M59 40l-2 24" fill="none"/>`,
+  // 2 flowerpot
+  `<path class="c" d="M50 32C48 18 34 12 27 13c0 11 10 18 23 19zM50 32c0-16 14-26 25-25 1 14-9 24-25 25z"/><path class="l" d="M50 40V22" fill="none"/><path class="a" d="M32 44h36l-5 30H37z"/><rect class="b" x="27" y="34" width="46" height="12" rx="2"/>`,
+  // 3 stepping stones
+  `<path class="a" d="M4 62c0-9 9-13 19-12 10 0 16 5 15 12-1 8-9 11-18 11S4 69 4 62z"/><path class="b" d="M31 41c0-8 9-12 20-11 11 0 17 5 16 12-1 8-10 11-19 10-9 0-17-4-17-11z"/><path class="a" d="M62 20c0-8 8-12 17-11 10 0 16 5 15 11-1 8-9 10-17 10S62 27 62 20z"/><path class="l" d="M13 61l9-4 8 4M42 41l8-5 8 4M72 19l8-3 6 4" fill="none"/>`,
+  // 4 garden hose
+  `<path class="a" d="M46 12a30 30 0 100 60 30 30 0 000-60zm0 14a16 16 0 110 32 16 16 0 010-32z" fill-rule="evenodd"/><path class="l" d="M46 19a23 23 0 100 46 23 23 0 000-46z" fill="none"/><path class="a" d="M46 60h34v12H46z"/><path class="b" d="M78 57h8l10-3v24l-10-3h-8z"/>`,
+  // 5 toy blocks
+  `<rect class="a" x="16" y="44" width="30" height="30" rx="2"/><rect class="b" x="54" y="44" width="30" height="30" rx="2"/><rect class="c" x="35" y="12" width="30" height="30" rx="2"/><path class="l" d="M23 51h16v16H23zM61 51l16 16M77 51L61 67M50 19l9 16H41z" fill="none"/>`,
+  // 6 garden bench
+  `<rect class="a" x="8" y="10" width="84" height="9" rx="2"/><rect class="a" x="8" y="23" width="84" height="9" rx="2"/><rect class="b" x="4" y="42" width="92" height="9" rx="2"/><path class="c" d="M14 8h7v66h-7zM79 8h7v66h-7z"/><path class="l" d="M21 60h58" fill="none"/>`,
+  // 7 tall grass
+  `<path class="a" d="M46 76C44 48 46 26 56 4c2 24-1 48 0 72z"/><path class="b" d="M34 76C33 54 26 36 12 24c4 20 10 34 12 52zM66 76c0-22 8-38 24-50-6 18-12 32-13 50z"/><path class="c" d="M22 76C20 64 14 56 4 52c4 10 7 16 8 24zM78 76c2-10 8-18 18-22-4 10-6 16-7 22zM38 76c-1-16-1-28-6-40 10 10 15 24 15 40z"/>`,
+  // 8 sprinkler
+  `<path class="a" d="M43 40h14v24H43z"/><path class="b" d="M26 64h48l6 10H20z"/><path class="a" d="M24 30h52v8H24z"/><circle class="b" cx="50" cy="34" r="8"/><path class="l" d="M22 26C16 14 10 12 4 16M78 26c6-12 12-14 18-10M34 22C32 10 26 5 20 4M66 22c2-12 8-17 14-18" fill="none"/>`,
+  // 9 compost: apple core
+  `<path class="b" d="M30 14c12-6 28-6 40 0-3 12-12 16-12 26s9 15 12 26c-12 7-28 7-40 0 3-11 12-16 12-26s-9-14-12-26z"/><path class="a" d="M26 12c14-9 34-9 48 0-1 5-3 8-6 11-10-5-26-5-36 0-3-3-5-6-6-11zM26 68c1-4 3-8 6-11 10 5 26 5 36 0 3 3 5 7 6 11-14 9-34 9-48 0z"/><path class="c" d="M50 32c4 4 4 10 0 15-4-5-4-11 0-15z"/><path class="l" d="M50 8c0-4 2-6 5-7" fill="none"/>`,
+  // 10 stranded soldier, waving
+  `<ellipse class="b" cx="50" cy="72" rx="26" ry="6"/><path class="a" d="M40 70l4-24-2-16 6-4h8l5 5 9-19 6 3-9 24-7 4-2 9 8 18h-8l-8-15-3 15z"/><circle class="a" cx="51" cy="19" r="7"/><path class="b" d="M41 18a10 10 0 0120 0h3v3H38v-3z"/><path class="c" d="M28 32l16-2v5l-16 3z"/>`,
+  // 11 planter box
+  `<path class="c" d="M16 40c-6-14 6-22 12-14 2-14 18-14 18-1 8-9 20-2 16 8 8-8 24-2 18 8z"/><rect class="a" x="8" y="40" width="84" height="26" rx="2"/><path class="b" d="M4 38h92v8H4zM14 66h10v8H14zM76 66h10v8H76z"/><path class="l" d="M8 56h84" fill="none"/>`,
+  // 12 light post
+  `<path class="c" d="M36 30L12 74h76L64 30z"/><path class="a" d="M46 28h8v46h-8z"/><path class="b" d="M34 12h32l-5 18H39z"/><path class="a" d="M38 6h24v6H38zM36 72h28v5H36z"/><path class="l" d="M44 16v10M56 16v10" fill="none"/>`,
+  // 13 anthill
+  `<path class="a" d="M4 74c12-6 20-20 28-38 3-7 10-9 18-9s15 2 18 9c8 18 16 32 28 38z"/><ellipse class="c" cx="50" cy="34" rx="13" ry="6"/><path class="b" d="M34 58a5 5 0 0110-2 6 5 0 0112 0 5 5 0 0110 2 5 5 0 01-10 2 6 5 0 01-12 0 5 5 0 01-10-2z"/><path class="l" d="M42 62l-4 7M50 63v7M58 62l4 7M36 54l-6-5M64 54l6-5" fill="none"/>`,
+  // 14 outpost under siege
+  `<path class="b" d="M52 8l28 9-28 9z"/><path class="c" d="M48 6h5v38h-5z"/><path class="a" d="M8 60h26v14H8zM37 60h26v14H37zM66 60h26v14H66zM22 44h26v14H22zM52 44h26v14H52z"/><path class="l" d="M14 67h12M44 67h12M73 67h12M29 51h12M59 51h12" fill="none"/>`,
+  // 15 nest gate
+  `<path class="a" d="M6 76V46C6 20 26 4 50 4s44 16 44 42v30H74V48c0-14-10-24-24-24S26 34 26 48v28z"/><path class="b" d="M38 48c0-9 5-14 12-14s12 5 12 14-5 14-12 14-12-5-12-14z"/><path class="c" d="M42 58c-8 3-9 11-2 17l4-3c-3-4-2-7 3-10zM58 58c8 3 9 11 2 17l-4-3c3-4 2-7-3-10z"/><path class="l" d="M44 36l-6-8M56 36l6-8M16 44c1-14 10-24 20-28" fill="none"/>`,
+];
+
+/** Paint for finished parts: surfaces a, b, c. */
+const PAINT: [string, string, string][] = [
+  ['#c4372c', '#e8641b', '#f2b92e'],
+  ['#b8623a', '#8f4526', '#668a3d'],
+  ['#9a9a8e', '#b6b5a6', '#7d7d72'],
+  ['#4f8a3a', '#f2b92e', '#3f8fc4'],
+  ['#c4372c', '#3f8fc4', '#f2b92e'],
+  ['#a5733f', '#8a5a2c', '#55583f'],
+  ['#668a3d', '#4f6b2f', '#8fb052'],
+  ['#8f9aa0', '#55606a', '#3f8fc4'],
+  ['#c4372c', '#ead9a4', '#5a3a1f'],
+  ['#668a3d', '#4f6b2f', '#3a3f2c'],
+  ['#a5733f', '#8a5a2c', '#668a3d'],
+  ['#55606a', '#f2b92e', '#f8e3a0'],
+  ['#8a5a36', '#2a211c', '#4a3020'],
+  ['#c2a878', '#e8641b', '#55583f'],
+  ['#7a5a42', '#2a211c', '#c4372c'],
+];
+
+/** `paint` shows the finished look; otherwise the part keeps the sprue's plastic. */
+export function partArt(mission: number, paint: boolean): SVGSVGElement {
+  const el = svg('0 0 100 80', PARTS[mission - 1] ?? PARTS[0], `part-art${paint ? ' painted' : ''}`);
+  if (paint) ['a', 'b', 'c'].forEach((k, i) => el.style.setProperty(`--part-${k}`, PAINT[(mission - 1) % PAINT.length][i]));
+  return el;
+}
+
+/** Row of three round medals; `earned` of them filled. */
+export function medalPips(earned: number): HTMLElement {
+  return h('span.pips', { role: 'img', 'aria-label': `${earned} of 3 medals` }, [0, 1, 2].map((i) => h('span', { class: i < earned ? 'pip on' : 'pip' })));
+}

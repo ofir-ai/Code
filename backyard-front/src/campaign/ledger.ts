@@ -1,0 +1,195 @@
+import type { SimEvent } from '../shared/events';
+import type { MissionDef } from '../shared/mission';
+import type { BuildingState, EntityId, SimState, UnitState } from '../shared/types';
+
+interface TagRecord {
+  /** Every entity that ever carried the tag. */
+  seen: Set<EntityId>;
+  dead: Set<EntityId>;
+}
+
+/**
+ * Remembers what happened so far in a mission: who died, which waves broke,
+ * which convoy trucks made it. Objectives, triggers and defeat rules all read
+ * from here, so an event is interpreted in exactly one place.
+ */
+export class Ledger {
+  readonly objectiveDoneAt = new Map<string, number>();
+  readonly arrived = new Map<string, Set<EntityId>>();
+  readonly rescued = new Map<string, Set<EntityId>>();
+  readonly trained = new Map<string, number>();
+  /** Buildings the player finished, i.e. not the ones the mission placed. */
+  readonly playerBuilt = new Set<EntityId>();
+  hqSeen = false;
+
+  private readonly tags = new Map<string, TagRecord>();
+  private readonly wavesDefeated = new Set<string>();
+  private readonly wavesLaunched = new Set<string>();
+  private readonly missionPlaced = new Set<EntityId>();
+  private readonly zoneCentres: Map<string, { x: number; y: number; radius: number }>;
+  private readonly deliveries: { resource: string; amount: number; x: number; y: number; tag: string | null }[] = [];
+  private knownUnits = -1;
+
+  constructor(
+    readonly mission: MissionDef,
+    readonly state: SimState,
+  ) {
+    this.zoneCentres = new Map(mission.zones.map((z) => [z.id, z]));
+    for (const b of state.buildings.values()) this.markPlaced(b.id);
+    this.indexTags();
+    this.hqSeen = this.countHqs() > 0;
+  }
+
+  get time(): number {
+    return this.state.time;
+  }
+
+  /** Buildings spawned by the mission script do not count as player work. */
+  markPlaced(id: EntityId): void {
+    this.missionPlaced.add(id);
+  }
+
+  record(events: readonly SimEvent[]): void {
+    let spawned = this.state.units.size !== this.knownUnits;
+    for (const e of events) {
+      switch (e.type) {
+        case 'unitSpawned':
+        case 'buildingPlaced':
+          spawned = true;
+          break;
+        case 'unitTrained':
+          this.trained.set(e.unit, (this.trained.get(e.unit) ?? 0) + 1);
+          break;
+        case 'unitDied':
+          if (e.tag) this.markDead(e.tag, e.id);
+          break;
+        case 'buildingDestroyed':
+          if (e.tag) this.markDead(e.tag, e.id);
+          this.playerBuilt.delete(e.id);
+          break;
+        case 'buildingRemoved':
+          this.playerBuilt.delete(e.id);
+          break;
+        case 'buildingCompleted':
+          if (e.faction === 'player' && !this.missionPlaced.has(e.id)) this.playerBuilt.add(e.id);
+          break;
+        case 'unitRescued':
+          if (e.tag) push(this.rescued, e.tag, e.id);
+          break;
+        case 'convoyArrived':
+          if (e.tag) push(this.arrived, e.tag, e.id);
+          break;
+        case 'waveLaunched':
+          this.wavesLaunched.add(e.wave);
+          break;
+        case 'waveDefeated':
+          this.wavesDefeated.add(e.wave);
+          break;
+        case 'resourceDelivered':
+          this.recordDelivery(e);
+          break;
+      }
+    }
+    if (spawned) this.indexTags();
+    this.knownUnits = this.state.units.size;
+    if (!this.hqSeen) this.hqSeen = this.countHqs() > 0;
+  }
+
+  private markDead(tag: string, id: EntityId): void {
+    const r = this.tag(tag);
+    r.seen.add(id);
+    r.dead.add(id);
+  }
+
+  private recordDelivery(e: Extract<SimEvent, { type: 'resourceDelivered' }>): void {
+    const depot = this.state.buildings.get(e.depot);
+    if ((depot && depot.faction === 'ants') || e.resource === 'food') return;
+    this.deliveries.push({ resource: e.resource, amount: e.amount, x: depot?.x ?? e.x, y: depot?.y ?? e.y, tag: depot?.tag ?? null });
+  }
+
+  /** `place` is a zone id or the tag of a drop-off building. */
+  delivered(resource: 'plastic' | 'power', place?: string): number {
+    if (place === undefined) {
+      const eco = this.state.economy;
+      return resource === 'plastic' ? eco.plasticDelivered : eco.powerDelivered;
+    }
+    const zone = this.zoneCentres.get(place);
+    let sum = 0;
+    for (const d of this.deliveries) {
+      if (d.resource !== resource) continue;
+      if (zone ? Math.hypot(d.x - zone.x, d.y - zone.y) <= zone.radius : d.tag === place) sum += d.amount;
+    }
+    return sum;
+  }
+
+  countHqs(): number {
+    let n = 0;
+    for (const b of this.state.buildings.values()) if (b.faction === 'player' && b.type === 'hq') n++;
+    return n;
+  }
+
+  inZone(p: { x: number; y: number }, zoneId: string): boolean {
+    const z = this.zoneCentres.get(zoneId);
+    return !!z && (p.x - z.x) ** 2 + (p.y - z.y) ** 2 <= z.radius ** 2;
+  }
+
+  zone(id: string): { x: number; y: number; radius: number } | undefined {
+    return this.zoneCentres.get(id);
+  }
+
+  anyInZone(zoneId: string, match: (u: UnitState) => boolean): boolean {
+    for (const u of this.state.units.values()) if (match(u) && this.inZone(u, zoneId)) return true;
+    return false;
+  }
+
+  /** Living units and buildings that carry the tag. */
+  living(tag: string): (UnitState | BuildingState)[] {
+    const record = this.tags.get(tag);
+    if (!record) return [];
+    const out: (UnitState | BuildingState)[] = [];
+    for (const id of record.seen) {
+      if (record.dead.has(id)) continue;
+      const e = this.state.units.get(id) ?? this.state.buildings.get(id);
+      if (e) out.push(e);
+    }
+    return out;
+  }
+
+  seenCount(tag: string): number {
+    return this.tags.get(tag)?.seen.size ?? 0;
+  }
+
+  deadCount(tag: string): number {
+    return this.tags.get(tag)?.dead.size ?? 0;
+  }
+
+  /** Everything that ever carried the tag has been destroyed. */
+  tagWipedOut(tag: string): boolean {
+    const r = this.tags.get(tag);
+    return !!r && r.seen.size > 0 && r.dead.size === r.seen.size;
+  }
+
+  isWaveDefeated(id: string): boolean {
+    if (this.wavesDefeated.has(id)) return true;
+    // A wave that can no longer launch because its entrance is closed is done.
+    const def = this.mission.ants.waves.find((w) => w.id === id);
+    return !!def?.requiresTag && !this.wavesLaunched.has(id) && this.tagWipedOut(def.requiresTag);
+  }
+
+  private tag(name: string): TagRecord {
+    let r = this.tags.get(name);
+    if (!r) this.tags.set(name, (r = { seen: new Set(), dead: new Set() }));
+    return r;
+  }
+
+  private indexTags(): void {
+    for (const u of this.state.units.values()) if (u.tag) this.tag(u.tag).seen.add(u.id);
+    for (const b of this.state.buildings.values()) if (b.tag) this.tag(b.tag).seen.add(b.id);
+  }
+}
+
+function push(map: Map<string, Set<EntityId>>, key: string, id: EntityId): void {
+  let set = map.get(key);
+  if (!set) map.set(key, (set = new Set()));
+  set.add(id);
+}
