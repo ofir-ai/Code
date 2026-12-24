@@ -5,14 +5,18 @@ export interface Lamp {
   x: number;
   y: number;
   radius: number;
-  /** CSS colour. */
+  /** #rrggbb */
   color: string;
   strength: number;
 }
 
 const PX = 3;
 
-/** All static light pools baked into one small world-space texture. */
+/**
+ * All static light pools baked into one small world-space texture. Where pools
+ * overlap the brightest wins, so a crowded base never gets brighter than the
+ * middle of a single lamp.
+ */
 export class LampView {
   private readonly canvas = document.createElement('canvas');
   private readonly texture: THREE.CanvasTexture;
@@ -39,21 +43,19 @@ export class LampView {
     g.globalCompositeOperation = 'source-over';
     g.fillStyle = '#000';
     g.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    g.globalCompositeOperation = 'lighter';
+    g.globalCompositeOperation = 'lighten';
     for (const l of lamps) {
       const x = (l.x + LAMP_MARGIN) * PX;
       const y = (l.y + LAMP_MARGIN) * PX;
       const r = l.radius * PX;
       const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, l.color);
-      gr.addColorStop(1, '#000');
-      g.globalAlpha = Math.min(1, l.strength);
+      // Strength scales the colour itself: 'lighten' compares channels, so
+      // using alpha here would blend with what is already painted.
+      const [cr, cg, cb] = [1, 3, 5].map((i) => parseInt(l.color.slice(i, i + 2), 16) * Math.min(1, l.strength));
+      for (const [at, k] of [[0, 1], [0.18, 0.94], [0.45, 0.66], [0.75, 0.25], [1, 0]] as const) gr.addColorStop(at, `rgb(${Math.round(cr * k)},${Math.round(cg * k)},${Math.round(cb * k)})`);
       g.fillStyle = gr;
-      g.beginPath();
-      g.arc(x, y, r, 0, 7);
-      g.fill();
+      g.fillRect(x - r, y - r, r * 2, r * 2);
     }
-    g.globalAlpha = 1;
     this.texture.needsUpdate = true;
   }
 

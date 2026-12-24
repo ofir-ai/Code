@@ -135,8 +135,8 @@ function pebbles(p: Painter, n: number, size: [number, number], colors: Rgb[]): 
 
 const PAINT: Record<Surface, (p: Painter) => void> = {
   lawn(p) {
-    p.base((u, v) => mix([52, 74, 27], [82, 108, 40], fbm(u, v, 8, 1, 4)));
-    blades(p, Math.round(15000), [10, 26], 3.2, [[74, 108, 36], [92, 128, 44], [110, 142, 54], [66, 96, 32], [126, 146, 66]]);
+    p.base((u, v) => mix([36, 56, 21], [56, 80, 30], fbm(u, v, 8, 1, 4)));
+    blades(p, 15000, [10, 26], 3.2, [[50, 80, 28], [64, 96, 33], [78, 110, 40], [44, 70, 25], [90, 114, 48]]);
   },
   tallgrass(p) {
     p.base((u, v) => mix([42, 52, 22], [66, 84, 32], fbm(u, v, 8, 2, 4)));

@@ -72,12 +72,12 @@ describe('campaign progress', () => {
     a.recordAttempt(1);
     a.recordVictory(1, win);
     a.recordAttempt(2);
-    a.updateSettings({ difficulty: 'hard', masterVolume: 0.25 });
+    a.updateSettings({ difficulty: 'hard', cameraSpeed: 1.5 });
     const b = createProgressStore(storage);
     expect(b.data).toEqual(a.data);
     expect(b.isUnlocked(2)).toBe(true);
     expect(b.isUnlocked(3)).toBe(false);
-    expect(b.data.settings.difficulty).toBe('hard');
+    expect(b.data.settings).toMatchObject({ difficulty: 'hard', cameraSpeed: 1.5 });
   });
 
   it('reset clears progress, keeps settings, and is saved', () => {
@@ -112,13 +112,23 @@ describe('campaign progress', () => {
         unlocked: 400,
         missions: { 1: { completed: true, bestTime: -5, medals: 77, attempts: 3 }, 2: 'x', 99: { completed: true } },
         campaignComplete: true,
-        settings: { difficulty: 'impossible', masterVolume: 9, cameraSpeed: 'fast', edgeScroll: false },
+        settings: { difficulty: 'impossible', cameraSpeed: 'fast', edgeScroll: false },
       }),
     );
     expect(d.unlocked).toBe(15);
     expect(d.missions).toEqual({ 1: { completed: true, bestTime: null, medals: 3, attempts: 3 } });
     expect(d.campaignComplete).toBe(false);
-    expect(d.settings).toEqual({ ...DEFAULT_SETTINGS, masterVolume: 1, edgeScroll: false });
+    expect(d.settings).toEqual({ ...DEFAULT_SETTINGS, edgeScroll: false });
+  });
+
+  it('loads an older save and ignores settings that no longer exist', () => {
+    const storage = new FakeStorage();
+    storage.setItem(SAVE_KEY, '{"version":1,"unlocked":3,"missions":{"1":{"completed":true,"bestTime":200,"medals":2,"attempts":1}},"settings":{"showTips":false,"retiredSetting":0.5}}');
+    const p = createProgressStore(storage);
+    expect(p.data.unlocked).toBe(3);
+    expect(p.data.settings).toEqual({ ...DEFAULT_SETTINGS, showTips: false });
+    p.recordAttempt(3);
+    expect(storage.getItem(SAVE_KEY)).not.toContain('retiredSetting');
   });
 
   it('works in memory when storage throws or is missing', () => {

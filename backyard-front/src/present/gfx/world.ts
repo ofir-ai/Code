@@ -73,7 +73,7 @@ vec3 bfFinish( vec3 c, vec3 p, float viewDepth ) {
     float seen = smoothstep( 0.54, 0.96, v );
     float l = dot( c, vec3( 0.3, 0.58, 0.12 ) );
     vec3 dim = mix( vec3( l ), c, 0.6 ) * uFowDim;
-    vec3 hid = uFowDark + c * 0.035;
+    vec3 hid = uFowDark + c * 0.02;
     c = mix( c, mix( hid, mix( dim, c, seen ), explored ), uMap.z );
   }
   return c;

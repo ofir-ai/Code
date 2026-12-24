@@ -708,7 +708,6 @@ function leafDecor(v: number): Model {
   const s: Style = { color: ['#c9772c', '#a8542a', '#d8a83a', '#7f8f3a'][v % 4], rough: 0.7 };
   leafBlade(b, 2.3, 1.35, s, { x: -1.1, y: 0.08, rz: 0.06 }, 0.12);
   b.limb([-1.55, 0.06, 0.05], [1.0, 0.36, 0], 0.028, { color: '#7a4a22', rough: 0.8 }, 0.014, 5);
-  for (let i = 1; i < 6; i++) for (const z of [-1, 1]) b.limb([-1.0 + i * 0.32, 0.2 + i * 0.03, 0], [-0.75 + i * 0.32, 0.3 + i * 0.01, z * 0.42], 0.012, { color: '#8a5a2a', rough: 0.8 }, 0.008, 4);
   return b.build();
 }
 

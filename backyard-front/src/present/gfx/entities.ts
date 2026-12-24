@@ -149,7 +149,7 @@ export class EntityView {
   }
 
   private units(t: UnitType): ModelBatch {
-    return this.batch(`u:${t}`, () => new ModelBatch(unitModel(t), this.world, { capacity: 16 }));
+    return this.batch(`u:${t}`, () => new ModelBatch(unitModel(t), this.world, { capacity: 16, contour: true }));
   }
   private buildings(t: BuildingType): ModelBatch {
     return this.batch(`b:${t}`, () => new ModelBatch(buildingModel(t), this.world, { capacity: 8 }));

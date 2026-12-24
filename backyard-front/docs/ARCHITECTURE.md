@@ -21,7 +21,7 @@ The production build is one `release/index.html` with everything inlined.
 | `src/app` | lead | State machine, frame loop, session glue |
 | `src/styles` | lead | Fonts and theme tokens |
 | `src/sim`, `tests/sim` | agent 1 | Deterministic 20 Hz simulation, no DOM, no three.js |
-| `src/present`, `tests/present` | agent 2 | Renderer, models, camera, input, HUD, minimap, fog, audio |
+| `src/present`, `tests/present` | agent 2 | Renderer, models, camera, input, HUD, minimap, fog |
 | `src/campaign`, `src/screens`, `tests/campaign` | agent 3 | Missions, objectives, triggers, progress, menus, playthrough bots |
 
 ## Rules

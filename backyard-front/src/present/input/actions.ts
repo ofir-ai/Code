@@ -1,8 +1,7 @@
-import { BUILDING_DEFS, UNIT_DEFS } from '../../shared/catalog';
+import { BUILDING_DEFS, type Cost } from '../../shared/catalog';
 import type { Command, CommandResult } from '../../shared/commands';
 import type { GameSession, UiEvent } from '../../shared/mission';
 import type { EntityId, PlayerBuildingType, UnitState } from '../../shared/types';
-import type { SoundName } from '../audio/audio';
 import type { CardAction, CardPage } from './card';
 import { contextOrders, lineTiles, snapFootprint, type MarkerKind, type Target } from './orders';
 import { allCombatUnits, nextIdleWorker, type Selection } from './selection';
@@ -21,7 +20,10 @@ export interface Feedback {
   marker(x: number, y: number, kind: MarkerKind | 'fail'): void;
   flash(id: EntityId): void;
   toast(message: string, tone?: 'error' | 'info'): void;
-  sound(name: SoundName): void;
+  /** Flash the resource totals that cannot cover this price. */
+  short(cost: Cost): void;
+  /** Pulse the rings of the units that just took an order. */
+  acknowledge(ids: readonly EntityId[], kind: MarkerKind): void;
   ui(event: UiEvent): void;
   lookAt(x: number, y: number): void;
 }
@@ -46,21 +48,15 @@ export class Actions {
     const r = this.session.issue(c);
     if (!r.ok) {
       this.fx.toast(r.message);
-      this.fx.sound('error');
       if (at) this.fx.marker(at.x, at.y, 'fail');
     }
     return r;
   }
 
-  private acknowledge(units: readonly UnitState[], attack: boolean): void {
-    if (!units.length) return;
-    this.fx.sound(units.some((u) => UNIT_DEFS[u.type].vehicle) ? 'ackVehicle' : attack ? 'ackAttack' : units.every((u) => u.type === 'worker') ? 'ackWorker' : 'ackMove');
-  }
-
   /** A disabled button was pressed: say why. */
-  refuse(reason: string | null): void {
+  refuse(reason: string | null, cost: Cost | null = null): void {
     if (reason) this.fx.toast(reason);
-    this.fx.sound('error');
+    if (cost) this.fx.short(cost);
   }
 
   cancelMode(): boolean {
@@ -84,11 +80,7 @@ export class Actions {
     if (!ids.length) return;
     const { state } = this.session;
     const u = state.units.get(ids[0]);
-    if (u?.faction === 'player') {
-      this.fx.ui('unitSelected');
-      this.fx.sound(UNIT_DEFS[u.type].vehicle ? 'selectVehicle' : u.type === 'worker' ? 'selectWorker' : 'selectUnit');
-    } else if (state.buildings.has(ids[0])) this.fx.sound('selectBuilding');
-    else this.fx.sound('click');
+    if (u?.faction === 'player') this.fx.ui('unitSelected');
   }
 
   /** Right-click in the world or on the minimap. */
@@ -106,8 +98,7 @@ export class Actions {
       this.fx.marker(t ? t.x : x, t ? t.y : y, o.marker);
       if (o.flash !== undefined) this.fx.flash(o.flash);
       if (o.ui) this.fx.ui(o.ui);
-      if (o.command.type === 'setRally') this.fx.sound('rally');
-      else this.acknowledge(units, o.marker === 'attack');
+      this.fx.acknowledge(o.command.type === 'setRally' ? [o.command.building] : units.map((u) => u.id), o.marker);
     }
   }
 
@@ -123,7 +114,7 @@ export class Actions {
     }
     if (!this.issue({ type: order, units: ids, x, y, queue }, { x, y }).ok) return;
     this.fx.marker(x, y, order === 'attackMove' ? 'attack' : 'move');
-    this.acknowledge(units, order === 'attackMove');
+    this.fx.acknowledge(ids, order === 'attackMove' ? 'attack' : 'move');
     this.fx.ui(order === 'patrol' ? 'patrolOrdered' : order === 'attackMove' ? 'attackOrdered' : 'moveOrdered');
   }
 
@@ -137,41 +128,35 @@ export class Actions {
       case 'attackMove':
       case 'patrol':
         this.mode = { kind: 'target', order: a.do };
-        this.fx.sound('click');
         break;
       case 'stop':
       case 'hold':
-        if (this.issue({ type: a.do, units: ids }).ok) this.fx.sound('click');
+        if (this.issue({ type: a.do, units: ids }).ok) this.fx.acknowledge(ids, a.do === 'hold' ? 'build' : 'move');
         break;
       case 'returnCargo': {
         const carrying = this.units.filter((u) => u.carrying && u.carrying.amount > 0).map((u) => u.id);
-        if (this.issue({ type: 'returnCargo', units: carrying }).ok) this.fx.sound('ackWorker');
+        if (this.issue({ type: 'returnCargo', units: carrying }).ok) this.fx.acknowledge(carrying, 'gather');
         break;
       }
       case 'openBuild':
         this.page = 'build';
-        this.fx.sound('click');
         this.fx.ui('buildMenuOpened');
         break;
       case 'back':
-        this.page = 'main';
-        this.fx.sound('click');
+        this.cancelMode();
         break;
       case 'build': {
         const block = this.session.sim.buildBlocker(a.building);
         if (block) {
-          this.fx.toast(block.message);
-          this.fx.sound('error');
+          this.refuse(block.message, BUILDING_DEFS[a.building].cost);
           break;
         }
         this.mode = { kind: 'place', building: a.building, anchor: null };
-        this.fx.sound('click');
         this.fx.ui('placementStarted');
         break;
       }
       case 'train':
         if (b && this.issue({ type: 'train', building: b.id, unit: a.unit }).ok) {
-          this.fx.sound('queue');
           this.fx.ui('trainOrdered');
         }
         break;
@@ -180,18 +165,17 @@ export class Actions {
         if (b.complete && this.demolishArmed !== b.id) {
           this.demolishArmed = b.id;
           this.fx.toast('Press again to dismantle this building.', 'info');
-          this.fx.sound('click');
           break;
         }
         this.demolishArmed = 0;
-        if (this.issue({ type: 'demolish', building: b.id }).ok) this.fx.sound('dismantle');
+        this.issue({ type: 'demolish', building: b.id });
         break;
     }
   }
 
   cancelTrain(index: number): void {
     const b = this.selection.building(this.session.state);
-    if (b && this.issue({ type: 'cancelTrain', building: b.id, index }).ok) this.fx.sound('click');
+    if (b) this.issue({ type: 'cancelTrain', building: b.id, index });
   }
 
   /** Tiles the ghost covers right now: one footprint, or a barricade line. */
@@ -227,12 +211,11 @@ export class Actions {
     }
     if (!placed) {
       this.fx.toast(problem ?? 'It cannot go there.');
-      this.fx.sound('error');
       this.fx.marker(x, y, 'fail');
       return false;
     }
-    this.fx.sound('place');
     this.fx.marker(x, y, 'build');
+    this.fx.acknowledge(workers, 'build');
     if (!keep || sim.buildBlocker(building)) {
       this.mode = { kind: 'normal' };
       this.page = 'main';
@@ -259,7 +242,6 @@ export class Actions {
 
   assignGroup(n: number): void {
     if (!this.selection.assign(n)) return;
-    this.fx.sound('click');
     this.fx.toast(`Group ${n} set.`, 'info');
     this.fx.ui('groupAssigned');
   }

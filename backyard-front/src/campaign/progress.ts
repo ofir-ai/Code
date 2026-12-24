@@ -33,15 +33,12 @@ const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Num
 const clampInt = (v: unknown, min: number, max: number, fallback: number) =>
   isFiniteNumber(v) ? Math.max(min, Math.min(max, Math.floor(v))) : fallback;
 
+/** Copies the settings the game knows; anything else in an older save is dropped. */
 function readSettings(raw: unknown): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS };
   if (!isObject(raw)) return s;
-  const volume = (v: unknown, d: number) => (isFiniteNumber(v) ? Math.max(0, Math.min(1, v)) : d);
   const oneOf = <T extends string>(v: unknown, options: readonly T[], d: T) => (options.includes(v as T) ? (v as T) : d);
   s.difficulty = oneOf(raw.difficulty, ['easy', 'normal', 'hard'], s.difficulty);
-  s.masterVolume = volume(raw.masterVolume, s.masterVolume);
-  s.effectsVolume = volume(raw.effectsVolume, s.effectsVolume);
-  s.ambienceVolume = volume(raw.ambienceVolume, s.ambienceVolume);
   if (isFiniteNumber(raw.cameraSpeed)) s.cameraSpeed = Math.max(0.5, Math.min(2, raw.cameraSpeed));
   if (typeof raw.edgeScroll === 'boolean') s.edgeScroll = raw.edgeScroll;
   if (typeof raw.showTips === 'boolean') s.showTips = raw.showTips;

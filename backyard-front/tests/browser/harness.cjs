@@ -10,7 +10,8 @@ const OUT = process.env.BF_OUT || path.join(ROOT, 'test-output');
 fs.mkdirSync(OUT, { recursive: true });
 
 async function open({ width = 1280, height = 720, userDataDir, url, debug = true } = {}) {
-  const target = url || 'file://' + path.join(ROOT, 'release/index.html') + (debug ? '?debug' : '');
+  const file = process.env.BF_PAGE || path.join(ROOT, 'release/index.html');
+  const target = url || 'file://' + file + (debug ? '?debug' : '');
   const options = { viewport: { width, height }, offline: !target.startsWith('http'), args: ['--mute-audio'] };
   let context, browser;
   if (userDataDir) context = await chromium.launchPersistentContext(userDataDir, options);

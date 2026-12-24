@@ -14,7 +14,7 @@ const SPEED = Number(process.env.BF_SPEED || 40);
   const from = Number(process.argv[2] || 1);
   const to = Number(process.argv[3] || 15);
   const results = [];
-  const botFile = path.join(OUT, 'bot.js');
+  const botFile = path.join(OUT, `bot-${from}.js`);
   execFileSync(path.join(ROOT, 'node_modules/.bin/esbuild'), [
     path.join(ROOT, 'tests/campaign/bots/index.ts'), '--bundle', '--format=iife', '--global-name=BFBots', `--outfile=${botFile}`, '--log-level=warning',
   ]);
@@ -85,7 +85,7 @@ const SPEED = Number(process.env.BF_SPEED || 40);
     check(results, `M${id}: progress survives closing the browser`, kept === Math.min(15, id + 1));
   }
   await game.close();
-  fs.writeFileSync(path.join(OUT, 'campaign-results.json'), JSON.stringify(results, null, 2));
+  fs.writeFileSync(path.join(OUT, `campaign-results-${from}-${to}.json`), JSON.stringify(results, null, 2));
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length ? 1 : 0);

@@ -253,7 +253,7 @@ export class TerrainView {
               t0 = bfTile( i ); t1 = bfTile( i + ivec2( 1, 0 ) ); t2 = bfTile( i + ivec2( 0, 1 ) ); t3 = bfTile( i + ivec2( 1, 1 ) );
             }
             vec2 f = q - vec2( i );
-            f = hard > 0.5 ? smoothstep( 0.44, 0.56, f ) : smoothstep( 0.05, 0.95, f );
+            if ( hard < 0.5 ) f = smoothstep( 0.05, 0.95, f );
             int a = bfId( t0 ), b = bfId( t1 ), c = bfId( t2 ), d = bfId( t3 );
             vec4 col; float green;
             if ( a == b && a == c && a == d ) {
@@ -262,6 +262,17 @@ export class TerrainView {
               bfWater = a == ${waterLayer} ? 1.0 : 0.0;
             } else {
               vec4 w = vec4( ( 1.0 - f.x ) * ( 1.0 - f.y ), f.x * ( 1.0 - f.y ), ( 1.0 - f.x ) * f.y, f.x * f.y );
+              if ( hard > 0.5 ) {
+                // Paving keeps a crisp rim: threshold its bilinear coverage, which
+                // turns tile staircases into clean diagonals, with a little spill.
+                vec4 g = vec4( t0.g, t1.g, t2.g, t3.g );
+                float cover = dot( w, g );
+                if ( cover > 0.001 && cover < 0.999 ) {
+                  float spill = ( bfNoise( tp * 2.3 + 3.0 ) - 0.5 ) * 0.34 + ( bfNoise( tp * 7.0 ) - 0.5 ) * 0.12;
+                  float rim = smoothstep( 0.46, 0.54, cover + spill );
+                  w = w * g * ( rim / cover ) + w * ( 1.0 - g ) * ( ( 1.0 - rim ) / ( 1.0 - cover ) );
+                }
+              }
               vec4 c0 = textureGrad( uLayers, vec3( uv, float( a ) ), dx, dy );
               vec4 c1 = textureGrad( uLayers, vec3( uv, float( b ) ), dx, dy );
               vec4 c2 = textureGrad( uLayers, vec3( uv, float( c ) ), dx, dy );

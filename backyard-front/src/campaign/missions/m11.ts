@@ -97,7 +97,7 @@ export const mission11: MissionDef = {
       { building: 'burrow', tx: 6, ty: 40, tag: 'west-burrow' },
     ],
     nodes: [
-      { node: 'toyCastle', x: 65, y: 80, amount: 2200 },
+      { node: 'toyCastle', x: 65, y: 80, amount: 3200 },
       { node: 'toyTruck', x: 56, y: 87, amount: 1300 },
       { node: 'batteryPack', x: 45, y: 85, amount: 300 },
       { node: 'toyRobot', x: 90, y: 47, amount: 900 },

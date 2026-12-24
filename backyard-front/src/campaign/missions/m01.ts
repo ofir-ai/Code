@@ -80,7 +80,7 @@ export const mission01: MissionDef = {
     ],
     buildings: [{ building: 'hq', tx: 11, ty: 32 }],
     nodes: [
-      { node: 'toyTruck', x: 21.5, y: 37.5, amount: 900 },
+      { node: 'toyTruck', x: 21.5, y: 37.5, amount: 1300 },
       { node: 'toyRobot', x: 24, y: 19, amount: 500 },
     ],
   },

@@ -144,7 +144,8 @@ export const PLANS: Record<number, Plan> = {
   7: (p) => {
     p.workerGoal = 6;
     p.mix = { trooper: 3, scout: 1.5, medic: 0.6 };
-    const sites = [at(10, 48), at(16, 13), at(86, 17), at(88, 51), at(48, 28)];
+    // Lookout points on the trails, about ten tiles short of each landmark.
+    const sites = [at(18, 51), at(26, 17), at(86, 28), at(78, 49), at(49, 36)];
     const seen: Vec2[] = [];
     const looked = new Set<number>();
     let next = 0;
@@ -156,20 +157,23 @@ export const PLANS: Record<number, Plan> = {
       p.assign('eyes', scouts);
       if (scouts.length && looked.size < sites.length) {
         const eye = scouts[0];
-        if (dist(eye, sites[next]) < 8) looked.add(next);
+        if (dist(eye, sites[next]) < 3) looked.add(next);
         if (looked.has(next) || p.ants(eye, 6).length > 1) {
           // Seen enough, or chased off: try the next one and come back later.
           do next = (next + 1) % sites.length;
           while (looked.has(next) && looked.size < sites.length);
         }
-        p.send('eyes', sites[next], 'move', 6);
+        p.send('eyes', sites[next], 'move', 1);
       } else p.send('eyes', at(48, 62), 'move');
+      // Someone is still out there: go round again.
+      if (looked.size === sites.length && !p.done('find') && !p.strandedInSight().length && p.every(15)) looked.clear();
       const visible = p.strandedInSight();
       for (const u of visible) if (!seen.some((s) => dist(s, u) < 6)) seen.push({ x: u.x, y: u.y });
       const waiting = p.objective('find').markers;
       const open = seen.filter((s) => waiting.some((m) => dist(m, s) < 6));
       const home = p.threat(at(48, 66), 15);
       const walking = p.workers().filter((u) => u.tag === 'lost' && dist(u, at(48, 66)) > 14);
+      for (const u of walking) if (u.activity === 'idle') p.session.issue({ type: 'move', units: [u.id], x: 48, y: 62 });
       if (walking.length) p.send('main', p.threat(centre(walking), 11) ?? centre(walking), 'attackMove', 2);
       else if (open.length && p.army().length >= 10 && !(home && p.squad('main').length < 14)) {
         const goal = open.sort((a, b) => dist(a, at(48, 60)) - dist(b, at(48, 60)))[0];

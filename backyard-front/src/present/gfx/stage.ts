@@ -24,27 +24,27 @@ interface LightPreset {
 const PRESETS: Record<Lighting, LightPreset> = {
   morning: {
     sun: '#ffe0b0', sunPower: 3.5, dir: [-0.82, 0.78, 0.34], sky: '#bcd8ee', ground: '#6c6a3f', ambient: 0.95, env: 0.42,
-    exposure: 1.0, haze: '#cfdcd0', hazeMax: 0.34, lamps: 0.25, rim: '#5d6350', fowDim: [0.34, 0.37, 0.38],
+    exposure: 1.0, haze: '#cfdcd0', hazeMax: 0.34, lamps: 0.08, rim: '#5d6350', fowDim: [0.34, 0.37, 0.38],
   },
   noon: {
     sun: '#fff3da', sunPower: 3.9, dir: [-0.42, 1.0, 0.36], sky: '#bfe0f5', ground: '#77764a', ambient: 1.0, env: 0.45,
-    exposure: 0.98, haze: '#d3e2df', hazeMax: 0.28, lamps: 0.15, rim: '#555c50', fowDim: [0.34, 0.37, 0.38],
+    exposure: 0.98, haze: '#d3e2df', hazeMax: 0.28, lamps: 0.05, rim: '#555c50', fowDim: [0.34, 0.37, 0.38],
   },
   afternoon: {
     sun: '#ffd397', sunPower: 3.7, dir: [0.72, 0.82, 0.4], sky: '#b4cfe4', ground: '#7a6a3f', ambient: 0.9, env: 0.42,
-    exposure: 1.0, haze: '#e2d6b8', hazeMax: 0.34, lamps: 0.3, rim: '#6a5d45', fowDim: [0.34, 0.36, 0.37],
+    exposure: 1.0, haze: '#e2d6b8', hazeMax: 0.34, lamps: 0.1, rim: '#6a5d45', fowDim: [0.34, 0.36, 0.37],
   },
   dusk: {
     sun: '#ff9a56', sunPower: 2.9, dir: [0.9, 0.5, 0.26], sky: '#8f94c0', ground: '#5c4b45', ambient: 1.0, env: 0.4,
-    exposure: 1.06, haze: '#b98d86', hazeMax: 0.4, lamps: 1.5, rim: '#7c5a4c', fowDim: [0.34, 0.33, 0.4],
+    exposure: 1.06, haze: '#b98d86', hazeMax: 0.4, lamps: 0.5, rim: '#7c5a4c', fowDim: [0.34, 0.33, 0.4],
   },
   night: {
-    sun: '#a9c4ff', sunPower: 1.25, dir: [-0.5, 0.95, 0.4], sky: '#5a78b4', ground: '#27324a', ambient: 0.95, env: 0.3,
-    exposure: 1.1, haze: '#1f2c48', hazeMax: 0.4, lamps: 3.4, rim: '#506ca0', fowDim: [0.3, 0.33, 0.42],
+    sun: '#9dbcff', sunPower: 0.62, dir: [-0.5, 0.95, 0.4], sky: '#5273b8', ground: '#1d2742', ambient: 0.52, env: 0.13,
+    exposure: 1.0, haze: '#141d33', hazeMax: 0.4, lamps: 0.8, rim: '#5f80bd', fowDim: [0.3, 0.33, 0.42],
   },
   overcast: {
     sun: '#e6ecf0', sunPower: 1.7, dir: [-0.35, 1.0, 0.3], sky: '#c6d3da', ground: '#6a6d58', ambient: 1.75, env: 0.55,
-    exposure: 1.0, haze: '#b9c5c8', hazeMax: 0.42, lamps: 0.5, rim: '#5f6a6a', fowDim: [0.34, 0.37, 0.4],
+    exposure: 1.0, haze: '#b9c5c8', hazeMax: 0.42, lamps: 0.15, rim: '#5f6a6a', fowDim: [0.34, 0.37, 0.4],
   },
 };
 

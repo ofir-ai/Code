@@ -119,7 +119,9 @@ export function drawDiagram(canvas: HTMLCanvasElement, m: MissionDef, cssWidth: 
     }
   }
 
-  const unit = Math.max(6, Math.min(13, s * 1.5)); // symbol size in CSS px
+  // Symbols grow with the drawing, lettering with the sheet's own type size.
+  const unit = Math.max(6, Math.min(16, s * 1.5));
+  const type = Math.max(14, parseFloat(getComputedStyle(canvas).fontSize) * 0.95);
   for (const n of m.start.nodes) {
     if (NODE_DEFS[n.node].resource === 'food') continue;
     g.beginPath();
@@ -159,7 +161,7 @@ export function drawDiagram(canvas: HTMLCanvasElement, m: MissionDef, cssWidth: 
     g.lineWidth = 1.5;
     g.strokeStyle = PAPER;
     g.stroke();
-    label(g, 'Start', x, y - unit * 1.25, 'above', w * s, h * s, placed, '#3b4f23');
+    label(g, 'Start', x, y - unit * 1.25, 'above', w * s, h * s, placed, '#3b4f23', type);
   }
   const labelled = new Set<string>();
   for (const z of m.zones) {
@@ -173,7 +175,7 @@ export function drawDiagram(canvas: HTMLCanvasElement, m: MissionDef, cssWidth: 
     g.stroke();
     if (labelled.has(z.label)) continue;
     labelled.add(z.label);
-    label(g, z.label, z.x * s, z.y * s, 'centre', w * s, h * s, placed, '#b34608');
+    label(g, z.label, z.x * s, z.y * s, 'centre', w * s, h * s, placed, '#b34608', type);
   }
   for (const o of m.objectives) {
     for (const p of o.markers ?? []) {
@@ -230,10 +232,10 @@ function antArrow(g: CanvasRenderingContext2D, from: Vec2, toward: Vec2, s: numb
 }
 
 /** Name plate that stays inside the drawing and dodges earlier plates. */
-function label(g: CanvasRenderingContext2D, text: string, x: number, y: number, mode: 'above' | 'centre', maxX: number, maxY: number, placed: Box[], color: string): void {
-  g.font = `600 14px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
-  const w = g.measureText(text).width + 10;
-  const h = 18;
+function label(g: CanvasRenderingContext2D, text: string, x: number, y: number, mode: 'above' | 'centre', maxX: number, maxY: number, placed: Box[], color: string, size: number): void {
+  g.font = `600 ${size}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
+  const w = g.measureText(text).width + size * 0.7;
+  const h = size * 1.3;
   const box: Box = { x: x - w / 2, y: mode === 'above' ? y - h : y - h / 2, w, h };
   const clash = (b: Box) => placed.find((p) => b.x < p.x + p.w && b.x + b.w > p.x && b.y < p.y + p.h && b.y + b.h > p.y);
   for (let i = 0; i < 6; i++) {
@@ -252,5 +254,5 @@ function label(g: CanvasRenderingContext2D, text: string, x: number, y: number, 
   g.fillStyle = color;
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText(text, box.x + 5, box.y + h / 2 + 1);
+  g.fillText(text, box.x + size * 0.35, box.y + h / 2 + 1);
 }

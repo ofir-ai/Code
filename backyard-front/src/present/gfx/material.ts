@@ -119,10 +119,12 @@ export interface ToyOptions {
   /** Real alpha blending (placement ghosts, bench seats). */
   transparent?: boolean;
   doubleSide?: boolean;
+  /** Darken edges that turn away from the camera (units). */
+  contour?: boolean;
 }
 
 function toyDefines(o: ToyOptions): Record<string, string> {
-  return o.rigged ? { BF_RIGGED: '' } : {};
+  return { ...(o.rigged ? { BF_RIGGED: '' } : {}), ...(o.contour ? { BF_CONTOUR: '' } : {}) };
 }
 
 export function createToyMaterial(o: ToyOptions): THREE.MeshStandardMaterial {
@@ -198,12 +200,17 @@ export function createToyMaterial(o: ToyOptions): THREE.MeshStandardMaterial {
         vec3 bfN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
         outgoingLight += diffuseColor.rgb * bfLamp( vWorldP, bfN );
         float bfFres = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
+        #ifdef BF_CONTOUR
+        // Dark moulded contour: keeps small figures apart from any ground.
+        outgoingLight *= 1.0 - 0.78 * smoothstep( 0.5, 0.92, bfFres );
+        #else
         outgoingLight += uRim * ( 0.35 + diffuseColor.rgb ) * bfFres * bfFres * bfFres * ( 0.4 + 0.6 * bfN.y ) * ( 1.0 - vMat.x * 0.6 );
+        #endif
         #include <opaque_fragment>
         gl_FragColor.rgb = bfFinish( gl_FragColor.rgb, vWorldP, vViewPosition.z );`,
       );
   };
-  m.customProgramCacheKey = () => `toy-${o.rigged}-${!!o.transparent}`;
+  m.customProgramCacheKey = () => `toy-${o.rigged}-${!!o.transparent}-${!!o.contour}`;
   return m;
 }
 
@@ -263,6 +270,7 @@ export interface BatchOptions {
   receiveShadow?: boolean;
   transparent?: boolean;
   doubleSide?: boolean;
+  contour?: boolean;
   capacity?: number;
   renderOrder?: number;
 }
@@ -288,6 +296,7 @@ export class ModelBatch {
       height: model.height,
       transparent: options.transparent,
       doubleSide: options.doubleSide,
+      contour: options.contour,
     };
     this.material = createToyMaterial(o);
     this.depth = createToyDepth(o);

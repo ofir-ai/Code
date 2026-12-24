@@ -12,7 +12,7 @@ export interface GameView {
    */
   frame(realDt: number, alpha: number, events: readonly GameEvent[], paused: boolean): void;
   applySettings(settings: Settings): void;
-  /** Removes DOM, listeners, GL resources and audio nodes. */
+  /** Removes DOM, listeners, and GL resources. */
   dispose(): void;
 }
 

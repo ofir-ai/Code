@@ -11,16 +11,16 @@ export const mission07: MissionDef = {
   focus: 'Scouting',
   briefing: {
     situation:
-      'Six Haulers went into the tall grass for clover and did not come back. Their last calls came from three different places, all of them described as "green".',
+      'Eight Haulers went into the tall grass for clover and did not come back. Their last calls came from three different places, all of them described as "green".',
     orders: [
       'Train two Skaters.',
-      'Search the landmarks and find all six missing Haulers.',
+      'Search the landmarks and find all eight missing Haulers.',
       'Bring at least four of them back to camp.',
       'Defend the camp.',
     ],
     advice: [
-      'Skaters see twice as far as Troopers. Look first, then send the squad.',
-      'Tall grass hides you as well. Ants walk right past a squad that holds its fire.',
+      'Skaters see much further than Troopers. Spot the Haulers from a distance, then send the squad.',
+      'Lost Haulers join whoever reaches them first. Clear the ants around them before you walk up.',
       'Not every landmark is worth a visit. Two of them have ants and no Haulers.',
     ],
   },
@@ -82,9 +82,9 @@ export const mission07: MissionDef = {
       { unit: 'worker', x: 50, y: 72, count: 3 },
       { unit: 'trooper', x: 47, y: 61, count: 6, tag: 'squad' },
       { unit: 'medic', x: 51, y: 61.5, tag: 'squad' },
-      // The missing Haulers, two at each of three landmarks.
-      { unit: 'worker', x: 17, y: 11, count: 2, stranded: true, tag: 'lost' },
-      { unit: 'worker', x: 89, y: 17, count: 2, stranded: true, tag: 'lost' },
+      // The missing Haulers, at three of the five landmarks.
+      { unit: 'worker', x: 17, y: 11, count: 3, stranded: true, tag: 'lost' },
+      { unit: 'worker', x: 89, y: 17, count: 3, stranded: true, tag: 'lost' },
       { unit: 'worker', x: 6, y: 47.5, count: 2, stranded: true, tag: 'lost' },
       // Watchers at the landmarks; the two empty ones are the busiest.
       { unit: 'antSoldier', x: 18, y: 19, count: 5, guard: { radius: 6 } },
@@ -105,8 +105,8 @@ export const mission07: MissionDef = {
       { building: 'burrow', tx: 57, ty: 4, tag: 'burrow' },
     ],
     nodes: [
-      { node: 'toyTruck', x: 55.5, y: 67, amount: 1000 },
-      { node: 'toyRobot', x: 48, y: 76, amount: 900 },
+      { node: 'toyTruck', x: 55.5, y: 67, amount: 1800 },
+      { node: 'toyRobot', x: 48, y: 76, amount: 1500 },
       { node: 'crumbs', x: 60, y: 14, amount: 240 },
       { node: 'crumbs', x: 44, y: 11, amount: 200 },
     ],
@@ -124,14 +124,14 @@ export const mission07: MissionDef = {
     scoutInterval: 90,
     scoutRoutes: [[at(58, 9), at(48, 28), at(50, 38), at(46, 48), at(48, 57)]],
     garrison: { antSoldier: 2 },
-    raids: { firstAt: 170, interval: 90, size: 3, growth: 0.6, maxSize: 7, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
+    raids: { firstAt: 170, interval: 90, size: 3, growth: 0.9, maxSize: 11, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
     waves: [
       { id: 'angry', label: 'Angry patrol', warning: 20, major: true, from: at(58, 9), units: { antSoldier: 9, antSpitter: 3 }, via: [at(48, 32), at(47, 46)], target: 'hq' },
     ],
   },
   objectives: [
     { id: 'scouts', kind: 'train', unit: 'scout', count: 2, text: 'Train two Skaters', hint: 'Select the Barracks and press E.' },
-    { id: 'find', kind: 'rescue', tag: 'lost', count: 6, text: 'Find the six missing Haulers', hint: 'Search the marked landmarks. Any soldier who gets close brings them along.' },
+    { id: 'find', kind: 'rescue', tag: 'lost', count: 8, text: 'Find the eight missing Haulers', hint: 'Beat the ants at a landmark first. Then walk up to the Haulers and they join you.' },
     { id: 'home', kind: 'reach', zone: 'camp', tag: 'lost', count: 4, text: 'Bring four of them back to camp', hint: 'They are unarmed. Walk them home with the squad.' },
     { id: 'camp', kind: 'defeatWaves', waves: ['angry'], text: 'Defend the camp against the big patrol', after: ['find'], hint: 'They come down the trail from the watering can.' },
   ],
@@ -140,22 +140,22 @@ export const mission07: MissionDef = {
     { kind: 'tagLost', tag: 'lost', minAlive: 4, reason: 'Too many of the lost Haulers did not survive the walk home.' },
   ],
   triggers: [
-    { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'command', text: 'Six Haulers missing, and all I get on the radio is rustling. Find them. Start with some fast eyes.' }] },
-    { id: 'skaters', when: { kind: 'objective', id: 'scouts', delay: 1 }, do: [{ kind: 'message', speaker: 'scout', text: 'Skaters rolling. The trails are fastest, but keep us out of fights: these are bottle caps, not armour.' }] },
+    { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'command', text: 'Eight Haulers missing, and all I have is a map with a lot of green on it. Find them. Start with some fast eyes.' }] },
+    { id: 'skaters', when: { kind: 'objective', id: 'scouts', delay: 1 }, do: [{ kind: 'message', speaker: 'scout', text: 'Skaters rolling. We spot them from the trail, the squad picks them up. If we roll in with ants around, the Haulers get bitten first.' }] },
     { id: 'can', when: { kind: 'zoneEntered', zone: 'can' }, do: [{ kind: 'message', speaker: 'scout', text: 'Watering can: no Haulers, plenty of ants. Moving on would be my advice.' }] },
     { id: 'ball', when: { kind: 'zoneEntered', zone: 'ball' }, do: [{ kind: 'message', speaker: 'scout', text: 'Found a ball. Did not find any Haulers. The ants here seem to like the ball.' }] },
-    { id: 'first', when: { kind: 'rescued', tag: 'lost' }, do: [{ kind: 'message', speaker: 'engineer', text: 'That is two of mine! Tell them they are in trouble, and give them a biscuit.', tone: 'success' }] },
+    { id: 'first', when: { kind: 'rescued', tag: 'lost' }, do: [{ kind: 'message', speaker: 'engineer', text: 'Those are mine! Tell them they are in trouble, and give them a biscuit. Then walk them home, they have nothing to shoot with.', tone: 'success' }] },
     {
       id: 'all-found', when: { kind: 'objective', id: 'find', delay: 2 },
       do: [
         { kind: 'startWave', wave: 'angry' },
         { kind: 'ping', x: 58, y: 10, tone: 'warning' },
-        { kind: 'message', speaker: 'scout', text: 'That is all six. It also woke up the neighbourhood: a big patrol is heading for our camp.', tone: 'warning' },
+        { kind: 'message', speaker: 'scout', text: 'That is all eight. It also woke up the neighbourhood: a big patrol is heading for our camp.', tone: 'warning' },
       ],
     },
   ],
   tips: [
-    { id: 'skater', text: 'Skaters see twice as far as Troopers. Train them with E at the Barracks.', keys: ['E'], until: { kind: 'objective', id: 'scouts' } },
+    { id: 'skater', text: 'Skaters see furthest of all. Train them with E at the Barracks.', keys: ['E'], until: { kind: 'objective', id: 'scouts' } },
     { id: 'minimap', text: 'Right-click the minimap to send units to a far place directly.', keys: ['Right Click'], when: { kind: 'objective', id: 'scouts' }, until: { kind: 'seconds', seconds: 14 } },
     { id: 'hold', text: 'Press H to hold position in the grass. Hidden soldiers fire first.', keys: ['H'], when: { kind: 'objective', id: 'scouts', delay: 20 }, until: { kind: 'seconds', seconds: 14 } },
   ],

@@ -273,7 +273,7 @@ export class Controls {
     e.preventDefault();
     if (e.repeat) return;
     if (b.enabled) actions.run(b.action);
-    else actions.refuse(b.reason);
+    else actions.refuse(b.reason, b.cost);
   };
 
   private countPan(d: number): void {

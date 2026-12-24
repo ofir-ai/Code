@@ -19,11 +19,11 @@ export interface RunResult {
 /** Plays a mission at full speed, with the bot or with nobody at the controls. */
 export function playMission(
   id: number,
-  options: { seed?: number; difficulty?: Difficulty; bot?: boolean; limit?: number; watch?: (e: GameEvent, time: number) => void; each?: (session: ReturnType<typeof createSession>) => void } = {},
+  options: { seed?: number; difficulty?: Difficulty; bot?: boolean; pace?: number; limit?: number; watch?: (e: GameEvent, time: number) => void; each?: (session: ReturnType<typeof createSession>) => void } = {},
 ): RunResult {
   const mission = MISSIONS.find((m) => m.id === id)!;
   const session = createSession(mission, { seed: options.seed ?? 1, difficulty: options.difficulty });
-  const bot = options.bot === false ? null : createBot(session);
+  const bot = options.bot === false ? null : createBot(session, options.pace);
   const limit = (options.limit ?? 1500) * 20;
   let lowestHq = 1;
   for (let i = 0; i < limit && session.runtime.outcome === 'playing'; i++) {

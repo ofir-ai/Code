@@ -1,12 +1,19 @@
 import type * as THREE from 'three';
+import { BUILDING_DEFS, SPEAKERS, UNIT_DEFS, type Cost } from '../../shared/catalog';
 import type { GameEvent } from '../../shared/events';
-import type { GameSession, UiEvent } from '../../shared/mission';
+import type { GameSession, ObjectiveView, UiEvent } from '../../shared/mission';
 import type { Settings } from '../../shared/save';
-import type { SoundName } from '../audio/audio';
+import type { UpcomingWave } from '../../shared/types';
 import type { EntityView } from '../gfx/entities';
 import type { Actions } from '../input/actions';
 import type { CameraRig } from '../input/camera';
-import type { Point, ScreenBox, Selection } from '../input/selection';
+import { commandCard, type CardButton } from '../input/card';
+import type { Target } from '../input/orders';
+import { idleWorkers, type Point, type ScreenBox, type Selection } from '../input/selection';
+import { clock, el, escapeHtml, setAttr, setClass, setStyle, setText } from './dom';
+import { IconStudio, mouseGlyph, svg, type IconKey } from './icons';
+import { Minimap } from './minimap';
+import { SelectionPanel } from './selection-panel';
 import '../hud.css';
 
 export interface HudContext {
@@ -17,28 +24,742 @@ export interface HudContext {
   readonly entities: EntityView;
   readonly corners: readonly Point[];
   readonly renderer: THREE.WebGLRenderer;
+  readonly environment: THREE.Texture | null;
   settings(): Settings;
   project(x: number, h: number, y: number, out: Point): Point;
   ground(x: number, y: number): number;
-  sound(name: SoundName): void;
   uiEvent(e: UiEvent): void;
   pauseRequested(): void;
 }
 
+interface Alert {
+  text: string;
+  tone: 'warning' | 'info';
+  x: number;
+  y: number;
+  t: number;
+  life: number;
+  node: HTMLButtonElement;
+}
+
+interface FloatText {
+  node: HTMLElement;
+  x: number;
+  y: number;
+  h: number;
+  t: number;
+}
+
+interface ObjectiveRow {
+  row: HTMLButtonElement;
+  count: HTMLElement;
+  bar: HTMLElement;
+  hint: HTMLElement;
+}
+
+const SPEAKER_ICON: Record<string, IconKey> = {
+  [SPEAKERS.command]: 'u:trooper',
+  [SPEAKERS.engineer]: 'u:worker',
+  [SPEAKERS.scout]: 'u:scout',
+  [SPEAKERS.field]: 'u:medic',
+};
+const FLOATS = 16;
+/** Arrows at the screen edge pointing at trouble out of view. */
+const POINTERS = 4;
+
+/** Size multiplier for the whole HUD: 1 at 1280x720, 1.55 at 2560x1440. */
+export function hudScale(width: number, height: number): number {
+  const k = Math.min(width / 1280, height / 720);
+  return Math.max(0.93, Math.min(1.8, 1 + (k - 1) * 0.55));
+}
+
+export function progressLabel(p: NonNullable<ObjectiveView['progress']>): string {
+  const show = (v: number) => (p.unit === 'time' ? clock(v) : `${Math.floor(v)}`);
+  return `${show(Math.min(p.current, p.target))} / ${show(p.target)}`;
+}
+
+/**
+ * DOM heads-up display. Parts look moulded in olive plastic and hang from a
+ * runner like pieces of a model kit. Reads session state, acts via Actions.
+ */
 export class Hud {
-  private readonly root = document.createElement('div');
-  private readonly band = document.createElement('div');
-  constructor(host: HTMLElement, readonly ctx: HudContext) {
-    this.root.className = 'hud';
-    this.band.className = 'hud-band';
-    this.root.append(this.band);
-    host.append(this.root);
+  private readonly root = el('div', 'hud');
+  private readonly studio: IconStudio;
+  private readonly bandNode = el('div', 'hud-band');
+  private readonly res: Record<'plastic' | 'power' | 'units', { node: HTMLElement; value: HTMLElement; shown: number }>;
+  private readonly rate: HTMLElement;
+  private readonly idle: HTMLButtonElement;
+  private readonly time: HTMLElement;
+  private readonly orders: HTMLElement;
+  private readonly rows = new Map<string, ObjectiveRow>();
+  private readonly tip = el('aside', 'h-tip');
+  private tipId: string | null = null;
+  private readonly waves = el('div', 'h-waves');
+  private readonly waveNodes = new Map<string, { node: HTMLButtonElement; eta: HTMLElement; arrow: HTMLElement; wave: UpcomingWave }>();
+  private readonly alertBox = el('div', 'h-alerts');
+  private readonly alerts: Alert[] = [];
+  private readonly radio = el('div', 'h-radio');
+  private readonly messages: { node: HTMLElement; t: number; life: number }[] = [];
+  private readonly toastNode = el('div', 'h-toast');
+  private toastTime = 0;
+  private readonly minimapCanvas = el('canvas', 'h-map');
+  private readonly minimap: Minimap;
+  private readonly panel: SelectionPanel;
+  private readonly card = el('section', 'h-part h-card');
+  private readonly cardTitle: HTMLElement;
+  private readonly cardGrid: HTMLElement;
+  private buttons: CardButton[] = [];
+  private cardSig = '';
+  private cardClock = 1;
+  private readonly tooltip = el('div', 'h-tooltip');
+  private hovered: string | null = null;
+  private readonly groups = el('nav', 'h-groups');
+  private groupSig = '';
+  private readonly floats: FloatText[] = [];
+  private nextFloat = 0;
+  private readonly ghostTag = el('div', 'ghost-tag');
+  private readonly zones = new Map<string, HTMLElement>();
+  private readonly outcome = el('div', 'h-outcome');
+  private readonly pointers: HTMLButtonElement[] = [];
+  private readonly pointed: Point[] = Array.from({ length: POINTERS }, () => ({ x: 0, y: 0 }));
+  private readonly danger = el('div', 'h-danger');
+  private readonly markers: Point[] = [];
+  private readonly tmp: Point = { x: 0, y: 0 };
+  private width = 0;
+  private height = 0;
+
+  constructor(host: HTMLElement, private readonly ctx: HudContext) {
+    this.studio = new IconStudio(ctx.renderer, ctx.environment);
+    const icon = (k: IconKey) => this.studio.get(k);
+    const { root } = this;
+
+    // Labels in the world sit below every panel.
+    const worldLayer = el('div', 'world-layer');
+    for (let i = 0; i < FLOATS; i++) {
+      const node = el('span', 'h-float');
+      worldLayer.append(node);
+      this.floats.push({ node, x: 0, y: 0, h: 0, t: 9 });
+    }
+    for (let i = 0; i < POINTERS; i++) {
+      const node = el('button', 'h-pointer', svg('arrow'));
+      node.hidden = true;
+      node.tabIndex = -1;
+      node.setAttribute('aria-label', 'Go to the alert');
+      node.addEventListener('click', () => ctx.rig.lookAt(this.pointed[i].x, this.pointed[i].y));
+      worldLayer.append(node);
+      this.pointers.push(node);
+    }
+    root.append(this.danger, worldLayer, this.bandNode);
+    this.worldLayer = worldLayer;
+
+    // Resources, clock, menu.
+    const top = el('header', 'hud-top');
+    const resPart = el('section', 'h-part res');
+    const well = (key: 'plastic' | 'power' | 'units', label: string) => {
+      const node = el('div', `h-well ${key}`, `${svg(key)}<b></b><small></small>`);
+      node.dataset.res = key;
+      node.title = label;
+      resPart.append(node);
+      return { node, value: node.querySelector('b')!, shown: -1 };
+    };
+    this.res = { plastic: well('plastic', 'Plastic'), power: well('power', 'Power'), units: well('units', 'Units / limit') };
+    this.rate = this.res.power.node.querySelector('small')!;
+    this.idle = el('button', 'h-idle', `${svg('idle')}<b>0</b>`);
+    this.idle.dataset.cmd = 'idle';
+    this.idle.title = 'Idle Haulers (Tab)';
+    this.idle.tabIndex = -1;
+    this.idle.addEventListener('click', () => ctx.actions.selectIdleWorker());
+    resPart.append(this.idle);
+    const timePart = el('section', 'h-part time', `<div class="h-well">${svg('clock')}<b></b></div>`);
+    this.time = timePart.querySelector('b')!;
+    const menu = el('button', 'menu', `${svg('menu')}<span>Menu</span>`);
+    menu.dataset.cmd = 'menu';
+    menu.tabIndex = -1;
+    menu.addEventListener('click', () => ctx.pauseRequested());
+    timePart.append(menu);
+    top.append(resPart, timePart);
+
+    // Objectives and tip.
+    const left = el('div', 'hud-left');
+    this.orders = el('section', 'h-part h-orders', '<h2>Orders</h2><div class="h-list"></div>');
+    this.orders.addEventListener('click', (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-objective]')?.dataset.objective;
+      const o = ctx.session.runtime.objectives.find((x) => x.id === id);
+      if (o?.markers.length) ctx.rig.lookAt(o.markers[0].x, o.markers[0].y);
+    });
+    this.tip.dataset.hud = 'tip';
+    this.tip.hidden = true;
+    left.append(this.orders, this.tip);
+
+    const centre = el('div', 'hud-centre');
+    centre.append(this.waves, this.alertBox);
+    this.toastNode.dataset.hud = 'toast';
+    this.toastNode.setAttribute('role', 'status');
+
+    // Bottom row.
+    const bottom = el('footer', 'hud-bottom');
+    const mapPart = el('section', 'h-part h-mapbox');
+    this.minimapCanvas.width = this.minimapCanvas.height = 200;
+    this.minimapCanvas.dataset.hud = 'minimap';
+    mapPart.append(this.minimapCanvas);
+    this.minimap = new Minimap(this.minimapCanvas, ctx.session.terrain);
+    this.bindMinimap();
+    this.panel = new SelectionPanel(ctx, icon);
+    const middle = el('div', 'h-middle');
+    middle.append(this.groups, this.panel.root);
+    this.card.innerHTML = '<h2></h2><div class="h-grid"></div>';
+    this.cardTitle = this.card.querySelector('h2')!;
+    this.cardGrid = this.card.querySelector('.h-grid')!;
+    this.card.addEventListener('click', (e) => this.cardClick(e));
+    this.card.addEventListener('mouseover', (e) => this.hover((e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd ?? null));
+    this.card.addEventListener('mouseleave', () => this.hover(null));
+    this.groups.addEventListener('click', (e) => {
+      const n = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group;
+      if (n) ctx.actions.recallGroup(Number(n), false);
+    });
+    bottom.append(mapPart, middle, this.card);
+
+    this.tooltip.hidden = true;
+    this.ghostTag.hidden = true;
+    this.outcome.hidden = true;
+    root.append(top, left, centre, this.radio, bottom, this.toastNode, this.tooltip, this.ghostTag, this.outcome);
+    host.append(root);
   }
-  toast(message: string, tone: 'error' | 'info' = 'error'): void { console.info(tone, message); }
-  placement(_mouse: Point | null, _ok: boolean, _reason: string | null, _count: number): void {}
-  update(_dt: number, _paused: boolean, _events: readonly GameEvent[], band: ScreenBox | null, _mouse: Point): void {
-    this.band.style.display = band ? 'block' : 'none';
-    if (band) Object.assign(this.band.style, { left: `${band.x0}px`, top: `${band.y0}px`, width: `${band.x1 - band.x0}px`, height: `${band.y1 - band.y0}px` });
+
+  private readonly worldLayer: HTMLElement;
+
+  private bindMinimap(): void {
+    const c = this.minimapCanvas;
+    const { ctx } = this;
+    let dragging = false;
+    const at = (e: PointerEvent): Point => {
+      const r = c.getBoundingClientRect();
+      const k = c.width / Math.max(1, r.width);
+      return this.minimap.transform.toMap((e.clientX - r.left) * k, (e.clientY - r.top) * k);
+    };
+    c.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const p = at(e);
+      const { mode } = ctx.actions;
+      if (e.button === 2) {
+        ctx.actions.context(this.enemyNear(p), p.x, p.y, e.shiftKey);
+        ctx.uiEvent('minimapClicked');
+        return;
+      }
+      if (e.button !== 0) return;
+      if (mode.kind === 'target') {
+        ctx.actions.target(mode.order, this.enemyNear(p), p.x, p.y, e.shiftKey);
+        return;
+      }
+      dragging = true;
+      c.setPointerCapture(e.pointerId);
+      ctx.rig.lookAt(p.x, p.y);
+      ctx.uiEvent('minimapClicked');
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const p = at(e);
+      ctx.rig.lookAt(p.x, p.y);
+    });
+    const stop = () => (dragging = false);
+    c.addEventListener('pointerup', stop);
+    c.addEventListener('pointercancel', stop);
   }
-  dispose(): void { this.root.remove(); }
+
+  /** Minimap clicks are coarse, so snap to a visible enemy close by. */
+  private enemyNear(p: Point): Target {
+    const { state } = this.ctx.session;
+    let best: Target = null;
+    let d = 1.8;
+    for (const u of state.units.values()) {
+      if (u.faction !== 'ants' || !this.ctx.entities.unitVisible(u)) continue;
+      const q = Math.hypot(u.x - p.x, u.y - p.y);
+      if (q < d) {
+        d = q;
+        best = u;
+      }
+    }
+    if (best) return best;
+    for (const b of state.buildings.values()) if (b.faction === 'ants' && this.ctx.entities.memories.has(b.id) && Math.hypot(b.x - p.x, b.y - p.y) < b.size / 2 + 1) return b;
+    return null;
+  }
+
+  private cardClick(e: MouseEvent): void {
+    const cmd = (e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd;
+    const b = this.buttons.find((x) => x.cmd === cmd);
+    if (!b) return;
+    if (b.enabled) this.ctx.actions.run(b.action);
+    else this.ctx.actions.refuse(b.reason, b.cost);
+    this.cardClock = 1;
+  }
+
+  private hover(cmd: string | null): void {
+    if (cmd === this.hovered) return;
+    this.hovered = cmd;
+    this.showTooltip();
+  }
+
+  private showTooltip(): void {
+    const b = this.hovered ? this.buttons.find((x) => x.cmd === this.hovered) : undefined;
+    this.tooltip.hidden = !b;
+    if (!b) return;
+    const { plastic, power } = this.ctx.session.state.economy;
+    const cost: string[] = [];
+    if (b.cost?.plastic) cost.push(`<span class="plastic${plastic < b.cost.plastic ? ' short' : ''}">${svg('plastic')}${b.cost.plastic}</span>`);
+    if (b.cost?.power) cost.push(`<span class="power${power < b.cost.power ? ' short' : ''}">${svg('power')}${b.cost.power}</span>`);
+    if (b.time) cost.push(`<span>${svg('time')}${b.time} s</span>`);
+    const html = `<header><b>${escapeHtml(b.label)}</b>${b.key ? `<kbd>${b.key}</kbd>` : ''}</header>${b.role ? `<p class="h-role">${escapeHtml(b.role)}</p>` : ''}${cost.length ? `<p class="h-cost">${cost.join('')}</p>` : ''}<p>${escapeHtml(b.description)}</p>${b.reason ? `<p class="h-reason">${escapeHtml(b.reason)}</p>` : ''}`;
+    if (this.tooltip.dataset.v !== html) {
+      this.tooltip.dataset.v = html;
+      this.tooltip.innerHTML = html;
+    }
+  }
+
+  // -- Called by the view ----------------------------------------------------
+
+  toast(message: string, tone: 'error' | 'info' = 'error'): void {
+    setText(this.toastNode, message);
+    this.toastNode.className = `h-toast on ${tone}`;
+    // Restart the nudge even when the same sentence comes twice.
+    this.toastNode.style.animation = 'none';
+    void this.toastNode.offsetWidth;
+    this.toastNode.style.animation = '';
+    this.toastTime = tone === 'error' ? 3.2 : 2.2;
+  }
+
+  /** Flash the totals that are too low for this price. */
+  short(cost: Cost): void {
+    const { plastic, power, unitCount, unitCap } = this.ctx.session.state.economy;
+    const flash = (k: 'plastic' | 'power' | 'units') => {
+      const n = this.res[k].node;
+      n.classList.remove('short');
+      void n.offsetWidth;
+      n.classList.add('short');
+    };
+    if (plastic < cost.plastic) flash('plastic');
+    if (power < cost.power) flash('power');
+    if (unitCount >= unitCap) flash('units');
+  }
+
+  placement(mouse: Point | null, ok: boolean, reason: string | null, count: number): void {
+    const show = !!mouse && (!ok || count > 1);
+    if (this.ghostTag.hidden === show) this.ghostTag.hidden = !show;
+    if (!show || !mouse) return;
+    setText(this.ghostTag, !ok ? (reason ?? 'It cannot go there.') : `${count} sections`);
+    setClass(this.ghostTag, 'bad', !ok);
+    setStyle(this.ghostTag, 'transform', `translate(${Math.round(Math.min(mouse.x + 22, this.width - 260))}px, ${Math.round(mouse.y + 18)}px)`);
+  }
+
+  private float(x: number, y: number, text: string, cls: string): void {
+    const f = this.floats[this.nextFloat++ % FLOATS];
+    f.x = x;
+    f.y = y;
+    f.h = this.ctx.ground(x, y) + 1.6;
+    f.t = 0;
+    setText(f.node, text);
+    f.node.className = `h-float ${cls}`;
+  }
+
+  private alert(text: string, tone: Alert['tone'], x: number, y: number, life: number): void {
+    const same = this.alerts.find((a) => a.text === text);
+    if (same) {
+      same.t = 0;
+      same.x = x;
+      same.y = y;
+      return;
+    }
+    const node = el('button', `h-alert ${tone}`, `<b></b><small>Space: go there</small>`);
+    node.tabIndex = -1;
+    setText(node.querySelector('b')!, text);
+    const a: Alert = { text, tone, x, y, t: 0, life, node };
+    node.addEventListener('click', () => this.ctx.rig.lookAt(a.x, a.y));
+    this.alertBox.append(node);
+    this.alerts.push(a);
+    if (this.alerts.length > 2) this.alerts.shift()!.node.remove();
+  }
+
+  private event(e: GameEvent): void {
+    const { minimap } = this;
+    switch (e.type) {
+      case 'resourceDelivered':
+        if (e.resource === 'food') break;
+        this.float(e.x, e.y, `+${Math.round(e.amount)}`, e.resource);
+        this.bump(e.resource);
+        break;
+      case 'orderFailed':
+        this.toast(e.message);
+        break;
+      case 'underAttack': {
+        const what = { building: 'Your base is under attack', worker: 'Haulers are under attack', unit: 'Your troops are under attack', ally: 'The convoy is under attack' }[e.what];
+        this.alert(what, 'warning', e.x, e.y, 6);
+        minimap.ping(e.x, e.y, '#ff5b42', 5);
+        this.pulse(e.what === 'building');
+        break;
+      }
+      case 'waveWarning':
+        minimap.ping(e.x, e.y, '#ff5b42', 6);
+        this.pulse(e.major);
+        break;
+      case 'unitTrained':
+        this.float(e.x, e.y, `${UNIT_DEFS[e.unit].name} ready`, 'note');
+        break;
+      case 'buildingCompleted':
+        if (e.faction === 'player' && e.building !== 'barricade') this.float(e.x, e.y, `${BUILDING_DEFS[e.building].name} finished`, 'note');
+        break;
+      case 'objectiveCompleted':
+        this.rows.get(e.id)?.row.classList.add('fresh');
+        break;
+      case 'waveLaunched':
+        this.alert(`${e.label} on the move`, 'warning', e.x, e.y, 6);
+        minimap.ping(e.x, e.y, '#ff5b42', 5);
+        break;
+      case 'antScoutReport':
+        this.alert('A Prowler got home. Expect a raid.', 'warning', e.x, e.y, 6);
+        minimap.ping(e.x, e.y, '#ff9a42', 5);
+        break;
+      case 'zoneCaptured': {
+        const z = this.ctx.session.state.zones.get(e.zone);
+        if (z) this.alert(e.owner === 'player' ? `${z.label} captured` : `${z.label} lost`, e.owner === 'player' ? 'info' : 'warning', z.x, z.y, 5);
+        break;
+      }
+      case 'convoyHalted': {
+        const u = this.ctx.session.state.units.get(e.id);
+        if (u) this.alert(e.reason === 'noEscort' ? 'Convoy waiting for an escort' : 'Convoy stopped: ants ahead', 'warning', u.x, u.y, 6);
+        break;
+      }
+      case 'unitRescued':
+        minimap.ping(e.x, e.y, '#a6e05a', 3);
+        break;
+      case 'buildingDestroyed':
+        if (e.faction === 'player') minimap.ping(e.x, e.y, '#ff5b42', 5);
+        break;
+      case 'message':
+        this.message(e.speaker, e.text, e.tone);
+        break;
+      case 'ping':
+        minimap.ping(e.x, e.y, e.tone === 'warning' ? '#ff5b42' : '#ffb82e', 6);
+        break;
+      case 'outcome':
+        this.outcome.innerHTML = `<strong>${e.outcome === 'victory' ? 'Victory' : 'Defeat'}</strong><span></span>`;
+        setText(this.outcome.querySelector('span')!, e.reason);
+        this.outcome.className = `h-outcome ${e.outcome}`;
+        this.outcome.hidden = false;
+        break;
+    }
+  }
+
+  private message(speaker: string, text: string, tone: string): void {
+    const name = (SPEAKERS as Record<string, string>)[speaker] ?? speaker;
+    const node = el('div', `h-msg ${tone}`, `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper')}" alt=""><div><b></b><p></p></div>`);
+    setText(node.querySelector('b')!, name);
+    setText(node.querySelector('p')!, text);
+    this.radio.append(node);
+    this.messages.push({ node, t: 0, life: 5 + text.length * 0.055 });
+    if (this.messages.length > 3) this.messages.shift()!.node.remove();
+  }
+
+  /** Red flare around the screen edge; stronger for the base itself. */
+  private pulse(strong: boolean): void {
+    this.danger.className = 'h-danger';
+    void this.danger.offsetWidth;
+    this.danger.className = `h-danger go${strong ? ' strong' : ''}`;
+  }
+
+  /** Points at warnings and incoming waves that are outside the view. */
+  private edgePointers(): void {
+    let n = 0;
+    const put = (x: number, y: number) => {
+      if (n >= POINTERS) return;
+      const { width: w, height: h } = this;
+      const p = this.ctx.project(x, this.ctx.ground(x, y), y, this.tmp);
+      const top = h * 0.08;
+      const bottom = h * 0.74;
+      if (p.x > 0 && p.x < w && p.y > 0 && p.y < bottom) return;
+      const cx = w / 2;
+      const cy = (top + bottom) / 2;
+      // Ground directions are safer than projected points far behind the view.
+      const dx = x - this.ctx.rig.x;
+      const dy = (y - this.ctx.rig.y) * 0.8;
+      const k = Math.min((w / 2 - 34) / Math.max(0.001, Math.abs(dx)), ((bottom - top) / 2) / Math.max(0.001, Math.abs(dy)));
+      const node = this.pointers[n];
+      this.pointed[n].x = x;
+      this.pointed[n].y = y;
+      n++;
+      if (node.hidden) node.hidden = false;
+      setStyle(node, 'transform', `translate(${(cx + dx * k).toFixed(0)}px, ${(cy + dy * k).toFixed(0)}px) translate(-50%, -50%) rotate(${Math.round((Math.atan2(dy, dx) * 180) / Math.PI)}deg)`);
+    };
+    for (const a of this.alerts) if (a.tone === 'warning') put(a.x, a.y);
+    for (const v of this.waveNodes.values()) put(v.wave.x, v.wave.y);
+    for (let i = n; i < POINTERS; i++) if (!this.pointers[i].hidden) this.pointers[i].hidden = true;
+  }
+
+  private bump(k: 'plastic' | 'power'): void {
+    const n = this.res[k].node;
+    n.classList.remove('gain');
+    void n.offsetWidth;
+    n.classList.add('gain');
+  }
+
+  // -- Frame -----------------------------------------------------------------
+
+  update(dt: number, paused: boolean, events: readonly GameEvent[], band: ScreenBox | null, mouse: Point): void {
+    void mouse;
+    const { ctx } = this;
+    const w = this.root.clientWidth;
+    const h = this.root.clientHeight;
+    if (w !== this.width || h !== this.height) this.layout(w, h);
+    setClass(this.root, 'paused', paused);
+    for (const e of events) this.event(e);
+
+    this.resources(dt);
+    setText(this.time, clock(ctx.session.state.time));
+    this.objectives();
+    this.showTip();
+    this.waveBanners();
+    this.transients(dt);
+    this.panel.update();
+    this.cardClock += dt;
+    if (this.cardClock > 0.12) {
+      this.cardClock = 0;
+      this.updateCard();
+      this.updateGroups();
+    }
+    this.minimap.update(dt, {
+      state: ctx.session.state,
+      corners: ctx.corners,
+      selected: (id) => ctx.selection.has(id),
+      unitVisible: (u) => ctx.entities.unitVisible(u),
+      remembered: ctx.entities.memories.values(),
+      markers: this.markers,
+    });
+    this.zoneLabels();
+    this.edgePointers();
+
+    this.bandNode.style.display = band ? 'block' : 'none';
+    if (band) {
+      this.bandNode.style.transform = `translate(${band.x0}px, ${band.y0}px)`;
+      this.bandNode.style.width = `${band.x1 - band.x0}px`;
+      this.bandNode.style.height = `${band.y1 - band.y0}px`;
+    }
+  }
+
+  private layout(w: number, h: number): void {
+    this.width = w;
+    this.height = h;
+    this.root.style.fontSize = `${(14 * hudScale(w, h)).toFixed(2)}px`;
+    const px = Math.round(this.minimapCanvas.clientWidth * Math.min(2, devicePixelRatio || 1));
+    if (px > 40) this.minimap.setSize(px);
+  }
+
+  private resources(dt: number): void {
+    const e = this.ctx.session.state.economy;
+    for (const k of ['plastic', 'power'] as const) {
+      const r = this.res[k];
+      const goal = Math.floor(e[k]);
+      if (r.shown < 0) r.shown = goal;
+      // Totals count up over about a third of a second.
+      const step = Math.max(1, Math.abs(goal - r.shown) * dt * 9);
+      r.shown = Math.abs(goal - r.shown) <= step ? goal : r.shown + Math.sign(goal - r.shown) * step;
+      setText(r.value, `${Math.round(r.shown)}`);
+      setAttr(r.node, 'data-value', `${goal}`);
+    }
+    setText(this.rate, e.powerRate > 0 ? `+${Math.round(e.powerRate)}/min` : '');
+    setText(this.res.units.value, `${e.unitCount}/${e.unitCap}`);
+    setAttr(this.res.units.node, 'data-value', `${e.unitCount}`);
+    setClass(this.res.units.node, 'full', e.unitCount >= e.unitCap);
+    const idle = idleWorkers(this.ctx.session.state).length;
+    setText(this.idle.querySelector('b')!, `${idle}`);
+    setClass(this.idle, 'some', idle > 0);
+  }
+
+  private objectives(): void {
+    const { objectives } = this.ctx.session.runtime;
+    const list = this.orders.querySelector('.h-list')!;
+    this.markers.length = 0;
+    let hinted = false;
+    let shown = 0;
+    for (const o of objectives) {
+      let r = this.rows.get(o.id);
+      if (o.status === 'hidden') {
+        if (r) r.row.hidden = true;
+        continue;
+      }
+      shown++;
+      if (!r) {
+        const row = el('button', 'h-goal', `<span class="h-box">${svg('tick')}</span><span class="h-text"></span><span class="h-count"></span><span class="h-track"><i></i></span><span class="h-hint"></span>`);
+        row.dataset.objective = o.id;
+        row.tabIndex = -1;
+        row.querySelector('.h-text')!.innerHTML = `${escapeHtml(o.text)}${o.optional ? ' <em>optional</em>' : ''}`;
+        r = { row, count: row.querySelector('.h-count')!, bar: row.querySelector('.h-track i')!, hint: row.querySelector('.h-hint')! };
+        this.rows.set(o.id, r);
+        list.append(row);
+      }
+      r.row.hidden = false;
+      setAttr(r.row, 'data-status', o.status);
+      setClass(r.row, 'has-marker', o.status === 'active' && o.markers.length > 0);
+      const live = o.status === 'active' && !!o.progress;
+      setText(r.count, live ? progressLabel(o.progress!) : o.status === 'failed' ? 'Failed' : '');
+      setClass(r.row, 'has-bar', live && o.progress!.target > 1);
+      if (live) setStyle(r.bar, 'width', `${(Math.min(1, o.progress!.current / Math.max(1e-6, o.progress!.target)) * 100).toFixed(1)}%`);
+      const hint = o.status === 'active' && !!o.hint && !hinted;
+      if (hint) hinted = true;
+      setText(r.hint, hint ? o.hint! : '');
+      if (o.status === 'active') for (const m of o.markers) this.markers.push(m);
+    }
+    setClass(this.orders, 'empty', shown === 0);
+  }
+
+  private showTip(): void {
+    const { runtime } = this.ctx.session;
+    const t = this.ctx.settings().showTips ? runtime.tip : null;
+    if ((t?.id ?? null) === this.tipId) return;
+    this.tipId = t?.id ?? null;
+    this.tip.hidden = !t;
+    if (!t) return;
+    const keys = t.keys.map((k) => mouseGlyph(k) ?? `<kbd>${escapeHtml(k)}</kbd>`).join('');
+    this.tip.innerHTML = `${keys ? `<div class="h-keys">${keys}</div>` : ''}<p>${escapeHtml(t.text)}</p><button class="h-close" tabindex="-1" aria-label="Dismiss tip">${svg('cross')}</button>`;
+    this.tip.dataset.tip = t.id;
+    this.tip.querySelector('.h-close')!.addEventListener('click', () => runtime.dismissTip());
+  }
+
+  private waveBanners(): void {
+    const { state } = this.ctx.session;
+    const soon = [...state.waves].sort((a, b) => a.eta - b.eta).slice(0, 2);
+    for (const [id, n] of this.waveNodes)
+      if (!soon.some((w) => w.id === id)) {
+        n.node.remove();
+        this.waveNodes.delete(id);
+      }
+    for (const w of soon) {
+      let n = this.waveNodes.get(w.id);
+      if (!n) {
+        const node = el('button', `h-wave${w.major ? ' major' : ''}`, `<span class="h-dir">${svg('arrow')}</span><b></b><span class="h-eta"></span>`);
+        node.dataset.hud = 'wave';
+        node.tabIndex = -1;
+        setText(node.querySelector('b')!, w.label);
+        n = { node, eta: node.querySelector('.h-eta')!, arrow: node.querySelector('.h-dir')!, wave: w };
+        const entry = n;
+        node.addEventListener('click', () => this.ctx.rig.lookAt(entry.wave.x, entry.wave.y));
+        this.waveNodes.set(w.id, n);
+        this.waves.append(node);
+      }
+      n.wave = w;
+      setText(n.eta, clock(Math.ceil(w.eta)));
+      const a = Math.atan2(w.y - this.ctx.rig.y, w.x - this.ctx.rig.x);
+      setStyle(n.arrow, 'transform', `rotate(${Math.round((a * 180) / Math.PI)}deg)`);
+      setClass(n.node, 'near', w.eta < 10);
+    }
+  }
+
+  private transients(dt: number): void {
+    if (this.toastTime > 0) {
+      this.toastTime -= dt;
+      if (this.toastTime <= 0) this.toastNode.classList.remove('on');
+    }
+    let k = 0;
+    for (const a of this.alerts) {
+      a.t += dt;
+      if (a.t >= a.life) a.node.remove();
+      else this.alerts[k++] = a;
+    }
+    this.alerts.length = k;
+    k = 0;
+    for (const m of this.messages) {
+      m.t += dt;
+      if (m.t >= m.life) m.node.remove();
+      else {
+        setClass(m.node, 'out', m.t > m.life - 0.4);
+        this.messages[k++] = m;
+      }
+    }
+    this.messages.length = k;
+    for (const f of this.floats) {
+      if (f.t > 1.3) {
+        setStyle(f.node, 'opacity', '0');
+        continue;
+      }
+      f.t += dt;
+      const p = this.ctx.project(f.x, f.h + f.t * 0.9, f.y, this.tmp);
+      setStyle(f.node, 'transform', `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`);
+      setStyle(f.node, 'opacity', `${Math.min(1, (1.3 - f.t) * 2.4).toFixed(2)}`);
+    }
+  }
+
+  private updateCard(): void {
+    const { ctx } = this;
+    const { selection, actions, session } = ctx;
+    this.buttons = commandCard(session, selection, actions.page);
+    if (actions.page === 'build' && !this.buttons.some((b) => b.cmd === 'cancel')) actions.page = 'main';
+    // While aiming or placing, one more button always gets you out.
+    if (actions.mode.kind !== 'normal' && !this.buttons.some((b) => b.cmd === 'cancel'))
+      this.buttons.push({ cmd: 'cancel', action: { do: 'back' }, label: 'Cancel', icon: 'back', key: 'Esc', enabled: true, reason: null, cost: null, time: null, role: null, description: 'Never mind.' });
+    const m = actions.mode;
+    const active = m.kind === 'target' ? m.order : m.kind === 'place' ? `build:${m.building}` : actions.demolishArmed && selection.has(actions.demolishArmed) ? 'demolish' : '';
+    const { plastic, power } = session.state.economy;
+    const sig = `${active}|${this.buttons.map((b) => `${b.cmd}${b.enabled}${b.cost ? plastic >= b.cost.plastic : ''}${b.cost ? power >= b.cost.power : ''}`).join()}`;
+    if (sig !== this.cardSig) {
+      this.cardSig = sig;
+      this.cardGrid.innerHTML = this.buttons
+        .map((b) => {
+          const art = b.icon.includes(':') ? `<img src="${this.studio.get(b.icon as IconKey)}" alt="">` : svg(b.icon, 'h-glyph');
+          const price = b.cost
+            ? `<span class="h-price">${b.cost.plastic ? `<i class="plastic${plastic < b.cost.plastic ? ' short' : ''}">${b.cost.plastic}</i>` : ''}${b.cost.power ? `<i class="power${power < b.cost.power ? ' short' : ''}">${b.cost.power}</i>` : ''}</span>`
+            : `<span class="h-name">${escapeHtml(b.label)}</span>`;
+          return `<button data-cmd="${b.cmd}" tabindex="-1" aria-label="${escapeHtml(b.label)}" aria-disabled="${!b.enabled}" class="${b.enabled ? '' : 'off'}${b.cmd === active ? ' active' : ''}">${b.key ? `<kbd>${b.key}</kbd>` : ''}${art}${price}</button>`;
+        })
+        .join('');
+      const b = selection.building(session.state);
+      setText(this.cardTitle, !this.buttons.length ? 'Commands' : actions.page === 'build' ? 'Build' : b ? 'Production' : 'Commands');
+      setClass(this.card, 'blank', !this.buttons.length);
+    }
+    this.showTooltip();
+  }
+
+  private updateGroups(): void {
+    const { selection } = this.ctx;
+    const g = selection.groups;
+    let sig = '';
+    for (let n = 1; n <= 9; n++) if (g[n].length) sig += `${n}:${g[n].length}${g[n].length === selection.size && g[n].every((id) => selection.has(id)) ? '*' : ''},`;
+    if (sig === this.groupSig) return;
+    this.groupSig = sig;
+    this.groups.innerHTML = sig
+      .split(',')
+      .filter(Boolean)
+      .map((s) => {
+        const [n, c] = s.split(':');
+        return `<button data-group="${n}" tabindex="-1" class="${c.endsWith('*') ? 'on' : ''}" title="Group ${n}: press ${n} to select, twice to centre. Shift+${n} sets it."><kbd>${n}</kbd><b>${c.replace('*', '')}</b></button>`;
+      })
+      .join('');
+  }
+
+  private zoneLabels(): void {
+    const { state } = this.ctx.session;
+    for (const z of state.zones.values()) {
+      let n = this.zones.get(z.id);
+      if (!z.visible || !z.label) {
+        if (n) n.hidden = true;
+        continue;
+      }
+      if (!n) {
+        n = el('span', 'h-zone', '<b></b><small></small>');
+        setText(n.querySelector('b')!, z.label);
+        this.zones.set(z.id, n);
+        this.worldLayer.append(n);
+      }
+      const y = z.y - z.radius;
+      const p = this.ctx.project(z.x, this.ctx.ground(z.x, y) + 0.4, y, this.tmp);
+      const on = p.x > -80 && p.y > 30 && p.x < this.width + 80 && p.y < this.height - 60;
+      if (n.hidden === on) n.hidden = !on;
+      if (!on) continue;
+      setStyle(n, 'transform', `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`);
+      setAttr(n, 'data-owner', z.capturable ? z.owner : 'goal');
+      const pct = Math.round(Math.abs(z.control) * 100);
+      setText(n.querySelector('small')!, !z.capturable ? '' : z.contested ? 'Contested' : z.owner === 'player' && pct >= 100 ? 'Held' : pct > 0 && pct < 100 ? `${z.control > 0 ? 'Capturing' : 'Ants'} ${pct}%` : z.owner === 'ants' ? 'Held by ants' : z.owner === 'player' ? 'Held' : 'Neutral');
+    }
+  }
+
+  dispose(): void {
+    this.studio.dispose();
+    this.root.remove();
+  }
 }

@@ -98,10 +98,10 @@ export const mission14: MissionDef = {
       { building: 'gunnest', tx: 98, ty: 40, faction: 'player' },
     ],
     nodes: [
-      { node: 'toyTruck', x: 19, y: 46, amount: 1600 },
-      { node: 'toyRobot', x: 7, y: 41, amount: 1200 },
+      { node: 'toyTruck', x: 19, y: 46, amount: 2400 },
+      { node: 'toyRobot', x: 7, y: 41, amount: 1700 },
       { node: 'batteryPack', x: 11, y: 47, amount: 300 },
-      { node: 'toyCastle', x: 36, y: 37, amount: 2200 },
+      { node: 'toyCastle', x: 36, y: 37, amount: 3000 },
       { node: 'toyRobot', x: 86, y: 43, amount: 700 },
       { node: 'crumbs', x: 70, y: 12, amount: 300 },
     ],

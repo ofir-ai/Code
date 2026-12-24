@@ -173,9 +173,9 @@ export class GrassView {
           transformed.y = bfGround( root ) + h * t * ( 1.0 - 0.18 * t * aBlade.y ) - 0.015;
           vWorldP = transformed;
           float macro = bfNoise( root * 0.13 + 3.0 ) * 0.62 + bfNoise( root * 0.47 + 11.0 ) * 0.38;
-          vec3 tip = mix( vec3( 0.17, 0.255, 0.05 ), vec3( 0.34, 0.40, 0.085 ), macro * 0.75 + aPlace.w * 0.35 );
-          tip = mix( tip, vec3( 0.42, 0.39, 0.13 ), aLook.w * smoothstep( 0.5, 1.0, aPlace.w ) * 0.7 );
-          vec3 low = mix( vec3( 0.052, 0.088, 0.018 ), vec3( 0.026, 0.045, 0.012 ), aLook.w );
+          vec3 tip = mix( vec3( 0.062, 0.125, 0.026 ), vec3( 0.15, 0.225, 0.042 ), macro * 0.75 + aPlace.w * 0.35 );
+          tip = mix( tip, mix( vec3( 0.17, 0.24, 0.05 ), vec3( 0.36, 0.33, 0.11 ), smoothstep( 0.5, 1.0, aPlace.w ) ), aLook.w * 0.75 );
+          vec3 low = mix( vec3( 0.02, 0.043, 0.01 ), vec3( 0.018, 0.034, 0.01 ), aLook.w );
           vTone = mix( low, tip, pow( t, mix( 0.8, 1.25, aLook.w ) ) );`,
         );
       s.fragmentShader = s.fragmentShader

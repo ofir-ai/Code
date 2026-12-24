@@ -18,9 +18,6 @@ import {
 export const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
 export const centre = (list: readonly Vec2[]): Vec2 => ({ x: list.reduce((n, p) => n + p.x, 0) / list.length, y: list.reduce((n, p) => n + p.y, 0) / list.length });
 
-/** How often the player looks and clicks, in ticks. */
-const THINK = 10;
-
 export interface BuildWish {
   type: PlayerBuildingType;
   /** Build near this spot; default: around the Command Post. */
@@ -55,7 +52,11 @@ export class AutoPlayer {
   private saving = false;
   private savingPower = false;
 
-  constructor(readonly session: GameSession) {}
+  /** `pace` is how often the player looks and clicks, in seconds. */
+  constructor(
+    readonly session: GameSession,
+    readonly pace = 0.5,
+  ) {}
 
   get state() {
     return this.session.state;
@@ -66,7 +67,7 @@ export class AutoPlayer {
 
   /** True on the ticks where the player acts. */
   awake(): boolean {
-    return this.state.tick % THINK === 0 && this.session.runtime.outcome === 'playing';
+    return this.state.tick % Math.round(this.pace * TICK_RATE) === 0 && this.session.runtime.outcome === 'playing';
   }
 
   // --- what the player can see ------------------------------------------------
@@ -365,7 +366,7 @@ export class AutoPlayer {
     for (const b of [...this.buildings('workshop'), ...this.buildings('barracks')]) {
       if (!b.complete || b.queue.length >= 2) continue;
       const options = BUILDING_DEFS[b.type].trains
-        .filter((t) => (this.mix[t] ?? 0) > 0 && units.includes(t) && !this.session.sim.trainBlocker(b.id, t))
+        .filter((t) => (this.mix[t] ?? 0) > 0 && units.includes(t) && UNIT_DEFS[t].requires.every((r) => this.buildings(r).some((x) => x.complete)))
         .sort((x, y) => share(x) - share(y));
       for (const t of options) {
         const { cost } = UNIT_DEFS[t];
@@ -401,6 +402,7 @@ export class AutoPlayer {
   }
 
   every(seconds: number): boolean {
-    return this.state.tick % Math.round(seconds * TICK_RATE) === 0;
+    const step = Math.round(this.pace * TICK_RATE);
+    return Math.round(this.state.tick / step) % Math.max(1, Math.round(seconds / this.pace)) === 0;
   }
 }

@@ -111,7 +111,7 @@ export const mission08: MissionDef = {
     { kind: 'noUnits', reason: 'Everyone was lost to the flood or the ants.' },
   ],
   triggers: [
-    { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'scout', text: 'Hear that hiss? That is the big sprinkler. We are standing in what I would call the deep end.', tone: 'warning' }] },
+    { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'scout', text: 'See that spray? That is the big sprinkler. We are standing in what I would call the deep end.', tone: 'warning' }] },
     { id: 'orders', when: { kind: 'time', at: 12 }, do: [{ kind: 'message', speaker: 'command', text: 'We are moving house. High ground, north-east, everybody. And nobody spends the Command Post money!' }, { kind: 'reveal', x: 78, y: 19, radius: 10, seconds: 25 }, { kind: 'ping', x: 78, y: 19 }] },
     { id: 'flood-1', when: { kind: 'time', at: 60 }, do: [{ kind: 'water', level: -0.95, seconds: 60 }, { kind: 'message', speaker: 'engineer', text: 'Water in the corner by the mud. About three minutes until it reaches the Command Post.', tone: 'warning' }, { kind: 'ping', x: 10, y: 76, tone: 'warning' }] },
     { id: 'flood-2', when: { kind: 'time', at: 150 }, do: [{ kind: 'water', level: -0.6, seconds: 90 }, { kind: 'message', speaker: 'engineer', text: 'It is climbing. The robot pile goes under next, then us. Pack what you can.', tone: 'warning' }] },

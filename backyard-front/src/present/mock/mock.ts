@@ -6,6 +6,7 @@ import { UNIT_MODELS } from '../gfx/models-units';
 import { PROP_DEFS, type PropKind } from '../../shared/terrain';
 import type { Lighting } from '../gfx/stage';
 import { showSheet, type SheetItem } from './sheet';
+import { showLamps } from './lamp-test';
 
 /**
  * Dev-only page: /src/present/mock/index.html?scene=units|buildings|props|battle
@@ -64,3 +65,6 @@ if (scene === 'props') {
     });
   showSheet(host, items, light, Number(q.get('cols') ?? 6), zoom);
 }
+
+// ?scene=lamps&n=10&quality=low: n lit structures packed into one base.
+if (scene === 'lamps') showLamps(host, Number(q.get('n') ?? 4), (q.get('quality') ?? 'high') as 'low' | 'high', (q.get('light') ?? 'night') as Lighting);

@@ -462,9 +462,10 @@ function ant(s: AntSpec): Model {
           const knee: V3 = [x + dx * 0.42 * L, h + 0.2 * L, z + side * 0.34 * L];
           const ankle: V3 = [x + dx * 0.85 * L, 0.05, z + side * 0.62 * L];
           const foot: V3 = [x + dx * 1.0 * L, 0.02, z + side * 0.72 * L];
-          b.limb([x, h - 0.02, z], knee, s.legRadius * 1.25, s.body, s.legRadius, 6);
-          b.limb(knee, ankle, s.legRadius, s.dark, s.legRadius * 0.6, 6);
-          b.limb(ankle, foot, s.legRadius * 0.6, s.dark, s.legRadius * 0.45, 5);
+          // Barely tapered: thinner tips fall below a pixel and seem detached.
+          b.limb([x, h - 0.02, z], knee, s.legRadius * 1.25, s.body, s.legRadius * 1.05, 6);
+          b.limb(knee, ankle, s.legRadius * 1.05, s.body, s.legRadius * 0.85, 6);
+          b.limb(ankle, foot, s.legRadius * 0.85, s.dark, s.legRadius * 0.7, 5);
         });
       }
     });
@@ -476,7 +477,7 @@ function ant(s: AntSpec): Model {
 const antForager = (): Model =>
   ant({
     scale: 0.78, body: { color: '#9a5b2a', rough: 0.3 }, dark: { color: '#5e3216', rough: 0.35 },
-    head: 0.9, jaw: 0.6, thorax: 0.9, abdomen: [0.27, 0.19], legLength: 0.95, legRadius: 0.034, height: 0.34,
+    head: 0.9, jaw: 0.6, thorax: 0.9, abdomen: [0.27, 0.19], legLength: 0.95, legRadius: 0.044, height: 0.34,
     extras: (b) => {
       b.rig({ mode: RIG.cargo, extra: 3, pivot: [0.72, 0.42, 0] }, () => {
         b.add(rawSphere(0.23, 7, 5), { color: '#e9c98c', rough: 0.95 }, { x: 0.8, y: 0.5, rx: 0.4 });
@@ -487,18 +488,18 @@ const antForager = (): Model =>
 const antProwler = (): Model =>
   ant({
     scale: 0.92, body: { color: '#b0431c', rough: 0.24 }, dark: { color: '#6b2410', rough: 0.3 },
-    head: 0.78, jaw: 0.7, thorax: 0.74, abdomen: [0.31, 0.135], legLength: 1.22, legRadius: 0.028, height: 0.44,
+    head: 0.78, jaw: 0.7, thorax: 0.74, abdomen: [0.31, 0.135], legLength: 1.22, legRadius: 0.041, height: 0.44,
   });
 const antBiter = (): Model =>
   ant({
     scale: 1.04, body: { color: '#7c2113', rough: 0.24 }, dark: { color: '#33100b', rough: 0.3 },
-    head: 1.42, jaw: 1.35, thorax: 1.05, abdomen: [0.31, 0.21], legLength: 1.02, legRadius: 0.042, height: 0.38,
+    head: 1.42, jaw: 1.35, thorax: 1.05, abdomen: [0.31, 0.21], legLength: 1.02, legRadius: 0.05, height: 0.38,
   });
 const antSpitter = (): Model =>
   ant({
     scale: 1.0, body: { color: '#5a2a1c', rough: 0.26 }, dark: { color: '#2a130d', rough: 0.32 },
     abdomenStyle: { color: '#e09a1c', rough: 0.16, glow: 0.05 },
-    head: 0.95, jaw: 0.55, thorax: 0.95, abdomen: [0.42, 0.35], legLength: 1.02, legRadius: 0.038, height: 0.42,
+    head: 0.95, jaw: 0.55, thorax: 0.95, abdomen: [0.42, 0.35], legLength: 1.02, legRadius: 0.046, height: 0.42,
     extras: (b) => {
       // Acid nozzle at the front of the head.
       b.cyl(0.05, 0.03, 0.16, { color: '#e09a1c', rough: 0.2 }, { x: 0.62, y: 0.48, rz: -Math.PI / 2 }, 8);
@@ -514,9 +515,8 @@ const antCrusher = (): Model =>
         b.limb([0.14, 0.6, side * 0.12], [0.02, 0.8, side * 0.2], 0.05, horn, 0.012, 6);
         b.limb([-0.1, 0.55, side * 0.11], [-0.24, 0.72, side * 0.18], 0.04, horn, 0.01, 6);
       }
-      // Ridge plates on the head.
-      b.box(0.24, 0.05, 0.1, horn, { x: 0.58, y: 0.72, rz: -0.12 }, 0.02);
-      b.box(0.16, 0.05, 0.36, horn, { x: 0.46, y: 0.69 }, 0.02);
+      // Three keeled plates running back over the head.
+      for (let i = 0; i < 3; i++) b.box(0.13, 0.07, 0.2 - i * 0.03, horn, { x: 0.4 + i * 0.13, y: 0.735 - i * 0.035, rz: -0.12 - i * 0.16 }, 0.03);
     },
   });
 

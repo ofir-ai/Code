@@ -373,7 +373,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       handlers.settingsChanged(s());
     };
     const row = (label: string, control: Node, note?: string) => h('div.setting', null, h('span.setting-label', null, label, note ? h('small', null, note) : null), control);
-    const slider = (key: 'masterVolume' | 'effectsVolume' | 'ambienceVolume' | 'cameraSpeed', label: string, min: number, max: number, step: number) => {
+    const slider = (key: 'cameraSpeed', label: string, min: number, max: number, step: number) => {
       const format = (v: number) => `${Math.round(v * 100)}%`;
       const out = h('output', null, format(s()[key]));
       const input = h('input', {
@@ -407,7 +407,6 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
         h('header.sheet-head', null, h('h2', null, 'Settings'), h('p', null, 'Saved as you change them')),
         h('div.settings-body', null,
           h('section.settings-difficulty', null, h('h3', null, 'Difficulty'), h('div.difficulties', { role: 'group', 'aria-label': 'Difficulty' }, cards), h('p.fine', null, 'Takes effect the next time a mission starts. Medals count the same on every level.')),
-          h('section', null, h('h3', null, 'Sound'), slider('masterVolume', 'Master volume', 0, 1, 0.05), slider('effectsVolume', 'Effects', 0, 1, 0.05), slider('ambienceVolume', 'Ambience', 0, 1, 0.05)),
           h('section', null, h('h3', null, 'Camera'), slider('cameraSpeed', 'Camera speed', 0.5, 2, 0.1), choice('edgeScroll', 'Move at screen edge', [[true, 'On'], [false, 'Off']])),
           h('section', null, h('h3', null, 'Display'),
             choice('healthBars', 'Health bars', [['damaged', 'Hurt or selected'], ['always', 'Always']]),

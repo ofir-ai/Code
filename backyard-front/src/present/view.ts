@@ -6,7 +6,6 @@ import type { Settings } from '../shared/save';
 import { surfaceAt } from '../shared/terrain';
 import { FOG_VISIBLE, type BuildingState, type EntityId, type UnitState } from '../shared/types';
 import type { GameView, GameViewOptions } from '../shared/ui';
-import { GameAudio, type SoundName } from './audio/audio';
 import { buildingModel } from './gfx/cache';
 import { Effects } from './gfx/effects';
 import { EntityView, UNIT_HEIGHT } from './gfx/entities';
@@ -35,6 +34,8 @@ interface Marker {
 }
 
 const MARKER_LIFE = 0.75;
+/** Length of the ring pulse that confirms an order. */
+const ACK_LIFE = 0.42;
 
 /** Where the health bar of a building sits. */
 export const buildingTop = (b: { type: BuildingState['type']; size: number }): number => Math.min(buildingModel(b.type).height, 1.1 + b.size * 0.52);
@@ -60,8 +61,8 @@ export class BattleView implements GameView {
   private readonly actions: Actions;
   private readonly controls: Controls;
   private readonly hud: Hud;
-  private readonly audio: GameAudio;
   private readonly markers: Marker[] = [];
+  private readonly acks = new Map<EntityId, { kind: MarkerKind; t: number }>();
   private settings: Settings;
   private width = 1;
   private height = 1;
@@ -87,6 +88,7 @@ export class BattleView implements GameView {
     this.canvas.className = 'bf-canvas';
     this.root.append(this.canvas);
     host.append(this.root);
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.world = createWorldUniforms(terrain.width, terrain.height);
     this.stage = new Stage(this.canvas, this.world, quality, mission.rules.lighting);
@@ -102,13 +104,15 @@ export class BattleView implements GameView {
     scene.add(this.terrain.group, this.grass.group, this.scenery.group, this.entities.group, this.effects.group, this.overlays.group);
 
     this.rig = new CameraRig(this.stage.camera, terrain, this.ground, mission.start.camera);
-    this.audio = new GameAudio(this.settings, mission.rules.lighting === 'night' || mission.rules.lighting === 'dusk');
 
     const feedback: Feedback = {
       marker: (x, y, kind) => this.markers.push({ x, y, kind, t: 0 }),
       flash: (id) => this.entities.flashes.set(id, 0.6),
       toast: (message, tone) => this.hud.toast(message, tone),
-      sound: (name) => this.audio.play(name),
+      short: (cost) => this.hud.short(cost),
+      acknowledge: (ids, kind) => {
+        for (const id of ids) this.acks.set(id, { kind, t: 0 });
+      },
       ui: (event) => options.onUiEvent(event),
       lookAt: (x, y) => this.rig.lookAt(x, y),
     };
@@ -121,10 +125,10 @@ export class BattleView implements GameView {
       entities: this.entities,
       corners: this.corners,
       renderer,
+      environment: scene.environment,
       settings: () => this.settings,
       project: (x, h, y, out) => this.rig.project(x, h, y, this.width, this.height, out),
       ground: this.ground,
-      sound: (n) => this.audio.play(n),
       uiEvent: (e) => options.onUiEvent(e),
       pauseRequested: () => options.onPauseRequested(),
     });
@@ -262,83 +266,38 @@ export class BattleView implements GameView {
 
   // -- Events ---------------------------------------------------------------
 
-  private soundAt(name: SoundName, x: number, y: number, gain = 1): void {
-    if (fogAt(this.session.state, this.session.terrain.width, x, y) === FOG_VISIBLE) this.audio.play(name, x, y, gain);
-  }
-
   private onEvent(e: GameEvent): void {
-    const { audio } = this;
     switch (e.type) {
       case 'objectiveAdded':
       case 'objectiveProgress':
       case 'objectiveCompleted':
       case 'objectiveFailed':
       case 'message':
-      case 'ping':
       case 'outcome':
-        break;
-      default:
-        this.entities.onEvent(e);
-    }
-    switch (e.type) {
-      case 'shot':
-        this.soundAt(e.shot, e.from.x, e.from.y, e.shot === 'bite' ? 0.5 : e.shot === 'rifle' ? 0.55 : e.shot === 'mg' ? 0.5 : 0.8);
-        break;
-      case 'impact':
-        this.soundAt(e.shot === 'cannon' ? 'boom' : e.shot === 'lob' ? 'pop' : 'splat', e.x, e.y, 0.8);
-        if (e.shot === 'cannon' && fogAt(this.session.state, this.session.terrain.width, e.x, e.y) === FOG_VISIBLE) this.rig.bump(0.1);
-        break;
-      case 'unitDied':
-        if (e.faction === 'ants') this.soundAt('antDeath', e.x, e.y, 0.7);
-        else if (UNIT_DEFS[e.unit].vehicle) this.soundAt('boom', e.x, e.y);
-        else this.soundAt('toyDeath', e.x, e.y);
-        break;
-      case 'unitTrained':
-        audio.play('trained', e.x, e.y, 0.9);
-        break;
-      case 'unitRescued':
-        audio.play('rescue');
-        break;
-      case 'buildingCompleted':
-        if (e.faction === 'player') audio.play('complete', e.x, e.y);
-        break;
-      case 'buildingDestroyed':
-        this.soundAt('collapse', e.x, e.y);
-        if (e.faction === 'player') {
-          this.setAlert(e.x, e.y);
-          this.rig.bump(0.35);
-        }
-        break;
-      case 'resourceDelivered':
-        if (e.resource !== 'food') audio.play('deliver', e.x, e.y, 0.55);
-        break;
-      case 'underAttack':
-        this.setAlert(e.x, e.y);
-        audio.play('alarm');
-        break;
-      case 'waveWarning':
-        audio.play('horn');
-        this.setAlert(e.x, e.y);
-        break;
-      case 'zoneCaptured':
-        audio.play(e.owner === 'player' ? 'capture' : 'lost');
-        break;
-      case 'orderFailed':
-        this.markers.push({ x: e.x, y: e.y, kind: 'fail', t: 0 });
-        audio.play('error');
-        break;
-      case 'objectiveCompleted':
-        audio.play('objective');
-        break;
-      case 'message':
-        audio.play('message');
         break;
       case 'ping':
         if (e.moveCamera) this.rig.lookAt(e.x, e.y);
         this.setAlert(e.x, e.y);
         break;
-      case 'outcome':
-        audio.play(e.outcome === 'victory' ? 'victory' : 'defeat');
+      default:
+        this.entities.onEvent(e);
+    }
+    switch (e.type) {
+      case 'impact':
+        if (e.shot === 'cannon' && fogAt(this.session.state, this.session.terrain.width, e.x, e.y) === FOG_VISIBLE) this.rig.bump(0.1);
+        break;
+      case 'buildingDestroyed':
+        if (e.faction === 'player') {
+          this.setAlert(e.x, e.y);
+          this.rig.bump(0.35);
+        }
+        break;
+      case 'underAttack':
+      case 'waveWarning':
+        this.setAlert(e.x, e.y);
+        break;
+      case 'orderFailed':
+        this.markers.push({ x: e.x, y: e.y, kind: 'fail', t: 0 });
         break;
     }
   }
@@ -376,9 +335,6 @@ export class BattleView implements GameView {
     this.effects.update(live);
     this.drawOverlays(dt, over);
     this.stage.render();
-    this.audio.listen(this.rig.x, this.rig.y, this.rig.span);
-    this.audio.update(dt, paused);
-    if (!paused) this.workSounds();
     this.hud.update(dt, paused, events, this.controls.band, this.controls.mouse);
   }
 
@@ -419,25 +375,16 @@ export class BattleView implements GameView {
   private crushGrass(): void {
     this.grass.beginCrush();
     const { watch, watchCount } = this.entities;
-    for (let i = 0; i < watchCount; i += 2) if (surfaceAt(this.session.terrain, watch[i], watch[i + 1]) === 'tallgrass') this.grass.crush(watch[i], watch[i + 1]);
-  }
-
-  /** Soft repeated noises from workers near the camera. */
-  private workSounds(): void {
-    if (this.frames % 9) return;
-    for (const u of this.session.state.units.values()) {
-      if (u.type !== 'worker' || (u.activity !== 'building' && u.activity !== 'repairing' && u.activity !== 'gathering')) continue;
-      if ((u.id * 7 + this.frames) % 3) continue;
-      if (Math.hypot(u.x - this.rig.x, u.y - this.rig.y) > this.rig.span * 0.6) continue;
-      this.audio.play(u.activity === 'gathering' ? 'scrape' : 'hammer', u.x, u.y, 0.35);
-      return;
+    for (let i = 0; i < watchCount; i += 2) {
+      const s = surfaceAt(this.session.terrain, watch[i], watch[i + 1]);
+      if (s === 'tallgrass' || s === 'lawn') this.grass.crush(watch[i], watch[i + 1]);
     }
   }
 
   private drawOverlays(dt: number, over: boolean): void {
     const { overlays: o, session, entities, selection } = this;
     const { state } = session;
-    const blob = this.settings.quality === 'low' ? 0.5 : 0.26;
+    const blob = this.settings.quality === 'low' ? 0.62 : 0.45;
     const always = this.settings.healthBars === 'always';
     const hover = this.controls.hover;
     const black = [0.02, 0.03, 0.01] as const;
@@ -461,6 +408,18 @@ export class BattleView implements GameView {
       if (chosen || hover === n) o.decal(DECAL.ring, n.x, n.y, n.radius + 0.3, OVERLAY.gather, chosen ? 1 : 0.6, 0, 0.05);
     }
 
+    for (const [id, a] of this.acks) {
+      a.t += dt;
+      const e = state.units.get(id) ?? state.buildings.get(id);
+      if (!e || a.t >= ACK_LIFE) {
+        this.acks.delete(id);
+        continue;
+      }
+      const v = entities.visuals.get(id);
+      const t = a.t / ACK_LIFE;
+      const r = e.kind === 'unit' ? UNIT_DEFS[e.type].radius : e.size * 0.6;
+      o.decal(DECAL.ring, v?.x ?? e.x, v?.y ?? e.y, r + 0.24 + t * 0.55, OVERLAY[a.kind], 1 - t * t, 0, 0.085 * (1 - t * 0.6));
+    }
     this.drawOrders(shift);
     this.drawPlacement();
 
@@ -619,7 +578,6 @@ export class BattleView implements GameView {
   applySettings(settings: Settings): void {
     const quality = settings.quality !== this.settings.quality;
     this.settings = { ...settings };
-    this.audio.setVolumes(this.settings);
     if (!quality) return;
     this.stage.setQuality(settings.quality);
     this.stage.resize(this.width, this.height);
@@ -657,7 +615,6 @@ export class BattleView implements GameView {
     this.resize.disconnect();
     this.controls.dispose();
     this.hud.dispose();
-    this.audio.dispose();
     for (const b of this.ghosts.values()) b.dispose();
     this.overlays.dispose();
     this.effects.dispose();

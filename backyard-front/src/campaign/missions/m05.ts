@@ -81,9 +81,9 @@ export const mission05: MissionDef = {
       { building: 'barracks', tx: 31, ty: 52 },
     ],
     nodes: [
-      { node: 'toyTruck', x: 32, y: 64.5, amount: 1000 },
-      { node: 'toyRobot', x: 51, y: 63.5, amount: 900 },
-      { node: 'toyCastle', x: 41, y: 70, amount: 2000 },
+      { node: 'toyTruck', x: 32, y: 64.5, amount: 1500 },
+      { node: 'toyRobot', x: 51, y: 63.5, amount: 1400 },
+      { node: 'toyCastle', x: 41, y: 70, amount: 3000 },
       { node: 'crumbs', x: 41, y: 9, amount: 300 },
     ],
   },

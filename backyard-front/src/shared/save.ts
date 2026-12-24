@@ -14,9 +14,6 @@ export interface MissionRecord {
 
 export interface Settings {
   difficulty: Difficulty;
-  masterVolume: number; // 0..1
-  effectsVolume: number;
-  ambienceVolume: number;
   edgeScroll: boolean;
   /** Tiles per second multiplier, 0.5..2 */
   cameraSpeed: number;
@@ -37,9 +34,6 @@ export interface SaveData {
 
 export const DEFAULT_SETTINGS: Settings = {
   difficulty: 'normal',
-  masterVolume: 0.8,
-  effectsVolume: 0.8,
-  ambienceVolume: 0.5,
   edgeScroll: true,
   cameraSpeed: 1,
   showTips: true,
