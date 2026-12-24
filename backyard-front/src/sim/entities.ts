@@ -15,6 +15,10 @@ export interface Order extends OrderView {
   /** Return: deliver to this depot only. */
   depot?: EntityId;
   started?: boolean;
+  /** The player has been told once why this order is waiting. */
+  warned?: boolean;
+  /** Units ordered together may trade places at the goal. */
+  batch?: number;
 }
 
 export type AntRole = 'none' | 'guard' | 'garrison' | 'patrol' | 'group' | 'forager' | 'scout';
@@ -94,6 +98,8 @@ export interface SimUnit extends UnitState {
   goalKind: number;
   goalId: number;
   speedScale: number;
+  /** Close enough to have left the group's shared path for a personal one. */
+  ownPath: boolean;
   wpX: number;
   wpY: number;
   wpFinal: boolean;
@@ -121,6 +127,8 @@ export interface SimUnit extends UnitState {
   engaged: boolean;
   anchorX: number;
   anchorY: number;
+  /** Group order this unit last completed. */
+  batch: number;
   /** Seen by the opposing side right now. */
   spotted: boolean;
   scanTick: number;

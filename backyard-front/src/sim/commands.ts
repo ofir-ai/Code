@@ -69,6 +69,7 @@ function replaceOrders(w: World, u: SimUnit, orders: Order[]): void {
   clearJob(w, u);
   halt(u);
   u.pathState = 'ok';
+  u.batch = 0;
   u.orders = orders;
   u.anchorX = u.x;
   u.anchorY = u.y;
@@ -116,11 +117,12 @@ function moveGroup(w: World, units: SimUnit[], kind: 'move' | 'attackMove' | 'pa
     else merged.push({ goal: g.goal, members: [...g.members] });
   }
   for (const g of merged) {
+    const batch = w.nextBatch();
     const slots = assignSlots(w, g.members, g.goal.x, g.goal.y);
     for (const u of g.members) {
       const s = slots.get(u)!;
       const shared = g.members.length > 2 ? nav.startNode(u.profile, g.goal.x, g.goal.y, 6) : -1;
-      const order: Order = { kind, x: s.x, y: s.y, shared };
+      const order: Order = { kind, x: s.x, y: s.y, shared, batch };
       if (kind === 'patrol') {
         const last = queue ? lastPoint(u) : u;
         order.bx = last.x;

@@ -13,6 +13,7 @@ function setGoal(w: World, u: SimUnit, kind: number, id: number, x: number, y: n
   if (!u.moving || u.goalKind !== kind || u.goalId !== id || Math.abs(u.goalX - x) + Math.abs(u.goalY - y) > 0.01) {
     u.wpTick = 0;
     u.pathDist = Infinity;
+    u.ownPath = false;
     if (!u.moving) {
       u.checkX = u.x;
       u.checkY = u.y;
@@ -92,11 +93,12 @@ function refreshWaypoint(w: World, u: SimUnit): void {
     }
     if (chase) field = nav.pointField(u.profile, nearNode(w, u.profile, u.goalX, u.goalY));
     else {
-      field = nav.pointField(u.profile, u.goalId >= 0 ? u.goalId : nearNode(w, u.profile, u.goalX, u.goalY));
-      if (u.goalId >= 0) {
-        const left = nav.distance(field, u.x, u.y);
-        if (left !== null && left < 7) field = nav.pointField(u.profile, nearNode(w, u.profile, u.goalX, u.goalY));
+      if (u.goalId >= 0 && !u.ownPath) {
+        // Never switch back: the two paths may lead around different sides of an obstacle.
+        const left = nav.distance(nav.pointField(u.profile, u.goalId), u.x, u.y);
+        u.ownPath = left !== null && left < 7;
       }
+      field = nav.pointField(u.profile, u.goalId >= 0 && !u.ownPath ? u.goalId : nearNode(w, u.profile, u.goalX, u.goalY));
     }
   } else if (u.goalKind === FIELD_BUILDING) {
     const b = w.buildings.get(u.goalId);
@@ -355,7 +357,7 @@ function eject(w: World, u: SimUnit): void {
     u.y = u.ejectY;
     u.ejecting = false;
     u.vx = u.vy = 0;
-    if (!w.nav.circleFree(u.x, u.y, u.radius * 0.8)) w.startEject(u);
+    if (!w.nav.circleFree(u.x, u.y, u.radius * 0.98)) w.startEject(u);
     return;
   }
   u.x += (dx / d) * step;

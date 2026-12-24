@@ -179,27 +179,27 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
 export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
   hq: {
     name: 'Command Post', role: 'Headquarters', description: 'Trains Haulers and accepts plastic. Lose every Command Post and the mission is over.',
-    cost: { plastic: 300, power: 0 }, buildTime: 35, hp: 1600, armor: 2, size: 4, vision: 11,
+    cost: { plastic: 300, power: 0 }, buildTime: 35, hp: 2400, armor: 2, size: 4, vision: 11,
     weapon: null, dropOff: true, trains: ['worker'], requires: [], hotkey: 'H', constructible: true,
   },
   depot: {
     name: 'Depot', role: 'Drop-off point', description: 'Haulers unload here. Place it next to broken toys to shorten the trip.',
-    cost: { plastic: 100, power: 0 }, buildTime: 14, hp: 550, armor: 1, size: 3, vision: 8,
+    cost: { plastic: 100, power: 0 }, buildTime: 14, hp: 700, armor: 1, size: 3, vision: 8,
     weapon: null, dropOff: true, trains: [], requires: ['hq'], hotkey: 'E', constructible: true,
   },
   barracks: {
     name: 'Barracks', role: 'Trains infantry', description: 'Trains Troopers, Skaters, Patchers, Lobbers and Sprayers.',
-    cost: { plastic: 150, power: 0 }, buildTime: 20, hp: 750, armor: 1, size: 3, vision: 8,
+    cost: { plastic: 150, power: 0 }, buildTime: 20, hp: 950, armor: 1, size: 3, vision: 8,
     weapon: null, dropOff: false, trains: ['trooper', 'scout', 'medic', 'lobber', 'sprayer'], requires: ['hq'], hotkey: 'B', constructible: true,
   },
   power: {
     name: 'Battery Station', role: 'Generates power', description: 'Produces power over time for advanced units and structures.',
-    cost: { plastic: 120, power: 0 }, buildTime: 16, hp: 420, armor: 0, size: 2, vision: 6,
+    cost: { plastic: 120, power: 0 }, buildTime: 16, hp: 500, armor: 0, size: 2, vision: 6,
     weapon: null, dropOff: false, powerPerMinute: 40, trains: [], requires: ['hq'], hotkey: 'P', constructible: true,
   },
   workshop: {
     name: 'Workshop', role: 'Builds vehicles', description: 'Assembles Windup Tanks.',
-    cost: { plastic: 220, power: 40 }, buildTime: 28, hp: 950, armor: 1, size: 4, vision: 8,
+    cost: { plastic: 220, power: 40 }, buildTime: 28, hp: 1200, armor: 1, size: 4, vision: 8,
     weapon: null, dropOff: false, trains: ['tank'], requires: ['barracks', 'power'], hotkey: 'K', constructible: true,
   },
   barricade: {
@@ -224,17 +224,17 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
   },
   outpost: {
     name: 'Outpost', role: 'Forward position', description: 'A dug-in friendly position with its own drop-off crate.',
-    cost: { plastic: 0, power: 0 }, buildTime: 1, hp: 1000, armor: 2, size: 3, vision: 11,
+    cost: { plastic: 0, power: 0 }, buildTime: 1, hp: 1400, armor: 2, size: 3, vision: 11,
     weapon: null, dropOff: true, trains: [], requires: [], constructible: false,
   },
   nest: {
     name: 'Ant Nest', role: 'Colony entrance', description: 'The colony pours out of here.',
-    cost: { plastic: 0, power: 0 }, buildTime: 1, hp: 3000, armor: 3, size: 5, vision: 11,
+    cost: { plastic: 0, power: 0 }, buildTime: 1, hp: 4200, armor: 3, size: 5, vision: 11,
     weapon: null, dropOff: true, trains: [], requires: [], constructible: false,
   },
   burrow: {
     name: 'Nest Entrance', role: 'Secondary entrance', description: 'Close it and the ants lose a way up.',
-    cost: { plastic: 0, power: 0 }, buildTime: 1, hp: 900, armor: 1, size: 3, vision: 9,
+    cost: { plastic: 0, power: 0 }, buildTime: 1, hp: 1100, armor: 1, size: 3, vision: 9,
     weapon: null, dropOff: true, trains: [], requires: [], constructible: false,
   },
   mound: {

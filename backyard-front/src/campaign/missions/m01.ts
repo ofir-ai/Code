@@ -15,8 +15,8 @@ export const mission01: MissionDef = {
     orders: [
       'Move your squad to the lookout by the red bucket.',
       'Put the Haulers to work and deliver 120 plastic.',
-      'Build a Depot next to the broken toy truck.',
-      'Drive off the first ant raid.',
+      'Build a Depot next to the broken toy truck and stock up to 500 plastic.',
+      'Drive off the ant raid.',
     ],
     advice: [
       'Right-click does the sensible thing: walk, gather or attack.',
@@ -88,7 +88,7 @@ export const mission01: MissionDef = {
   ants: {
     waves: [
       { id: 'prowlers', label: 'Prowlers', from: at(61, 12), units: { antScout: 2 }, warning: 6, via: [at(47, 30)], target: at(33, 26) },
-      { id: 'raid', label: 'Lawn raid', from: at(61, 12), units: { antSoldier: 5 }, warning: 25, major: true, via: [at(50, 29), at(40, 30)], target: 'hq' },
+      { id: 'raid', label: 'Lawn raid', from: at(61, 12), units: { antSoldier: 7 }, warning: 25, major: true, via: [at(50, 29), at(40, 30)], target: 'hq' },
     ],
   },
   objectives: [
@@ -103,6 +103,10 @@ export const mission01: MissionDef = {
     {
       id: 'depot', kind: 'build', building: 'depot', count: 1, text: 'Build a Depot', after: ['gather'],
       hint: 'The closer it is to the broken truck, the shorter the walk.', markers: [at(21.5, 41.5)],
+    },
+    {
+      id: 'stock', kind: 'collect', resource: 'plastic', amount: 500, text: 'Deliver 500 plastic in all', after: ['depot'],
+      hint: 'Train more Haulers at the Command Post. It pays for itself within a minute.',
     },
     {
       id: 'raid', kind: 'defeatWaves', waves: ['raid'], text: 'Drive off the ant raid', after: ['lookout', 'depot'],
@@ -130,12 +134,18 @@ export const mission01: MissionDef = {
       do: [{ kind: 'message', speaker: 'engineer', text: 'Sprue here. My Haulers are walking half the sandbox per load. Put a Depot by that truck and they will love you for it.' }],
     },
     {
-      id: 'raid-comes', when: { kind: 'all', of: [{ kind: 'objective', id: 'depot', delay: 3 }, { kind: 'objective', id: 'lookout', delay: 25 }] },
+      id: 'depot-up', when: { kind: 'objective', id: 'depot', delay: 1 },
       do: [
-        { kind: 'grant', plastic: 50 },
+        { kind: 'spawnUnits', units: [{ unit: 'trooper', x: 8, y: 30, count: 2, tag: 'squad' }] },
+        { kind: 'message', speaker: 'engineer', text: 'Depot is open for business. Two more Troopers just came out of the box, they are waiting behind the Command Post.', tone: 'success' },
+      ],
+    },
+    {
+      id: 'raid-comes', when: { kind: 'all', of: [{ kind: 'objective', id: 'depot', delay: 50 }, { kind: 'objective', id: 'lookout', delay: 25 }] },
+      do: [
         { kind: 'startWave', wave: 'raid' },
         { kind: 'ping', x: 45, y: 30, tone: 'warning' },
-        { kind: 'message', speaker: 'scout', text: 'Biters on the lawn, five of them, heading for the east gap. You have less than half a minute.', tone: 'warning' },
+        { kind: 'message', speaker: 'scout', text: 'Biters on the lawn, seven of them, heading for the east gap. You have less than half a minute.', tone: 'warning' },
       ],
     },
   ],
@@ -149,7 +159,7 @@ export const mission01: MissionDef = {
     { id: 'build', text: 'Select a Hauler and press B to open the build menu.', keys: ['B'], when: { kind: 'objective', id: 'gather' }, until: { kind: 'uiEvent', event: 'buildMenuOpened' } },
     { id: 'place', text: 'Press E for the Depot, then left-click a free spot next to the truck.', keys: ['E', 'Left Click'], when: { kind: 'objective', id: 'gather' }, until: { kind: 'uiEvent', event: 'placementStarted' } },
     { id: 'group', text: 'Before the raid: select the Troopers and press Shift + 1. From now on, 1 selects them.', keys: ['Shift', '1'], when: { kind: 'objective', id: 'depot' }, until: { kind: 'uiEvent', event: 'groupAssigned' } },
-    { id: 'attack', text: 'Press F and left-click the ground to advance and fight anything on the way.', keys: ['F', 'Left Click'], when: { kind: 'objective', id: 'depot', delay: 12 }, until: { kind: 'seconds', seconds: 18 } },
+    { id: 'attack', text: 'Press F and left-click the ground to advance and fight anything on the way.', keys: ['F', 'Left Click'], when: { kind: 'objective', id: 'depot', delay: 40 }, until: { kind: 'seconds', seconds: 18 } },
   ],
-  parTime: 330,
+  parTime: 300,
 };

@@ -136,7 +136,8 @@ export class Colony {
     }
     w.state.waves = this.pending
       .filter((p) => p.warned)
-      .map((p) => ({ id: p.id, label: p.label, eta: Math.max(0, (p.launch - w.tick) / 20), x: p.from.x, y: p.from.y, major: p.major }));
+      .map((p) => ({ id: p.id, label: p.label, eta: Math.max(0, (p.launch - w.tick) / 20), x: p.from.x, y: p.from.y, major: p.major }))
+      .sort((a, b) => a.eta - b.eta);
   }
 
   /** The way up was closed: nothing is coming, so the wave counts as beaten. */
@@ -284,7 +285,7 @@ export class Colony {
       return goal;
     }
     const t = w.target(g.targetId);
-    if (t && isPlayerSide(t.faction)) {
+    if (t && (isPlayerSide(t.faction) || (t.kind === 'unit' && t.vulnerable))) {
       goal.target = t;
       return goal;
     }
@@ -308,7 +309,7 @@ export class Colony {
     const { w } = this;
     const lead = w.unitList.find((u) => !u.dead && u.ant?.group === g);
     const x = lead ? lead.x : 0, y = lead ? lead.y : 0;
-    const ok = (t: Target) => !t.dead && isPlayerSide(t.faction) && !g.givenUp.includes(t.id);
+    const ok = (t: Target) => !t.dead && (isPlayerSide(t.faction) || (t.kind === 'unit' && t.vulnerable)) && !g.givenUp.includes(t.id);
     const closest = (list: readonly Target[]): Target | null => {
       let best: Target | null = null, bestD = Infinity;
       for (const t of list) {

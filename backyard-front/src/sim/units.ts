@@ -80,11 +80,40 @@ export function updateToyUnit(w: World, u: SimUnit): void {
 function travel(w: World, u: SimUnit, x: number, y: number, shared: number): 'arrived' | 'moving' | 'failed' {
   const d = Math.hypot(x - u.x, y - u.y);
   if (d < 0.14 || (d < 0.6 && u.moving && u.stuck >= 1) || (d < 3 && u.stuck >= 2) || (d < 7 && u.stuck >= 7)) return 'arrived';
+  if (u.moving && u.pathState === 'arrived') return 'arrived'; // the exact spot was built over
   if (u.moving && u.pathState === 'unreachable') return 'failed';
   if (u.stuck >= 14) return 'failed';
+  if (d < 9 && (w.tick + u.id) % 4 === 0 && tradePlaces(w, u, d)) return 'moving';
   goPoint(w, u, x, y, shared);
   u.activity = 'moving';
   return 'moving';
+}
+
+const crowd: SimUnit[] = [];
+
+/**
+ * A comrade who already arrived stands in the way: take over that spot and
+ * send them on to ours. Groups fill up from the back without any shoving.
+ */
+function tradePlaces(w: World, u: SimUnit, left: number): boolean {
+  const o = u.orders[0];
+  if (!o.batch || o.kind === 'patrol' || !u.moving) return false;
+  const reach = u.radius * 2 + 0.45;
+  for (const v of w.near(u.x, u.y, reach, crowd)) {
+    if (v === u || v.batch !== o.batch || v.orders.length || v.engaged || v.radius !== u.radius || v.faction !== u.faction) continue;
+    if (v.type !== u.type && u.stuck === 0) continue;
+    const dx = v.x - u.x, dy = v.y - u.y;
+    const ahead = (dx * (u.wpX - u.x) + dy * (u.wpY - u.y)) / (Math.hypot(dx, dy) * Math.hypot(u.wpX - u.x, u.wpY - u.y) + 1e-6);
+    if (ahead < 0.6 || Math.hypot(o.x! - v.x, o.y! - v.y) > left - 0.3) continue;
+    const spot = { x: v.anchorX, y: v.anchorY };
+    v.orders = [{ kind: o.kind, x: o.x, y: o.y, shared: -1, batch: o.batch }];
+    v.batch = 0;
+    o.x = spot.x;
+    o.y = spot.y;
+    o.shared = -1;
+    return true;
+  }
+  return false;
 }
 
 function failTravel(w: World, u: SimUnit, x: number, y: number): void {
@@ -93,9 +122,14 @@ function failTravel(w: World, u: SimUnit, x: number, y: number): void {
   if (far) w.orderFailed([u], 'unreachable', 'No way through to that spot.', x, y);
 }
 
+function arrive(w: World, u: SimUnit, o: Order): void {
+  finishOrder(w, u);
+  u.batch = o.batch ?? 0;
+}
+
 function moveOrder(w: World, u: SimUnit, o: Order): void {
   const r = travel(w, u, o.x!, o.y!, o.shared);
-  if (r === 'arrived') finishOrder(w, u);
+  if (r === 'arrived') arrive(w, u, o);
   else if (r === 'failed') failTravel(w, u, o.x!, o.y!);
   else if (u.def.vehicle && u.def.weapon) fireInPassing(w, u, false);
 }
@@ -104,7 +138,7 @@ function attackMoveOrder(w: World, u: SimUnit, o: Order): void {
   if (u.def.heal && healNearby(w, u, 7, u.x, u.y)) return;
   if (u.def.weapon && u.type !== 'worker' && fightNearby(w, u, u.x, u.y, 99, true)) return;
   const r = travel(w, u, o.x!, o.y!, o.shared);
-  if (r === 'arrived') finishOrder(w, u);
+  if (r === 'arrived') arrive(w, u, o);
   else if (r === 'failed') failTravel(w, u, o.x!, o.y!);
 }
 
@@ -347,7 +381,7 @@ function gatherOrder(w: World, u: SimUnit, o: Order): void {
   if (mustUnload) {
     const r = deliver(w, u);
     if (r === 'done') o.started = false;
-    else if (r === 'noDepot') waitForDepot(w, u);
+    else if (r === 'noDepot') waitForDepot(w, u, o);
     return;
   }
   if (!node || node.amount <= 0 || node.flooded) {
@@ -401,17 +435,19 @@ function nextNode(w: World, u: SimUnit, except: number): SimNode | null {
   return findNode(w, u, resource, x, y, NODE_SEARCH, true, except) ?? findNode(w, u, resource, x, y, NODE_SEARCH, false, except);
 }
 
-function waitForDepot(w: World, u: SimUnit): void {
+function waitForDepot(w: World, u: SimUnit, o: Order): void {
   halt(u);
   u.activity = 'idle';
   u.pathState = 'ok';
+  if (o.warned) return;
+  o.warned = true;
   w.orderFailed([u], 'noDepot', 'Haulers have nowhere to unload. Build a Depot.', u.x, u.y);
 }
 
 function returnOrder(w: World, u: SimUnit, o: Order): void {
   const r = deliver(w, u, o.depot ?? 0);
   if (r === 'working') return;
-  if (r === 'noDepot') return waitForDepot(w, u);
+  if (r === 'noDepot') return waitForDepot(w, u, o);
   finishOrder(w, u);
   if (!u.orders.length) resumeGathering(w, u, u.lastNodeX, u.lastNodeY, NODE_SEARCH);
 }

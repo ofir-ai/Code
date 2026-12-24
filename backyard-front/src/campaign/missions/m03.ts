@@ -21,7 +21,7 @@ export const mission03: MissionDef = {
     orders: [
       'Clear the ants off the far bank.',
       'Build a Depot beside the toy castle.',
-      'Deliver 700 plastic to the far bank and keep the Haulers alive while they do it.',
+      'Deliver 1200 plastic to the far bank and keep the Haulers alive while they do it.',
     ],
     advice: [
       'There are two ways over: stepping stones in the north, a plank in the south.',
@@ -109,7 +109,7 @@ export const mission03: MissionDef = {
   objectives: [
     { id: 'clear', kind: 'destroy', tag: 'bank-guard', count: 5, text: 'Clear the ants off the far bank', hint: 'Cross with the whole squad. Press F and click the far side to fight your way over.', markers: [at(65, 34)] },
     { id: 'depot', kind: 'build', building: 'depot', count: 1, zone: 'far-bank', text: 'Build a Depot on the far bank', after: ['clear'], hint: 'Bring two Haulers over and place it right beside the castle.' },
-    { id: 'collect', kind: 'collect', resource: 'plastic', amount: 700, zone: 'far-bank', text: 'Deliver 700 plastic to the far bank', after: ['depot'], hint: 'More Haulers finish sooner. Guard them: raids go for whoever works alone.' },
+    { id: 'collect', kind: 'collect', resource: 'plastic', amount: 1200, zone: 'far-bank', text: 'Deliver 1200 plastic to the far bank', after: ['depot'], hint: 'More Haulers finish sooner. Guard them: raids go for whoever works alone.' },
     { id: 'burrow', kind: 'destroy', tag: 'burrow', count: 1, optional: true, text: 'Close the nest entrance in the north-east', after: ['depot'], hint: 'No entrance, no raids. Bring at least eight Troopers.' },
   ],
   fail: [{ kind: 'noHq', reason: 'The home bank was overrun while the squad was away. No Command Post, no supply line.' }],
@@ -125,7 +125,7 @@ export const mission03: MissionDef = {
       ],
     },
     {
-      id: 'counter', when: { kind: 'any', of: [{ kind: 'objective', id: 'depot', delay: 95 }, { kind: 'time', at: 600 }] },
+      id: 'counter', when: { kind: 'any', of: [{ kind: 'objective', id: 'depot', delay: 60 }, { kind: 'time', at: 600 }] },
       do: [
         { kind: 'startWave', wave: 'counter' },
         { kind: 'ping', x: 74, y: 26, tone: 'warning' },

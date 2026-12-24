@@ -20,6 +20,8 @@ export class Fog {
     next.fill(0);
     const scale = w.mission.rules.visionScale ?? 1;
     for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction)) this.stamp(u.x, u.y, u.def.vision * scale);
+    // Whoever attacks out of the dark gives away its position.
+    for (const u of w.unitList) if (!u.dead && u.faction === 'ants' && u.lastAttackTick > w.tick - seconds(1.5)) this.stamp(u.x, u.y, 1.6);
     for (const b of w.buildingList) {
       if (b.dead || !isPlayerSide(b.faction)) continue;
       const base = b.complete ? b.def.vision : Math.min(3, b.def.vision);

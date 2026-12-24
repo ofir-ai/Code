@@ -163,6 +163,16 @@ describe('construction', () => {
 });
 
 describe('training', () => {
+  it('refunds the queue when ants destroy the building', () => {
+    const g = rig({ plastic: 200, buildings: [hq, { building: 'barracks', tx: 30, ty: 20, hpFraction: 0.02 }], units: [{ unit: 'antMajor', x: 29, y: 21.5 }] });
+    const b = [...g.sim.state.buildings.values()][1];
+    g.sim.issue({ type: 'train', building: b.id, unit: 'trooper' });
+    g.sim.issue({ type: 'train', building: b.id, unit: 'trooper' });
+    expect(g.sim.state.economy.plastic).toBe(80);
+    g.until(() => g.count('buildingDestroyed') === 1, 9);
+    expect(g.sim.state.economy.plastic).toBe(200);
+  });
+
   it('pays on queueing, refunds on cancel and trains in order', () => {
     const g = rig({ plastic: 200, buildings: [hq, { building: 'barracks', tx: 16, ty: 20 }] });
     const b = [...g.sim.state.buildings.values()][1];

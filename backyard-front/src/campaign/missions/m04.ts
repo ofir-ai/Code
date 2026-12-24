@@ -3,7 +3,7 @@ import { at, prop, props, strew } from './kit';
 
 /** The road the trucks follow: a long S between the two arms of the hose. */
 const ROAD = [at(17, 65), at(34, 66), at(54, 64), at(74, 65), at(84, 58), at(85, 46), at(76, 39), at(56, 38), at(36, 40), at(20, 37), at(13, 27), at(17, 15), at(34, 12), at(54, 13), at(74, 12), at(86, 13)];
-const convoy = (lead: number): ConvoyDef => ({ path: [at(17 - lead, 65), ...ROAD.slice(1, -1), at(86 - lead * 0.7, 13)], escortRadius: 9, haltRadius: 6.5 });
+const convoy = (lead: number): ConvoyDef => ({ path: [at(17 - lead, 65), ...ROAD.slice(1, -1), at(86 - lead * 0.7, 13)], escortRadius: 11, haltRadius: 6.5 });
 
 /**
  * One garden hose, laid in a great S, turns the lawn into a single winding
@@ -118,7 +118,7 @@ export const mission04: MissionDef = {
     ],
   },
   objectives: [
-    { id: 'convoy', kind: 'escort', tag: 'convoy', count: 2, text: 'Bring two Supply Trucks to the outpost', hint: 'Keep soldiers within nine tiles of the trucks, and send the rest ahead.' },
+    { id: 'convoy', kind: 'escort', tag: 'convoy', count: 2, text: 'Bring two Supply Trucks to the outpost', hint: 'Keep soldiers near every truck, the last one too, and send the rest ahead.' },
     { id: 'patrol', kind: 'rescue', tag: 'patrol', count: 4, optional: true, text: 'Pick up the lost patrol past the bend', hint: 'They dug in where the hose turns back west.' },
   ],
   fail: [

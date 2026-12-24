@@ -118,6 +118,8 @@ export class Nav {
   readonly flooded: Uint8Array;
   private readonly base: Uint16Array;
   readonly cost: Uint16Array[];
+  /** Per profile: 1 where a body can physically stand (ants also price walls in `cost`). */
+  private readonly open: Uint8Array[];
   private readonly comp: Int32Array[] = [];
   private readonly compVersion = [-1, -1, -1, -1];
   private readonly compSize: number[][] = [[], [], [], []];
@@ -145,6 +147,7 @@ export class Nav {
     this.base = new Uint16Array(n);
     for (let k = 0; k < n; k++) this.base[k] = terrain.speed[k] > 0 ? Math.round(10 / terrain.speed[k]) : 10;
     this.cost = [0, 1, 2, 3].map(() => new Uint16Array(n));
+    this.open = [0, 1, 2, 3].map(() => new Uint8Array(n));
     for (let p = 0; p < 4; p++) this.comp.push(new Int32Array(n));
     this.neighbours = Int32Array.of(-1, 1, -this.w, this.w);
     this.fillStack = new Int32Array(n);
@@ -203,6 +206,7 @@ export class Nav {
   private refreshCosts(x0: number, y0: number, x1: number, y1: number): void {
     const { w, h, solid, base, breachCost, flooded } = this;
     const [small, large, antSmall, antLarge] = this.cost;
+    const [openS, openL, openAS, openAL] = this.open;
     x0 = Math.max(0, x0);
     y0 = Math.max(0, y0);
     x1 = Math.min(w - 1, x1);
@@ -212,12 +216,14 @@ export class Nav {
         const k = y * w + x;
         if (x === 0 || y === 0 || x === w - 1 || y === h - 1) {
           small[k] = antSmall[k] = 0;
+          openS[k] = openAS[k] = 0;
           continue;
         }
         let c = base[k] + (flooded[k] ? FLOOD_COST : 0);
         if (solid[k - 1] || solid[k + 1] || solid[k - w] || solid[k + w]) c += 3;
         small[k] = solid[k] ? 0 : c;
-        antSmall[k] = solid[k] ? (breachCost[k] ? breachCost[k] : 0) : c;
+        antSmall[k] = solid[k] ? breachCost[k] : c;
+        openS[k] = openAS[k] = solid[k] ? 0 : 1;
       }
     }
     for (let y = Math.max(0, y0 - 1); y <= y1; y++) {
@@ -225,10 +231,12 @@ export class Nav {
         const k = y * w + x;
         if (x >= w - 1 || y >= h - 1) {
           large[k] = antLarge[k] = 0;
+          openL[k] = openAL[k] = 0;
           continue;
         }
         const a = small[k], b = small[k + 1], c = small[k + w], d = small[k + w + 1];
         large[k] = a && b && c && d ? Math.max(a, b, c, d) : 0;
+        openL[k] = openAL[k] = large[k] ? 1 : 0;
         const e = antSmall[k], f = antSmall[k + 1], g = antSmall[k + w], i = antSmall[k + w + 1];
         antLarge[k] = e && f && g && i ? Math.max(e, f, g, i) : 0;
       }
@@ -311,8 +319,7 @@ export class Nav {
 
   /** Physically blocked (ant profiles price structures instead of forbidding them). */
   solidNode(profile: Profile, n: number): boolean {
-    if (!(profile & 1)) return this.solid[n] === 1;
-    return !!(this.solid[n] || this.solid[n + 1] || this.solid[n + this.w] || this.solid[n + this.w + 1]);
+    return this.open[profile][n] === 0;
   }
 
   // --- connectivity --------------------------------------------------------
@@ -453,8 +460,9 @@ export class Nav {
   settle(f: Field, node: number): boolean {
     if (f.done[node]) return true;
     if (f.pending === 0 || this.budget <= 0) return false;
-    const { dist, done, head } = f;
+    const { done, head } = f;
     const cost = this.cost[f.profile];
+    const open = this.open[f.profile];
     const w = this.w;
     let cur = f.cur;
     while (f.pending > 0 && this.budget > 0) {
@@ -475,10 +483,10 @@ export class Nav {
       if (r) this.relax(f, n + 1, cur + ((cn || r) + r >> 1));
       if (u) this.relax(f, n - w, cur + ((cn || u) + u >> 1));
       if (d) this.relax(f, n + w, cur + ((cn || d) + d >> 1));
-      if (u && l && cost[n - w - 1]) this.relax(f, n - w - 1, cur + diag(cn, cost[n - w - 1]));
-      if (u && r && cost[n - w + 1]) this.relax(f, n - w + 1, cur + diag(cn, cost[n - w + 1]));
-      if (d && l && cost[n + w - 1]) this.relax(f, n + w - 1, cur + diag(cn, cost[n + w - 1]));
-      if (d && r && cost[n + w + 1]) this.relax(f, n + w + 1, cur + diag(cn, cost[n + w + 1]));
+      if (open[n - w] && open[n - 1] && cost[n - w - 1]) this.relax(f, n - w - 1, cur + diag(cn, cost[n - w - 1]));
+      if (open[n - w] && open[n + 1] && cost[n - w + 1]) this.relax(f, n - w + 1, cur + diag(cn, cost[n - w + 1]));
+      if (open[n + w] && open[n - 1] && cost[n + w - 1]) this.relax(f, n + w - 1, cur + diag(cn, cost[n + w - 1]));
+      if (open[n + w] && open[n + 1] && cost[n + w + 1]) this.relax(f, n + w + 1, cur + diag(cn, cost[n + w + 1]));
       if (n === node) break;
     }
     f.cur = cur;
@@ -524,6 +532,7 @@ export class Nav {
     const { dist } = f;
     const w = this.w;
     const cost = this.cost[profile];
+    const open = this.open[profile];
     out.dist = dist[start] / 10;
     const trail = this.trail;
     trail.length = 0;
@@ -532,7 +541,7 @@ export class Nav {
     while (trail.length < 15) {
       let best = n, bestD = dist[n];
       if (bestD === 0) break;
-      const l = cost[n - 1], rr = cost[n + 1], u = cost[n - w], d = cost[n + w];
+      const l = open[n - 1], rr = open[n + 1], u = open[n - w], d = open[n + w];
       if (dist[n - 1] < bestD) { best = n - 1; bestD = dist[best]; }
       if (dist[n + 1] < bestD) { best = n + 1; bestD = dist[best]; }
       if (dist[n - w] < bestD) { best = n - w; bestD = dist[best]; }

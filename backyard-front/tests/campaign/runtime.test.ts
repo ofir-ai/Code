@@ -221,7 +221,11 @@ describe('objectives', () => {
     world.fog.fill(FOG_VISIBLE);
     run(0.5);
     expect(view('find').markers).toEqual([{ x: 30, y: 30 }]);
-    lost.forEach((u) => world.rescue(u));
+    world.rescue(lost[0]);
+    for (const u of lost) if (u.faction === 'player') u.x = u.y = 5;
+    run(0.5);
+    expect(view('find').markers).toEqual([{ x: 30, y: 30 }]); // the hint stays gone
+    world.rescue(lost[1]);
     run();
     expect(view('find').status).toBe('complete');
   });

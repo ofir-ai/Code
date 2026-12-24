@@ -18,6 +18,8 @@ export class ObjectiveTracker {
   private held = 0;
   /** Tagged units that already made it to a `reach` zone. */
   private readonly delivered = new Set<EntityId>();
+  /** Search hints that led somewhere; they do not come back. */
+  private readonly spentHints = new Set<Vec2>();
   private scriptDone = false;
   private lastShown = -1;
 
@@ -190,9 +192,11 @@ export class ObjectiveTracker {
         break;
       case 'rescue': {
         const saved = l.rescued.get(d.tag);
-        const waiting = cluster(l.living(d.tag).filter((e) => !saved?.has(e.id) && this.discovered(e)));
+        const found = l.living(d.tag).filter((e) => saved?.has(e.id) || this.discovered(e));
         // A search hint from the mission gives way to the real position.
-        return [...out.filter((p) => !waiting.some((w) => Math.hypot(w.x - p.x, w.y - p.y) < 10)), ...waiting];
+        for (const hint of d.markers ?? []) if (found.some((e) => Math.hypot(e.x - hint.x, e.y - hint.y) < 10)) this.spentHints.add(hint);
+        const hints = (d.markers ?? []).filter((p) => !this.spentHints.has(p)).map((p) => ({ ...p }));
+        return [...hints, ...cluster(found.filter((e) => !saved?.has(e.id)))];
       }
     }
     return out;

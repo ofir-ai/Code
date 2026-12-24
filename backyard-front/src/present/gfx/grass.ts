@@ -95,7 +95,7 @@ export class GrassView {
     let low = Infinity;
     let high = -Infinity;
     const info = this.terrain.heights;
-    const ev = info.uHeights.value.image.data as Float32Array;
+    const ev = (info.uHeights.value.image as { data: Float32Array }).data;
     const hc = info.uHeightInfo.value.x;
     for (let j = y0; j < y0 + CHUNK; j++)
       for (let i = x0; i < x0 + CHUNK; i++) {

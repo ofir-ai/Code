@@ -64,7 +64,8 @@ export function pickTarget(w: World, a: SimUnit | SimBuilding, radius: number, b
   const weapon = a.def.weapon;
   if (!weapon) return null;
   let cur = w.target(a.target);
-  if (!validTarget(w, a, cur) || edgeDistance(a.x, a.y, cur) > radius + 2) cur = null;
+  const provoked = a.attackerTick > w.tick - seconds(3);
+  if (!validTarget(w, a, cur) || edgeDistance(a.x, a.y, cur) > radius + (provoked ? 6 : 2)) cur = null;
   if (w.tick < a.scanTick) return cur;
   a.scanTick = w.tick + SCAN_TICKS + (a.id & 1);
   let best: Target | null = null, bestS = Infinity;
@@ -81,7 +82,7 @@ export function pickTarget(w: World, a: SimUnit | SimBuilding, radius: number, b
     const d = edgeDistance(a.x, a.y, v);
     if (d <= radius) consider(v, d);
   }
-  if (a.attackerTick > w.tick - seconds(3)) {
+  if (provoked) {
     const t = w.target(a.attacker);
     if (validTarget(w, a, t)) {
       const d = edgeDistance(a.x, a.y, t);

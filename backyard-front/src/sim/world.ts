@@ -69,6 +69,7 @@ export class World {
   private alerts: { x: number; y: number; tick: number }[] = [];
   private failures = new Map<string, number>();
   private anyDead = false;
+  private batches = 0;
 
   constructor(mission: MissionDef, options: SimOptions) {
     this.mission = mission;
@@ -116,6 +117,10 @@ export class World {
     const e = this.events;
     this.events = [];
     return e;
+  }
+
+  nextBatch(): number {
+    return ++this.batches;
   }
 
   // --- lookup --------------------------------------------------------------
@@ -212,10 +217,10 @@ export class World {
       hp: Math.max(1, Math.round(maxHp * (opts.hpFraction ?? 1))), maxHp, activity: 'idle', orders: [], target: null, carrying: null,
       inCover: false, concealed: false, lastHitTick: -9999, lastAttackTick: -9999, tag: opts.tag ?? null,
       def, radius: def.radius, profile: this.profileFor(type, faction), dead: false, source, stranded: false, vulnerable: false,
-      vx: 0, vy: 0, moving: false, goalX: x, goalY: y, goalField: -1, goalKind: 0, goalId: 0, speedScale: 1,
+      vx: 0, vy: 0, moving: false, goalX: x, goalY: y, goalField: -1, goalKind: 0, goalId: 0, speedScale: 1, ownPath: false,
       wpX: x, wpY: y, wpFinal: false, wpTick: 0, pathDist: 0, pathState: 'ok', breach: 0,
       checkX: x, checkY: y, checkTick: 0, stuck: 0, ghostUntil: -1, ejectX: 0, ejectY: 0, ejecting: false, lookAt: NaN, anchored: false,
-      cooldown: 0, attacker: 0, attackerTick: -9999, engaged: false, anchorX: x, anchorY: y, spotted: false, scanTick: 0, healTarget: 0,
+      cooldown: 0, attacker: 0, attackerTick: -9999, engaged: false, anchorX: x, anchorY: y, batch: 0, spotted: false, scanTick: 0, healTarget: 0,
       cargoAcc: 0, slotNode: 0, slot: -1, lastNode: 0, lastResource: null, lastNodeX: x, lastNodeY: y, workTimer: 0, spotX: 0, spotY: 0, spotFor: 0, depotId: 0,
       convoy: null, ant: null,
     };
@@ -339,9 +344,9 @@ export class World {
   ejectFrom(tiles: readonly number[]): void {
     if (!tiles.length) return;
     for (const u of this.unitList) {
-      if (u.dead || this.nav.circleFree(u.x, u.y, u.radius * 0.8)) continue;
+      if (u.dead || this.nav.circleFree(u.x, u.y, u.radius * 0.98)) continue;
       const from = u.ejecting ? { x: u.ejectX, y: u.ejectY } : u;
-      if (u.ejecting && this.nav.circleFree(from.x, from.y, u.radius * 0.8)) continue;
+      if (u.ejecting && this.nav.circleFree(from.x, from.y, u.radius * 0.98)) continue;
       this.startEject(u);
     }
   }
@@ -381,7 +386,14 @@ export class World {
     b.dead = true;
     b.hp = 0;
     this.anyDead = true;
-    if (b.faction === 'player') this.state.stats.buildingsLost++;
+    if (b.faction === 'player') {
+      this.state.stats.buildingsLost++;
+      for (const item of b.queue) {
+        this.state.economy.plastic += UNIT_DEFS[item.unit].cost.plastic;
+        this.state.economy.power += UNIT_DEFS[item.unit].cost.power;
+      }
+      b.queue.length = 0;
+    }
     this.nav.release(b.tiles, this.terrain);
     this.emit({ type: 'buildingDestroyed', id: b.id, building: b.type, faction: b.faction, x: b.x, y: b.y, size: b.size, tag: b.tag });
   }
