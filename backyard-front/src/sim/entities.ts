@@ -35,6 +35,13 @@ export interface AntBrain {
   report: Vec2 | null;
   /** Tick of the last useful hit, to break off hopeless chases. */
   chaseStart: number;
+  /** Only fight back at arm's length until this tick (after a failed chase). */
+  ignoreUntil: number;
+  /** Structure currently being chewed through because it blocks the way. */
+  breach: EntityId;
+  breachUntil: number;
+  /** In place and waiting for the rest of the group; foragers: time to go home. */
+  waiting: boolean;
 }
 
 export interface AntGroup {
@@ -46,7 +53,7 @@ export interface AntGroup {
   isRaid: boolean;
   via: Vec2[];
   leg: number;
-  target: 'hq' | { tag: string } | Vec2;
+  target: 'hq' | { tag: string } | { id: EntityId } | Vec2;
   targetId: EntityId;
   alive: number;
   toSpawn: number;
@@ -55,7 +62,16 @@ export interface AntGroup {
   waitUntil: number;
   speed: number;
   engagedTick: number;
+  /** Shared path goal of the current leg. */
+  node: number;
+  nodeProfile: Profile;
+  legStart: number;
+  /** Reached the point it was sent to and may roam. */
   arrived: boolean;
+  arrivedTick: number;
+  retargetTick: number;
+  /** Targets that turned out to be unreachable. */
+  givenUp: EntityId[];
 }
 
 export interface SimUnit extends UnitState {
@@ -124,7 +140,7 @@ export interface SimUnit extends UnitState {
   spotFor: EntityId;
   depotId: EntityId;
 
-  convoy: { def: ConvoyDef; leg: number; halted: boolean; arrived: boolean; lastEvent: number; clearSince: number } | null;
+  convoy: { def: ConvoyDef; leg: number; halted: boolean; arrived: boolean; lastEvent: number; clearSince: number; announced: boolean } | null;
   ant: AntBrain | null;
 }
 
@@ -141,12 +157,6 @@ export interface SimBuilding extends BuildingState {
   powerAcc: number;
   repairAcc: number;
   scanTick: number;
-  /** Paid for by the player (affects refunds). */
-  paid: boolean;
-  // ant nests
-  garrisonTimer: number;
-  garrisonReserve: number;
-  foragerTimer: number;
 }
 
 export interface NodeSlot {

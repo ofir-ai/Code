@@ -4,11 +4,13 @@ import type { BuildingSpawn, MissionDef, ScriptApi, SimOptions, Simulation, Unit
 import type { TerrainGrid } from '../shared/terrain';
 import { TICK_SECONDS, type BuildingType, type EntityId, type Faction, type SimState, type UnitType } from '../shared/types';
 import { updateAnt } from './ants';
+import { Colony } from './colony';
 import { updateEmplacement, updateProjectiles } from './combat';
 import { buildProblem, checkPlacement, issueCommand, trainProblem } from './commands';
 import { updateBuilding, updateCounters } from './economy';
 import { Fog } from './fog';
 import { moveUnits } from './movement';
+import { convertTag, convoyTick, updateStranded, updateZones, Water } from './special';
 import { updateToyUnit } from './units';
 import { seconds, World } from './world';
 
@@ -20,6 +22,8 @@ export class GameSimulation implements Simulation {
   readonly terrain: TerrainGrid;
   readonly script: ScriptApi;
   private readonly fog: Fog;
+  private readonly colony: Colony;
+  private readonly water: Water;
 
   constructor(mission: MissionDef, options: SimOptions) {
     const w = new World(mission, options);
@@ -31,13 +35,19 @@ export class GameSimulation implements Simulation {
     w.spawnBuildings(mission.start.buildings);
     for (const z of mission.zones) w.createZone(z);
     w.spawnUnits(mission.start.units, 'start');
+    this.water = new Water(w);
+    this.colony = new Colony(w);
     w.rebuildCells();
     this.fog.update();
     updateCounters(w);
     this.script = {
       spawnUnits: (s: UnitSpawn[]) => w.spawnUnits(s, 'script').map((u) => u.id),
-      spawnBuildings: (s: BuildingSpawn[]) => w.spawnBuildings(s).map((b) => b.id),
-      startWave: () => {},
+      spawnBuildings: (s: BuildingSpawn[]) => {
+        const built = w.spawnBuildings(s);
+        this.water.refreshObjects();
+        return built.map((b) => b.id);
+      },
+      startWave: (id: string) => this.colony.startWave(id),
       grant: (plastic: number, power: number) => {
         w.state.economy.plastic += plastic;
         w.state.economy.power += power;
@@ -45,11 +55,8 @@ export class GameSimulation implements Simulation {
       reveal: (x: number, y: number, radius: number, secs: number) => {
         w.reveals.push({ x, y, radius, until: w.tick + seconds(secs) });
       },
-      setWater: () => {},
-      convertTag: (tag: string, faction: Faction) => {
-        for (const u of w.unitList) if (u.tag === tag) u.faction = faction;
-        for (const b of w.buildingList) if (b.tag === tag) b.faction = faction;
-      },
+      setWater: (level: number, secs: number) => this.water.set(level, secs),
+      convertTag: (tag: string, faction: Faction) => convertTag(w, tag, faction),
       setZoneVisible: (id: string, visible: boolean) => {
         const z = w.zones.get(id);
         if (z) z.visible = visible;
@@ -84,7 +91,9 @@ export class GameSimulation implements Simulation {
       u.prevY = u.y;
       u.prevFacing = u.facing;
     }
+    this.colony.update();
     w.rebuildCells();
+    this.water.update();
     for (const b of w.buildingList) {
       if (b.dead) continue;
       updateBuilding(w, b);
@@ -95,11 +104,14 @@ export class GameSimulation implements Simulation {
       if (u.cooldown > 0) u.cooldown -= TICK_SECONDS;
       u.anchored = false;
       u.lookAt = NaN;
-      if (u.ant) updateAnt(w, u);
+      if (u.ant) updateAnt(w, this.colony, u);
+      else if (u.convoy) convoyTick(w, u);
       else updateToyUnit(w, u);
     }
     moveUnits(w);
     updateProjectiles(w);
+    updateStranded(w);
+    updateZones(w);
     w.sweep();
     if (w.tick % FOG_TICKS === 0) this.fog.update();
     updateCounters(w);

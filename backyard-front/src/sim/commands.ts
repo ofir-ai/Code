@@ -242,7 +242,6 @@ function build(w: World, units: SimUnit[], type: BuildingType, tx: number, ty: n
   w.state.economy.plastic -= def.cost.plastic;
   w.state.economy.power -= def.cost.power;
   const b = w.createBuilding(type, 'player', tx, ty, false, null);
-  b.paid = true;
   w.emit({ type: 'buildingPlaced', id: b.id, building: type, faction: 'player', x: b.x, y: b.y });
   for (const u of workers) giveOrder(w, u, { kind: 'build', target: b.id, x: b.x, y: b.y, shared: -1 }, queue);
   return { ok: true, entity: b.id };

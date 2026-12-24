@@ -12,6 +12,7 @@ const EJECT_SPEED = 7;
 function setGoal(w: World, u: SimUnit, kind: number, id: number, x: number, y: number, scale: number): void {
   if (!u.moving || u.goalKind !== kind || u.goalId !== id || Math.abs(u.goalX - x) + Math.abs(u.goalY - y) > 0.01) {
     u.wpTick = 0;
+    u.pathDist = Infinity;
     if (!u.moving) {
       u.checkX = u.x;
       u.checkY = u.y;

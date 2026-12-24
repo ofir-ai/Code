@@ -228,7 +228,7 @@ export class World {
   }
 
   newBrain(x: number, y: number): AntBrain {
-    return { role: 'none', homeX: x, homeY: y, homeId: 0, leash: 8, group: null, route: [], leg: 0, timer: 0, fleeUntil: 0, report: null, chaseStart: 0 };
+    return { role: 'none', homeX: x, homeY: y, homeId: 0, leash: 8, group: null, route: [], leg: 0, timer: 0, fleeUntil: 0, report: null, chaseStart: 0, ignoreUntil: 0, breach: 0, breachUntil: 0, waiting: false };
   }
 
   spawnUnits(spawns: readonly UnitSpawn[], source: SimUnit['source']): SimUnit[] {
@@ -248,7 +248,7 @@ export class World {
           u.activity = 'stranded';
         }
         if (s.convoy && s.convoy.path.length) {
-          u.convoy = { def: s.convoy, leg: 0, halted: false, arrived: false, lastEvent: -9999, clearSince: 0 };
+          u.convoy = { def: s.convoy, leg: 0, halted: false, arrived: false, lastEvent: -9999, clearSince: 0, announced: false };
           const end = s.convoy.path[s.convoy.path.length - 1];
           u.orders = [{ kind: 'convoy', x: end.x, y: end.y, shared: -1 }];
         }
@@ -283,7 +283,7 @@ export class World {
       hp: complete ? Math.max(1, Math.round(maxHp * hpFraction)) : Math.max(1, Math.round(maxHp * 0.1)), maxHp,
       complete, progress: complete ? 1 : 0, queue: [], rally: null, target: null, aim: 0, lastHitTick: -9999, lastAttackTick: -9999, tag,
       def, dead: false, tiles, builders: 0, buildersLast: 0, cooldown: 0, attacker: 0, attackerTick: -9999, flooded: false, powerAcc: 0, repairAcc: 0,
-      scanTick: 0, paid: false, garrisonTimer: 0, garrisonReserve: 0, foragerTimer: 0,
+      scanTick: 0,
     };
     this.buildings.set(id, b);
     this.buildingList.push(b);

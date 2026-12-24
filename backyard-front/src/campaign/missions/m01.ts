@@ -75,12 +75,12 @@ export const mission01: MissionDef = {
     power: 0,
     camera: at(18, 34),
     units: [
-      { unit: 'worker', x: 17, y: 38, count: 2 },
-      { unit: 'trooper', x: 20, y: 31, count: 6, tag: 'squad' },
+      { unit: 'worker', x: 16.5, y: 37.5, count: 2 },
+      { unit: 'trooper', x: 20, y: 30, count: 6, tag: 'squad' },
     ],
     buildings: [{ building: 'hq', tx: 11, ty: 32 }],
     nodes: [
-      { node: 'toyTruck', x: 28, y: 38, amount: 900 },
+      { node: 'toyTruck', x: 21.5, y: 37.5, amount: 900 },
       { node: 'toyRobot', x: 24, y: 19, amount: 500 },
     ],
   },
@@ -102,7 +102,7 @@ export const mission01: MissionDef = {
     },
     {
       id: 'depot', kind: 'build', building: 'depot', count: 1, text: 'Build a Depot', after: ['gather'],
-      hint: 'The closer it is to the broken truck, the shorter the walk.', markers: [at(23.5, 38.5)],
+      hint: 'The closer it is to the broken truck, the shorter the walk.', markers: [at(21.5, 41.5)],
     },
     {
       id: 'raid', kind: 'defeatWaves', waves: ['raid'], text: 'Drive off the ant raid', after: ['lookout', 'depot'],

@@ -5,3 +5,5 @@ import { GameSimulation } from './simulation';
 export function createSimulation(mission: MissionDef, options: SimOptions): Simulation {
   return new GameSimulation(mission, options);
 }
+
+export { hashState } from './hash';

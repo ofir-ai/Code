@@ -1,0 +1,272 @@
+import { TICK_SECONDS, type Faction } from '../shared/types';
+import { applyDamage, fireInPassing } from './combat';
+import { isPlayerSide, type SimUnit } from './entities';
+import { settleSpot } from './formation';
+import { goPoint, halt } from './movement';
+import { seconds, type World } from './world';
+
+/** Mission mechanics: zones, stranded soldiers, convoys, rising water. */
+
+const near: SimUnit[] = [];
+
+export const isFighter = (u: SimUnit): boolean => (u.faction === 'ants' ? u.type !== 'antWorker' : u.type !== 'worker' && u.type !== 'truck');
+
+// --- zones ---------------------------------------------------------------------
+
+export function updateZones(w: World): void {
+  if (w.tick % 2) return;
+  const dt = TICK_SECONDS * 2;
+  for (const z of w.zones.values()) {
+    let player = 0, ants = 0;
+    for (const u of w.near(z.x, z.y, z.radius, near)) {
+      if (u.stranded || !isFighter(u)) continue;
+      if (u.faction === 'ants') ants++;
+      else if (isPlayerSide(u.faction)) player++;
+    }
+    z.contested = player > 0 && ants > 0;
+    if (!z.capturable || z.contested) continue;
+    const step = dt / Math.max(0.5, w.zoneDefs.get(z.id)?.captureTime ?? 8);
+    if (player) z.control = Math.min(1, z.control + step);
+    else if (ants) z.control = Math.max(-1, z.control - step);
+    else {
+      // Left alone, the meter slides back to whoever holds the place.
+      const rest = z.owner === 'player' ? 1 : z.owner === 'ants' ? -1 : 0;
+      z.control += Math.max(-step * 0.5, Math.min(step * 0.5, rest - z.control));
+    }
+    let owner = z.owner;
+    if (z.control >= 1) owner = 'player';
+    else if (z.control <= -1) owner = 'ants';
+    else if ((z.owner === 'player' && z.control <= 0) || (z.owner === 'ants' && z.control >= 0)) owner = 'neutral';
+    if (owner !== z.owner) {
+      z.owner = owner;
+      w.emit({ type: 'zoneCaptured', zone: z.id, owner });
+    }
+  }
+}
+
+// --- stranded soldiers -------------------------------------------------------------
+
+const RESCUE_RANGE = 3.5;
+
+export function updateStranded(w: World): void {
+  if (w.tick % 4) return;
+  for (const u of w.unitList) {
+    if (u.dead || !u.stranded) continue;
+    if (w.near(u.x, u.y, RESCUE_RANGE, near).some((v) => v.faction === 'player' && !v.stranded)) rescue(w, u);
+  }
+}
+
+function rescue(w: World, u: SimUnit): void {
+  u.stranded = false;
+  u.faction = 'player';
+  u.activity = 'idle';
+  u.anchorX = u.x;
+  u.anchorY = u.y;
+  w.emit({ type: 'unitRescued', id: u.id, unit: u.type, tag: u.tag, x: u.x, y: u.y });
+}
+
+export function convertTag(w: World, tag: string, faction: Faction): void {
+  for (const u of w.unitList) {
+    if (u.dead || u.tag !== tag || u.faction === faction) continue;
+    if (u.stranded && faction === 'player') {
+      rescue(w, u);
+      continue;
+    }
+    u.faction = faction;
+    u.stranded = false;
+    u.convoy = null;
+    u.orders = [];
+    u.target = null;
+    u.profile = w.profileFor(u.type, faction);
+    u.ant = faction === 'ants' ? { ...w.newBrain(u.x, u.y), role: 'guard' } : null;
+    u.activity = 'idle';
+    u.anchorX = u.x;
+    u.anchorY = u.y;
+    halt(u);
+  }
+  for (const b of w.buildingList) {
+    if (b.dead || b.tag !== tag || b.faction === faction) continue;
+    b.faction = faction;
+    b.target = null;
+    b.queue.length = 0;
+  }
+}
+
+// --- convoys -------------------------------------------------------------------------
+
+export function convoyTick(w: World, u: SimUnit): void {
+  const c = u.convoy!;
+  if (u.def.weapon) fireInPassing(w, u, true);
+  if (c.arrived) {
+    if (u.moving) halt(u);
+    u.activity = 'idle';
+    return;
+  }
+  const { path } = c.def;
+  if ((w.tick + u.id) % 5 === 0) checkEscort(w, u);
+  const last = c.leg >= path.length - 1;
+  const p = path[Math.min(c.leg, path.length - 1)];
+  const d = Math.hypot(p.x - u.x, p.y - u.y);
+  if (last && (d < 0.7 || (d < 7 && behindArrived(w, u)) || (d < 2.5 && u.stuck >= 2))) {
+    c.arrived = true;
+    u.orders = [];
+    halt(u);
+    u.activity = 'idle';
+    w.emit({ type: 'convoyArrived', id: u.id, tag: u.tag });
+    return;
+  }
+  if (!last && d < 1.2) {
+    c.leg++;
+    return;
+  }
+  if (c.halted || roadBlocked(w, u)) {
+    halt(u);
+    u.activity = 'idle';
+    return;
+  }
+  const spot = settleSpot(w, u, p.x, p.y);
+  goPoint(w, u, spot.x, spot.y);
+  u.activity = 'moving';
+  // A waypoint inside an obstacle must not hold up the whole column.
+  if (!last && (Math.hypot(spot.x - u.x, spot.y - u.y) < 0.8 || (u.stuck >= 3 && d < 4))) c.leg++;
+}
+
+function checkEscort(w: World, u: SimUnit): void {
+  const c = u.convoy!;
+  const escort = c.def.escortRadius ?? 7, danger = c.def.haltRadius ?? 5;
+  let reason: 'noEscort' | 'enemies' | null = null;
+  if (danger > 0 && w.near(u.x, u.y, danger, near).some((v) => v.faction === 'ants' && v.spotted)) reason = 'enemies';
+  else if (escort > 0 && !w.near(u.x, u.y, escort, near).some((v) => v.faction === 'player' && isFighter(v) && !v.stranded)) reason = 'noEscort';
+  if (reason) {
+    c.clearSince = w.tick;
+    if (!c.halted) {
+      c.halted = true;
+      if (w.tick - c.lastEvent > seconds(6)) {
+        c.lastEvent = w.tick;
+        c.announced = true;
+        w.emit({ type: 'convoyHalted', id: u.id, reason });
+      }
+    }
+  } else if (c.halted && w.tick - c.clearSince > seconds(0.8)) {
+    c.halted = false;
+    if (c.announced) {
+      c.announced = false;
+      w.emit({ type: 'convoyResumed', id: u.id });
+    }
+  }
+}
+
+/** Stop for ants on the road and for the truck in front. */
+function roadBlocked(w: World, u: SimUnit): boolean {
+  for (const v of w.near(u.x, u.y, u.radius + 2.2, near)) {
+    if (v === u) continue;
+    const dx = v.x - u.x, dy = v.y - u.y;
+    const ahead = dx * Math.cos(u.facing) + dy * Math.sin(u.facing);
+    const side = Math.abs(-dx * Math.sin(u.facing) + dy * Math.cos(u.facing));
+    if (ahead <= 0 || side > u.radius + v.radius) continue;
+    const gap = Math.hypot(dx, dy) - u.radius - v.radius;
+    if (v.faction === 'ants' && gap < 0.35) return true;
+    if (v.convoy && gap < 0.7 && aheadOf(v, u)) return true;
+  }
+  return false;
+}
+
+function aheadOf(v: SimUnit, u: SimUnit): boolean {
+  const a = v.convoy!, b = u.convoy!;
+  if (a.arrived !== b.arrived) return a.arrived;
+  if (a.leg !== b.leg) return a.leg > b.leg;
+  const p = b.def.path[Math.min(b.leg, b.def.path.length - 1)];
+  const dv = Math.hypot(p.x - v.x, p.y - v.y), du = Math.hypot(p.x - u.x, p.y - u.y);
+  return dv < du || (dv === du && v.id < u.id);
+}
+
+/** The end of the road is taken by a truck that got there first: park behind it. */
+function behindArrived(w: World, u: SimUnit): boolean {
+  return w.near(u.x, u.y, u.radius + 2.2, near).some((v) => v !== u && v.convoy?.arrived && Math.hypot(v.x - u.x, v.y - u.y) < u.radius + v.radius + 0.9);
+}
+
+// --- water --------------------------------------------------------------------------------
+
+const UNIT_DROWN = 4;
+const BUILDING_SOAK = 0.025;
+
+export class Water {
+  private from = 0;
+  private to = 0;
+  private start = 0;
+  private end = -1;
+  private readonly ground: Float32Array;
+  private readonly lowest: number;
+  private readonly next: Uint8Array;
+  private any = false;
+
+  constructor(private readonly w: World) {
+    const { elevation: e, width: W, height: H } = w.terrain;
+    this.ground = new Float32Array(W * H);
+    let min = Infinity;
+    for (let j = 0; j < H; j++) {
+      for (let i = 0; i < W; i++) {
+        const k = j * (W + 1) + i;
+        const z = (e[k] + e[k + 1] + e[k + W + 1] + e[k + W + 2]) / 4;
+        this.ground[j * W + i] = z;
+        if (z < min) min = z;
+      }
+    }
+    this.lowest = min;
+    this.next = new Uint8Array(W * H);
+  }
+
+  set(level: number, secs: number): void {
+    const { w } = this;
+    const floor = this.lowest - 0.05;
+    this.from = Number.isFinite(w.state.waterLevel) ? w.state.waterLevel : floor;
+    this.to = Number.isFinite(level) ? Math.max(floor, level) : floor;
+    this.start = w.tick;
+    this.end = w.tick + Math.max(1, seconds(secs));
+  }
+
+  update(): void {
+    const { w } = this;
+    if (this.end >= 0) {
+      const t = Math.min(1, (w.tick - this.start) / (this.end - this.start));
+      w.state.waterLevel = this.from + (this.to - this.from) * t;
+      const done = t >= 1;
+      // Path costs change with every flooded tile, so refresh in steps.
+      if (done || w.tick % 20 === 0) this.flood();
+      if (done) {
+        this.end = -1;
+        if (this.to < this.lowest) w.state.waterLevel = -Infinity;
+      }
+    }
+    if (this.any && w.tick % 10 === 0) this.soak(0.5);
+  }
+
+  private flood(): void {
+    const { w, ground, next } = this;
+    const level = w.state.waterLevel;
+    let changed = false;
+    this.any = false;
+    for (let k = 0; k < next.length; k++) {
+      next[k] = ground[k] < level ? 1 : 0;
+      if (next[k]) this.any = true;
+      if (next[k] !== w.nav.flooded[k]) changed = true;
+    }
+    if (!changed) return;
+    w.nav.setFlooded(next);
+    this.refreshObjects();
+  }
+
+  /** Also called when structures appear while the ground is already wet. */
+  refreshObjects(): void {
+    const { w } = this;
+    const { flooded } = w.nav;
+    for (const b of w.buildingList) b.flooded = this.any && b.tiles.reduce((s, k) => s + flooded[k], 0) * 2 >= b.tiles.length;
+    for (const n of w.nodes.values()) n.flooded = this.any && flooded[w.nav.tileAt(n.x, n.y)] === 1;
+  }
+
+  private soak(dt: number): void {
+    const { w } = this;
+    for (const u of w.unitList) if (!u.dead && w.nav.flooded[w.nav.tileAt(u.x, u.y)]) applyDamage(w, u, UNIT_DROWN * dt);
+    for (const b of w.buildingList) if (!b.dead && b.flooded) applyDamage(w, b, b.maxHp * BUILDING_SOAK * dt);
+  }
+}

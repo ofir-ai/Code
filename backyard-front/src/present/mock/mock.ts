@@ -1,7 +1,9 @@
 import type { BuildingType, NodeType, UnitType } from '../../shared/types';
 import { BUILDING_DEFS, NODE_DEFS, UNIT_DEFS } from '../../shared/catalog';
 import { BUILDING_MODELS, NODE_MODELS } from '../gfx/models-buildings';
+import { buildProp, propSize } from '../gfx/models-props';
 import { UNIT_MODELS } from '../gfx/models-units';
+import { PROP_DEFS, type PropKind } from '../../shared/terrain';
 import type { Lighting } from '../gfx/stage';
 import { showSheet, type SheetItem } from './sheet';
 
@@ -49,5 +51,16 @@ if (scene === 'buildings') {
     })),
     ...(Object.keys(NODE_MODELS) as NodeType[]).map((t): SheetItem => ({ label: NODE_DEFS[t].name, model: NODE_MODELS[t](), size: 5.2, facing: 0 })),
   ].filter((i) => !only || only.some((o) => i.label.toLowerCase().includes(o)));
+  showSheet(host, items, light, Number(q.get('cols') ?? 6), zoom);
+}
+
+if (scene === 'props') {
+  const items: SheetItem[] = (Object.keys(PROP_DEFS) as PropKind[])
+    .filter((k) => !only || only.includes(k))
+    .map((kind) => {
+      const def = { kind, x: 0, y: 0, variant: Number(q.get('v') ?? 0) };
+      const s = propSize(def);
+      return { label: kind, model: buildProp(def), size: Math.max(s.w, s.h) + 1.5, facing: 0 };
+    });
   showSheet(host, items, light, Number(q.get('cols') ?? 6), zoom);
 }
