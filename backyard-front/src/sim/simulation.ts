@@ -54,6 +54,7 @@ export class GameSimulation implements Simulation {
       },
       reveal: (x: number, y: number, radius: number, secs: number) => {
         w.reveals.push({ x, y, radius, until: w.tick + seconds(secs) });
+        this.fog.update();
       },
       setWater: (level: number, secs: number) => this.water.set(level, secs),
       convertTag: (tag: string, faction: Faction) => convertTag(w, tag, faction),

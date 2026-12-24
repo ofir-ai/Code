@@ -101,7 +101,7 @@ export const mission03: MissionDef = {
       [at(80, 15), at(68, 46), at(52, 53), at(31, 53)],
     ],
     garrison: { antSoldier: 2 },
-    raids: { firstAt: 200, interval: 85, size: 3, growth: 1.12, maxSize: 7, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
+    raids: { firstAt: 200, interval: 85, size: 3, growth: 0.5, maxSize: 7, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
     waves: [
       { id: 'counter', label: 'Counterattack', warning: 28, major: true, from: at(82, 15), units: { antSoldier: 7, antSpitter: 2 }, via: [at(74, 26)], target: at(65, 43) },
     ],

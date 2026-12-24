@@ -35,7 +35,7 @@ export function updateAnt(w: World, colony: Colony, u: SimUnit): void {
 // --- fighting ------------------------------------------------------------------
 
 /** Tell nearby fighters who is attacking, so that they respond together. */
-function rouse(w: World, u: SimUnit, enemy: number, radius: number): void {
+export function rouse(w: World, u: SimUnit | SimBuilding, enemy: number, radius: number): void {
   for (const v of w.near(u.x, u.y, radius, near)) {
     if (v === u || !v.ant || v.target || v.ant.role === 'forager' || v.ant.role === 'scout') continue;
     if (v.attackerTick > w.tick - 20) continue;

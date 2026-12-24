@@ -1,6 +1,7 @@
 import { UNIT_DEFS } from '../shared/catalog';
 import type { AntMix, WaveDef } from '../shared/mission';
 import type { AntUnitType, Vec2 } from '../shared/types';
+import { rouse } from './ants';
 import { isPlayerSide, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
 import { assignSlots } from './formation';
 import { halt } from './movement';
@@ -92,7 +93,11 @@ export class Colony {
     this.trackNests(false);
     this.updatePending();
     this.updateSpawning();
-    if (w.tick % 10 === 0) for (const g of this.groups) this.updateGroup(g);
+    if (w.tick % 10 === 0) {
+      for (const g of this.groups) this.updateGroup(g);
+      // An entrance under fire calls every defender in earshot.
+      for (const b of w.buildingList) if (b.faction === 'ants' && b.attackerTick > w.tick - 11) rouse(w, b, b.attacker, 15);
+    }
     this.finishGroups();
     if (w.mission.ants.raids) this.updateRaids();
     if (w.tick >= this.nextScout) this.sendScout();
