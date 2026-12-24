@@ -6,6 +6,9 @@ export type Plan = (p: AutoPlayer) => () => void;
 
 const at = (x: number, y: number): Vec2 => ({ x, y });
 
+/** The dirt road of The Garden Hose, as drawn on the ground. */
+const GARDEN_ROAD = [at(17, 65), at(34, 66), at(54, 64), at(74, 65), at(84, 58), at(85, 46), at(76, 39), at(56, 38), at(36, 40), at(20, 37), at(13, 27), at(17, 15), at(34, 12), at(54, 13), at(74, 12), at(86, 13)];
+
 /** Point `lead` tiles further along a road, seen from the position `from`. */
 function ahead(road: readonly Vec2[], from: Vec2, lead: number): Vec2 {
   let bestD = Infinity;
@@ -78,14 +81,15 @@ export const PLANS: Record<number, Plan> = {
   // The Garden Hose: stay just ahead of the column and wait for stragglers.
   4: (p) => () => {
     p.runField();
-    const road = p.session.mission.start.units.find((u) => u.convoy)!.convoy!.path;
+    const road = GARDEN_ROAD;
     const goal = road[road.length - 1];
     const trucks = [...p.state.units.values()].filter((u) => u.type === 'truck' && dist(u, goal) > 6);
     const squad = p.squad('main');
-    if (!trucks.length || !squad.length) return;
+    if (!squad.length) return;
+    if (!trucks.length) return p.guard('main', at(44, 64), centre(squad), 11);
     const last = trucks[trucks.length - 1];
     const danger = p.threat(centre(trucks), 14) ?? p.threat(centre(squad), 11);
-    p.send('main', danger ?? ahead(road, last, p.health('main') < 0.6 ? 3 : 10), 'attackMove', 3);
+    p.send('main', danger ?? ahead(road, last, p.health('main') < 0.6 || last.activity === 'idle' ? 3 : 9), 'attackMove', 3);
   },
 
   // Block Fort: one squad and one nest per gate, recruits to the weaker side.
@@ -165,7 +169,9 @@ export const PLANS: Record<number, Plan> = {
       const waiting = p.objective('find').markers;
       const open = seen.filter((s) => waiting.some((m) => dist(m, s) < 6));
       const home = p.threat(at(48, 66), 15);
-      if (open.length && p.army().length >= 10 && !(home && p.squad('main').length < 14)) {
+      const walking = p.workers().filter((u) => u.tag === 'lost' && dist(u, at(48, 66)) > 14);
+      if (walking.length) p.send('main', p.threat(centre(walking), 11) ?? centre(walking), 'attackMove', 2);
+      else if (open.length && p.army().length >= 10 && !(home && p.squad('main').length < 14)) {
         const goal = open.sort((a, b) => dist(a, at(48, 60)) - dist(b, at(48, 60)))[0];
         p.send('main', p.threat(centre(p.squad('main').length ? p.squad('main') : [goal]), 10) ?? goal, 'attackMove', 1.5);
       } else p.guard('main', at(48, 58), at(48, 64), 17);
@@ -244,6 +250,167 @@ export const PLANS: Record<number, Plan> = {
       const rested = p.health('main') > 0.75 || !squad.some((u) => u.type === 'medic');
       if (p.at('main', route[leg], 5, 0.8) && rested && leg < route.length - 1) leg++;
       p.send('main', route[leg], 'attackMove', 3.5);
+    };
+  },
+
+  // Planter Pass: gather an army, take both gaps, hold them until the column is home.
+  11: (p) => {
+    p.workerGoal = 10;
+    p.mix = { trooper: 3, medic: 0.6, lobber: 1.2, sprayer: 1, tank: 2 };
+    return () => {
+      const south = p.zone('south').owner === 'player';
+      const north = p.zone('north').owner === 'player';
+      p.wishes = [
+        { type: 'power' },
+        ...(south ? [{ type: 'gunnest' as const, near: at(24, 54), radius: 6 }] : []),
+        { type: 'depot', near: at(61, 85), radius: 6 },
+        { type: 'workshop', radius: 14, workers: 3 },
+        ...(south ? [{ type: 'zapper' as const, near: at(31, 54), radius: 6 }] : []),
+        ...(north ? [{ type: 'gunnest' as const, near: at(71, 37), radius: 6 }] : []),
+      ];
+      p.runBase(1);
+      if (south && p.squad('main').length > 14 && p.squad('gap').length < 6) p.detach('main', 'gap', 6 - p.squad('gap').length);
+      if (p.squad('gap').length) p.guard('gap', at(28, 55), at(28, 55), 12);
+      const home = p.threat(at(56, 77), 15);
+      const size = p.squad('main').length;
+      const column = [...p.state.units.values()].filter((u) => u.faction === 'ally' && dist(u, at(48, 72)) > 14);
+      if (home && !north) p.send('main', home);
+      else if (!south) size >= 12 || p.fighting('main') ? p.send('main', p.threat(at(28, 57), 9) ?? at(28, 58)) : p.guard('main', at(44, 71), at(54, 76), 18);
+      else if (!north) {
+        if (size < 13) p.guard('main', at(30, 52), at(28, 57), 14);
+        else if (p.march('main', [at(30, 50), at(54, 46), at(72, 38)])) p.send('main', at(74, 31));
+      }
+      else if (column.length) p.send('main', p.threat(centre(column), 14) ?? p.threat(at(74, 30), 14) ?? ahead([at(86, 5), at(84, 14), at(76, 22), at(74, 31), at(66, 42), at(46, 47), at(32, 52), at(28, 60), at(48, 72)], column[column.length - 1], 7));
+      else p.guard('main', at(74, 29), at(74, 30), 15);
+    };
+  },
+
+  // Backyard After Dark: four lights, a ring of guns, two patrols and a reserve.
+  12: (p) => {
+    p.workerGoal = 9;
+    p.mix = { trooper: 3, medic: 0.6, lobber: 1, sprayer: 1.2, tank: 1.5 };
+    const lights = [at(43, 30), at(56, 44), at(43, 58), at(29, 46)];
+    p.wishes = [
+      ...lights.map((near) => ({ type: 'lightpost' as const, near, radius: 5, workers: 1 })),
+      { type: 'gunnest', near: at(43, 34), radius: 6 },
+      { type: 'power', count: 2 },
+      { type: 'gunnest', near: at(53, 44), radius: 5 },
+      { type: 'gunnest', near: at(33, 48), radius: 5 },
+      { type: 'zapper', near: at(43, 54), radius: 5 },
+      { type: 'workshop', radius: 14, workers: 3 },
+    ];
+    return () => {
+      p.runBase();
+      const middle = at(43, 40);
+      const threat = p.threat(at(43, 45), 22);
+      const next = p.state.waves[0];
+      // Stand between the base and the announced side.
+      const post = next ? { x: 43 + Math.max(-9, Math.min(9, (next.x - 43) * 0.3)), y: 45 + Math.max(-9, Math.min(9, (next.y - 45) * 0.3)) } : middle;
+      if (p.squad('main').length > 14 && p.squad('patrol').length < 4) p.detach('main', 'patrol', 4 - p.squad('patrol').length, 'trooper');
+      p.send('main', threat ?? post);
+      const patrol = p.squad('patrol');
+      if (patrol.length && patrol.every((u) => u.orders[0]?.kind !== 'patrol' && u.activity === 'idle')) p.session.issue({ type: 'patrol', units: patrol.map((u) => u.id), x: patrol[0].x > 43 ? 31 : 55, y: patrol[0].x > 43 ? 34 : 55 });
+    };
+  },
+
+  // The Anthill: guns at home, then one door after the other around the hill.
+  13: (p) => {
+    p.workerGoal = 11;
+    p.mix = { trooper: 3, medic: 0.8, lobber: 1.4, sprayer: 1, tank: 2.5 };
+    p.wishes = [
+      { type: 'gunnest', near: at(44, 76), radius: 6 },
+      { type: 'gunnest', near: at(62, 77), radius: 6 },
+      { type: 'workshop', radius: 14, workers: 3 },
+      { type: 'power', count: 2 },
+      { type: 'zapper', near: at(52, 75), radius: 6 },
+      { type: 'depot', near: at(60, 91), radius: 6 },
+    ];
+    const home = at(52, 77);
+    const doors = [
+      { id: 'west', path: [at(34, 72), at(21, 58), at(17, 46)], spot: at(12, 41) },
+      { id: 'east', path: [at(72, 80), at(86, 76)], spot: at(94, 73) },
+      { id: 'north', path: [at(86, 77), at(98, 58), at(99, 40), at(97, 28)], spot: at(95, 17) },
+    ];
+    return () => {
+      p.runBase(1);
+      const door = doors.find((d) => !p.done(d.id));
+      const threat = p.threat(home, 20);
+      if (!door) return p.guard('main', home, home, 20);
+      const size = p.squad('main').length;
+      const out = size > 0 && dist(centre(p.squad('main')), home) > 22;
+      if (!out && (size < 16 || threat)) return p.send('main', threat ?? home);
+      if (size < 7) return p.send('main', home, 'move');
+      if (!p.march('main', door.path)) return;
+      const target = p.antBuildings().find((b) => dist(b, door.spot) < 8);
+      const near = p.threat(door.spot, 10);
+      if (target && !near) p.attack('main', target.id);
+      else p.send('main', near ?? door.spot);
+    };
+  },
+
+  // The Long Siege: a small home guard behind guns, everyone else to the terrace.
+  14: (p) => {
+    p.workerGoal = 12;
+    p.mix = { trooper: 3, medic: 0.8, lobber: 1.6, sprayer: 1, tank: 1.5 };
+    p.recruitTo = 'forward';
+    p.wishes = [
+      { type: 'gunnest', near: at(16, 27), radius: 6 },
+      { type: 'gunnest', near: at(97, 35), radius: 5, count: 2 },
+      { type: 'gunnest', near: at(24, 32), radius: 6 },
+      { type: 'depot', near: at(23, 47), radius: 6 },
+      { type: 'workshop', radius: 14, workers: 3 },
+      { type: 'zapper', near: at(96, 40), radius: 6 },
+    ];
+    const terrace = at(95, 36);
+    const yard = at(18, 31);
+    let sorted = false;
+    return () => {
+      if (!sorted) {
+        sorted = true;
+        p.assign('home', p.army().filter((u) => u.x < 50));
+        p.assign('forward', p.army().filter((u) => u.x >= 50));
+      }
+      p.runBase(1);
+      if (p.squad('home').length < 6 && p.time > 60) {
+        const near = p.squad('forward').filter((u) => u.x < 40);
+        if (near.length) p.assign('home', near.slice(0, 1));
+      }
+      p.guard('home', yard, at(16, 37), 19);
+      p.guard('forward', terrace, at(94, 38), 17);
+    };
+  },
+
+  // The Nest Gate: fortify, build the big army, march once, stay in the circle.
+  15: (p) => {
+    p.workerGoal = 14;
+    p.armyGoal = 52;
+    p.mix = { trooper: 3, medic: 0.8, lobber: 1.5, sprayer: 1.2, tank: 2.5 };
+    p.wishes = [
+      { type: 'gunnest', near: at(28, 70), radius: 6 },
+      { type: 'workshop', radius: 14, workers: 3 },
+      { type: 'gunnest', near: at(20, 68), radius: 6 },
+      { type: 'power', count: 2 },
+      { type: 'zapper', near: at(26, 72), radius: 7 },
+      { type: 'depot', near: at(33, 81), radius: 6 },
+      { type: 'gunnest', near: at(33, 74), radius: 6 },
+      { type: 'barracks', count: 2 },
+    ];
+    const yard = at(28, 72);
+    const gate = at(98, 24);
+    let marching = false;
+    return () => {
+      p.recruitTo = marching && p.squad('home').length < 8 ? 'home' : 'main';
+      p.runBase(2);
+      const size = p.squad('main').length;
+      if (!marching && p.done('army') && p.done('tanks') && size >= 26 && !p.threat(yard, 18)) {
+        marching = true;
+        p.detach('main', 'home', 4, 'trooper');
+      }
+      if (marching && size < 9) marching = false;
+      p.guard('home', yard, at(22, 78), 20);
+      if (!marching) return p.guard('main', yard, at(24, 76), 22);
+      if (!p.march('main', [at(46, 56), at(66, 47), at(84, 35)], { rest: 0.75 })) return;
+      p.send('main', p.threat(gate, 11) ?? gate);
     };
   },
 };

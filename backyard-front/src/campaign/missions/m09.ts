@@ -15,7 +15,7 @@ export const mission09: MissionDef = {
       'The compost heap is warm, smelly and full of everything we need. Three supply sites lie around our camp, and every ant in the garden considers this place a restaurant.',
     orders: [
       'Take the Eggshell Pit, the Coffee Grounds and the Apple Core.',
-      'Keep all three under control at the same time for three minutes in total.',
+      'Keep all three under control at the same time for four minutes in total.',
     ],
     advice: [
       'A site is yours while your soldiers hold it. The clock runs only while you hold all three.',
@@ -24,7 +24,7 @@ export const mission09: MissionDef = {
     ],
   },
   debrief:
-    'Three sites, three minutes, one very long shower. Sergeant Sprue has declared coffee grounds a building material. Nobody has the energy to object.',
+    'Three sites, four minutes, one very long shower. Sergeant Sprue has declared coffee grounds a building material. Nobody has the energy to object.',
   map: {
     width: 102,
     height: 90,
@@ -85,9 +85,9 @@ export const mission09: MissionDef = {
       { unit: 'worker', x: 51, y: 56, count: 4 },
       { unit: 'trooper', x: 48, y: 42, count: 7, tag: 'squad' },
       { unit: 'medic', x: 53, y: 42, tag: 'squad' },
-      { unit: 'antSoldier', x: 47, y: 13, count: 3, guard: { radius: 7 } },
-      { unit: 'antSoldier', x: 15, y: 55, count: 3, guard: { radius: 7 } },
-      { unit: 'antSoldier', x: 86, y: 59, count: 3, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 47, y: 13, count: 5, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 15, y: 55, count: 4, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 86, y: 62, count: 5, guard: { radius: 7 } },
       { unit: 'antSpitter', x: 88, y: 55, guard: { radius: 7 } },
     ],
     buildings: [
@@ -118,24 +118,24 @@ export const mission09: MissionDef = {
     garrison: { antSoldier: 2, antSpitter: 1 },
     scoutInterval: 100,
     scoutRoutes: [[at(20, 14), at(16, 36), at(18, 54)], [at(85, 14), at(88, 36), at(85, 56)]],
-    raids: { firstAt: 260, interval: 105, size: 3, growth: 0.5, maxSize: 7, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
+    raids: { firstAt: 190, interval: 80, size: 3, growth: 0.5, maxSize: 7, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
     waves: [
-      { id: 'north', label: 'Pack from the north-east', at: 330, warning: 25, from: at(84, 16), units: { antSoldier: 6, antSpitter: 1 }, via: [at(66, 12)], target: at(50, 11) },
-      { id: 'south-east', label: 'Pack from the lawn', at: 430, warning: 25, major: true, from: at(98, 84), units: { antSoldier: 7, antSpitter: 2 }, target: at(86, 55) },
-      { id: 'south-west', label: 'Pack from the lawn', at: 530, warning: 25, major: true, from: at(4, 84), units: { antSoldier: 8, antSpitter: 2 }, target: at(17, 53), repeat: { every: 170, growth: 1.1, times: 3 } },
+      { id: 'north', label: 'Pack from the north-east', at: 230, warning: 25, from: at(84, 16), units: { antSoldier: 6, antSpitter: 1 }, via: [at(66, 12)], target: at(50, 11) },
+      { id: 'south-east', label: 'Pack from the lawn', at: 300, warning: 25, major: true, from: at(98, 84), units: { antSoldier: 7, antSpitter: 2 }, target: at(86, 55) },
+      { id: 'south-west', label: 'Pack from the lawn', at: 370, warning: 25, major: true, from: at(4, 84), units: { antSoldier: 8, antSpitter: 2 }, target: at(17, 53), repeat: { every: 120, growth: 1.1, times: 6 } },
     ],
   },
   objectives: [
     { id: 'take', kind: 'capture', zones: ['eggshell', 'coffee', 'apple'], text: 'Take control of all three sites', hint: 'Clear the ants, then keep soldiers inside the circle until it turns green.' },
-    { id: 'hold', kind: 'hold', zones: ['eggshell', 'coffee', 'apple'], seconds: 180, text: 'Hold all three sites for three minutes', hint: 'Split the army, or let Cap Gun Nests do the waiting.' },
+    { id: 'hold', kind: 'hold', zones: ['eggshell', 'coffee', 'apple'], seconds: 240, text: 'Hold all three sites for four minutes', hint: 'Split the army, or let Cap Gun Nests do the waiting.' },
   ],
   fail: [{ kind: 'noHq', reason: 'The camp was overrun. Everything ends up as compost eventually, but this was early.' }],
   triggers: [
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'engineer', text: 'Smell that? That is opportunity. Mostly banana, but also opportunity.' }] },
     { id: 'first-site', when: { kind: 'any', of: [{ kind: 'zoneOwner', zone: 'eggshell', owner: 'player' }, { kind: 'zoneOwner', zone: 'coffee', owner: 'player' }, { kind: 'zoneOwner', zone: 'apple', owner: 'player' }] }, do: [{ kind: 'message', speaker: 'command', text: 'One site secured. Leave a guard and take the next. A site without soldiers is a gift.' }] },
     { id: 'all-sites', when: { kind: 'objective', id: 'take', delay: 1 }, do: [{ kind: 'grant', plastic: 150 }, { kind: 'message', speaker: 'command', text: 'All three are ours. Now keep them. I am starting my watch, and I will stop it whenever you lose one.', tone: 'success' }] },
-    { id: 'south', when: { kind: 'time', at: 408 }, do: [{ kind: 'message', speaker: 'scout', text: 'New direction: a pack on the lawn, south-east. They are going for the Apple Core.', tone: 'warning' }] },
-    { id: 'south-west', when: { kind: 'time', at: 508 }, do: [{ kind: 'message', speaker: 'scout', text: 'And now the south-west corner. They have worked out where our coffee is.', tone: 'warning' }] },
+    { id: 'south', when: { kind: 'time', at: 278 }, do: [{ kind: 'message', speaker: 'scout', text: 'New direction: a pack on the lawn, south-east. They are going for the Apple Core.', tone: 'warning' }] },
+    { id: 'south-west', when: { kind: 'time', at: 348 }, do: [{ kind: 'message', speaker: 'scout', text: 'And now the south-west corner. They have worked out where our coffee is.', tone: 'warning' }] },
   ],
   tips: [
     { id: 'sprayer', text: 'Build a Battery Station, then train Sprayers at the Barracks with F.', keys: ['F'], when: { kind: 'time', at: 40 }, until: { kind: 'seconds', seconds: 14 } },

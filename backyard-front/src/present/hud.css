@@ -1,0 +1,4 @@
+.bf-view { position: absolute; inset: 0; overflow: hidden; }
+.bf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hud { position: absolute; inset: 0; pointer-events: none; z-index: var(--z-hud); }
+.hud-band { position: absolute; display: none; border: 1.5px solid #cfe88a; background: rgba(169, 196, 108, 0.16); }

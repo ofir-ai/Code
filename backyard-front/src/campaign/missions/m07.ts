@@ -16,6 +16,7 @@ export const mission07: MissionDef = {
       'Train two Skaters.',
       'Search the landmarks and find all six missing Haulers.',
       'Bring at least four of them back to camp.',
+      'Defend the camp.',
     ],
     advice: [
       'Skaters see twice as far as Troopers. Look first, then send the squad.',
@@ -86,12 +87,12 @@ export const mission07: MissionDef = {
       { unit: 'worker', x: 89, y: 17, count: 2, stranded: true, tag: 'lost' },
       { unit: 'worker', x: 6, y: 47.5, count: 2, stranded: true, tag: 'lost' },
       // Watchers at the landmarks; the two empty ones are the busiest.
-      { unit: 'antSoldier', x: 18, y: 19, count: 3, guard: { radius: 6 } },
-      { unit: 'antSoldier', x: 80, y: 18, count: 3, guard: { radius: 6 } },
-      { unit: 'antSpitter', x: 79, y: 14, guard: { radius: 6 } },
-      { unit: 'antSoldier', x: 12, y: 50, count: 2, guard: { radius: 6 } },
-      { unit: 'antSoldier', x: 87, y: 50, count: 5, guard: { radius: 7 } },
-      { unit: 'antSoldier', x: 47, y: 26, count: 4, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 18, y: 19, count: 5, guard: { radius: 6 } },
+      { unit: 'antSoldier', x: 80, y: 18, count: 5, guard: { radius: 6 } },
+      { unit: 'antSpitter', x: 79, y: 14, count: 2, guard: { radius: 6 } },
+      { unit: 'antSoldier', x: 12, y: 50, count: 4, guard: { radius: 6 } },
+      { unit: 'antSoldier', x: 87, y: 50, count: 7, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 47, y: 26, count: 6, guard: { radius: 7 } },
       { unit: 'antSpitter', x: 51, y: 24, count: 2, guard: { radius: 7 } },
       // Patrols on the trails.
       { unit: 'antSoldier', x: 34, y: 45, count: 2, patrol: [at(42, 47), at(22, 50)] },
@@ -123,15 +124,16 @@ export const mission07: MissionDef = {
     scoutInterval: 90,
     scoutRoutes: [[at(58, 9), at(48, 28), at(50, 38), at(46, 48), at(48, 57)]],
     garrison: { antSoldier: 2 },
-    raids: { firstAt: 230, interval: 110, size: 3, growth: 0.6, maxSize: 7, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
+    raids: { firstAt: 170, interval: 90, size: 3, growth: 0.6, maxSize: 7, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
     waves: [
-      { id: 'angry', label: 'Angry patrol', warning: 20, major: true, from: at(58, 9), units: { antSoldier: 7, antSpitter: 2 }, via: [at(48, 32), at(47, 46)], target: 'hq' },
+      { id: 'angry', label: 'Angry patrol', warning: 20, major: true, from: at(58, 9), units: { antSoldier: 9, antSpitter: 3 }, via: [at(48, 32), at(47, 46)], target: 'hq' },
     ],
   },
   objectives: [
     { id: 'scouts', kind: 'train', unit: 'scout', count: 2, text: 'Train two Skaters', hint: 'Select the Barracks and press E.' },
     { id: 'find', kind: 'rescue', tag: 'lost', count: 6, text: 'Find the six missing Haulers', hint: 'Search the marked landmarks. Any soldier who gets close brings them along.' },
     { id: 'home', kind: 'reach', zone: 'camp', tag: 'lost', count: 4, text: 'Bring four of them back to camp', hint: 'They are unarmed. Walk them home with the squad.' },
+    { id: 'camp', kind: 'defeatWaves', waves: ['angry'], text: 'Defend the camp against the big patrol', after: ['find'], hint: 'They come down the trail from the watering can.' },
   ],
   fail: [
     { kind: 'noHq', reason: 'The camp was overrun while everyone was looking at grass.' },

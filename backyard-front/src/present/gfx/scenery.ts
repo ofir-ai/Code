@@ -132,7 +132,7 @@ export class SceneryView {
     const source = () => (built ??= backdropPieces(map.backdrop));
     const make = (side: 'front' | 'side') =>
       [0, 1, 2].map((v): PropGroup => ({
-        batch: new ModelBatch(cachedModel(`bd:${map.backdrop}:${side}${v}`, () => source()[side][v]), this.world, { capacity: 4 }),
+        batch: new ModelBatch(cachedModel(`bd:${map.backdrop}:${side}${v}`, () => source()[side][v]), this.world, { capacity: 4, castShadow: false }),
         items: [], spins: false, tall: false,
       }));
     const front = make('front');

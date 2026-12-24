@@ -12,7 +12,7 @@ export const mission10: MissionDef = {
   focus: 'Rescue',
   briefing: {
     situation:
-      'Three groups of our soldiers were cut off in the vegetable bed when the tomatoes were moved. They still send up flares. There is no base out here, no reinforcements, and only one boat out.',
+      'Three groups of our soldiers were cut off in the vegetable bed when the tomatoes were moved. They still send up flares. There is no base out here, no reinforcements, and only one boat out. It leaves in fourteen minutes.',
     orders: [
       'Find the three stranded groups, ten soldiers in all.',
       'Bring at least seven of them to the paper boat in the north-east.',
@@ -87,15 +87,16 @@ export const mission10: MissionDef = {
       { unit: 'medic', x: 92, y: 60, stranded: true, tag: 'stranded' },
       { unit: 'sprayer', x: 22, y: 19, count: 3, stranded: true, tag: 'stranded' },
       // Ants in the alleys.
-      { unit: 'antSoldier', x: 44, y: 60, count: 3, guard: { radius: 8 } },
-      { unit: 'antSoldier', x: 72, y: 60, count: 4, guard: { radius: 8 } },
-      { unit: 'antSpitter', x: 78, y: 56, count: 2, guard: { radius: 8 } },
-      { unit: 'antSoldier', x: 28, y: 39, count: 4, guard: { radius: 8 } },
+      { unit: 'antSoldier', x: 44, y: 60, count: 5, guard: { radius: 8 } },
+      { unit: 'antSoldier', x: 72, y: 60, count: 6, guard: { radius: 8 } },
+      { unit: 'antSpitter', x: 78, y: 56, count: 3, guard: { radius: 8 } },
+      { unit: 'antSoldier', x: 28, y: 39, count: 7, guard: { radius: 8 } },
       { unit: 'antSpitter', x: 24, y: 24, count: 2, guard: { radius: 7 } },
-      { unit: 'antSoldier', x: 30, y: 21, count: 3, guard: { radius: 8 } },
-      { unit: 'antSoldier', x: 68, y: 40, count: 3, patrol: [at(60, 40), at(98, 41)] },
+      { unit: 'antSoldier', x: 30, y: 21, count: 5, guard: { radius: 8 } },
+      { unit: 'antSoldier', x: 68, y: 40, count: 5, patrol: [at(60, 40), at(98, 41)] },
       { unit: 'antScout', x: 50, y: 22, count: 2, patrol: [at(36, 22), at(64, 24)] },
-      { unit: 'antSoldier', x: 84, y: 20, count: 4, guard: { radius: 8 } },
+      { unit: 'antSoldier', x: 84, y: 20, count: 6, guard: { radius: 8 } },
+      { unit: 'antMajor', x: 88, y: 20, guard: { radius: 8 } },
       { unit: 'antSpitter', x: 87, y: 16, count: 2, guard: { radius: 8 } },
     ],
     buildings: [],
@@ -107,9 +108,9 @@ export const mission10: MissionDef = {
   zones: [{ id: 'boat', label: 'Paper boat', x: 98, y: 10, radius: 6 }],
   ants: {
     waves: [
-      { id: 'tail-1', label: 'Pursuers', warning: 15, from: at(4, 60), units: { antSoldier: 5 }, target: { tag: 'squad' } },
-      { id: 'tail-2', label: 'Pursuers', warning: 15, from: at(110, 66), units: { antSoldier: 5, antSpitter: 1 }, target: { tag: 'squad' } },
-      { id: 'cut-off', label: 'Ambush at the patio', warning: 25, major: true, from: at(64, 3), units: { antSoldier: 7, antSpitter: 2 }, target: at(86, 17) },
+      { id: 'tail-1', label: 'Pursuers', warning: 15, from: at(4, 60), units: { antSoldier: 7 }, target: { tag: 'squad' } },
+      { id: 'tail-2', label: 'Pursuers', warning: 15, from: at(110, 66), units: { antSoldier: 6, antSpitter: 2 }, target: { tag: 'squad' } },
+      { id: 'cut-off', label: 'Ambush at the patio', warning: 25, major: true, from: at(64, 3), units: { antSoldier: 10, antSpitter: 3 }, target: at(86, 17) },
     ],
   },
   objectives: [
@@ -119,11 +120,13 @@ export const mission10: MissionDef = {
   fail: [
     { kind: 'tagLost', tag: 'stranded', minAlive: 7, reason: 'Too few of the stranded soldiers are left. The boat went home half empty.' },
     { kind: 'noUnits', reason: 'The rescue squad needs rescuing, and there is nobody left to send.' },
+    { kind: 'timeout', seconds: 840, reason: 'The boat could not wait any longer and left without us.' },
   ],
   triggers: [
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'command', text: 'Three flares, three groups. The nearest is just behind the first planter. Bring my people home.' }, { kind: 'reveal', x: 37, y: 54, radius: 5, seconds: 20 }, { kind: 'ping', x: 37, y: 54 }] },
     { id: 'one', when: { kind: 'rescued', tag: 'stranded' }, do: [{ kind: 'startWave', wave: 'tail-1' }, { kind: 'message', speaker: 'field', text: 'That is a relief. We have been eating radish for a week. The others are east past the mud, and north by the old watering can.', tone: 'success' }] },
-    { id: 'pursuit', when: { kind: 'time', at: 210 }, do: [{ kind: 'startWave', wave: 'tail-2' }, { kind: 'message', speaker: 'scout', text: 'We are being followed. East side, half a dozen. They move when we move.', tone: 'warning' }] },
+    { id: 'pursuit', when: { kind: 'time', at: 100 }, do: [{ kind: 'startWave', wave: 'tail-2' }, { kind: 'message', speaker: 'scout', text: 'We are being followed. East side, half a dozen. They move when we move.', tone: 'warning' }] },
+    { id: 'hurry', when: { kind: 'time', at: 660 }, do: [{ kind: 'message', speaker: 'command', text: 'Three minutes until the boat casts off. If you were waiting for a sign to hurry, this is it.', tone: 'warning' }] },
     {
       id: 'all', when: { kind: 'objective', id: 'find', delay: 2 },
       do: [

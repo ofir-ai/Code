@@ -165,7 +165,7 @@ class Runtime implements MissionRuntime {
       return;
     }
     // Every rule is polled each tick because some of them keep time.
-    const broken = this.fails.filter((f) => f.check());
+    const broken = this.fails.filter((f) => f.check() && !this.settled(f.tag));
     if (broken.length) {
       this.end('defeat', broken[0].reason);
       return;
@@ -176,6 +176,15 @@ class Runtime implements MissionRuntime {
       const rule = this.fails.find((f) => tag !== undefined && f.tag === tag);
       this.end('defeat', rule?.reason ?? `An objective can no longer be completed: ${lost.def.text}.`);
     }
+  }
+
+  /**
+   * Units that reached safety stay counted: once every objective about a tag is
+   * complete, losing some of them later no longer loses the mission.
+   */
+  private settled(tag: string | null): boolean {
+    const about = tag === null ? [] : this.trackers.filter((t) => !t.def.optional && 'tag' in t.def && t.def.tag === tag);
+    return about.length > 0 && about.every((t) => t.view.status === 'complete');
   }
 
   private end(outcome: 'victory' | 'defeat', reason: string): void {

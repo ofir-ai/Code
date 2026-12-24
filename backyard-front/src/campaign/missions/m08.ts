@@ -16,7 +16,7 @@ export const mission08: MissionDef = {
     orders: [
       'Move at least eight units to the rockery ridge in the north-east.',
       'Build a new Command Post on the ridge.',
-      'Deliver 250 plastic there to get the new base going.',
+      'Deliver 600 plastic there to get the new base going.',
       'Beat back whoever else wants a dry place to stand.',
     ],
     advice: [
@@ -97,13 +97,14 @@ export const mission08: MissionDef = {
     waves: [
       { id: 'wet-ants', label: 'Soaked ants', warning: 25, major: true, from: at(94, 60), units: { antSoldier: 7, antSpitter: 2 }, via: [at(82, 38)], target: at(78, 23) },
       { id: 'wet-ants-2', label: 'More soaked ants', warning: 25, major: true, from: at(56, 4), units: { antSoldier: 6, antSpitter: 2 }, via: [at(63, 14)], target: at(76, 18) },
+      { id: 'wet-ants-3', label: 'The whole wet colony', warning: 30, major: true, from: at(94, 60), units: { antSoldier: 9, antSpitter: 3, antMajor: 1 }, via: [at(82, 38)], target: at(78, 23) },
     ],
   },
   objectives: [
     { id: 'move', kind: 'reach', zone: 'ridge', count: 8, text: 'Move eight units to the ridge', hint: 'Troopers first, Haulers behind them. There are ants on the ridge.' },
     { id: 'hq', kind: 'build', building: 'hq', count: 1, zone: 'ridge', text: 'Build a Command Post on the ridge', hint: 'Costs 300 plastic. Several Haulers build faster than one.' },
-    { id: 'supply', kind: 'collect', resource: 'plastic', amount: 250, zone: 'ridge', text: 'Deliver 250 plastic on the ridge', after: ['hq'], hint: 'There is a collapsed toy castle on the east side of the ridge.' },
-    { id: 'defend', kind: 'defeatWaves', waves: ['wet-ants', 'wet-ants-2'], text: 'Hold the ridge', after: ['hq'], hint: 'First from the south, then from the west. The rocks give good cover.' },
+    { id: 'supply', kind: 'collect', resource: 'plastic', amount: 600, zone: 'ridge', text: 'Deliver 600 plastic on the ridge', after: ['hq'], hint: 'There is a collapsed toy castle on the east side of the ridge.' },
+    { id: 'defend', kind: 'defeatWaves', waves: ['wet-ants', 'wet-ants-2', 'wet-ants-3'], text: 'Hold the ridge against three attacks', after: ['hq'], hint: 'They climb up wherever the slope is gentle. The rocks give good cover.' },
   ],
   fail: [
     { kind: 'noHq', after: 420, reason: 'The old Command Post is under water and there is no new one. The company is now officially homeless.' },
@@ -118,6 +119,7 @@ export const mission08: MissionDef = {
     { id: 'hq-up', when: { kind: 'objective', id: 'hq', delay: 2 }, do: [{ kind: 'message', speaker: 'engineer', text: 'New Command Post is up, and level this time. There is a castle next door. Get the Haulers on it.', tone: 'success' }] },
     { id: 'wave-1', when: { kind: 'objective', id: 'hq', delay: 30 }, do: [{ kind: 'startWave', wave: 'wet-ants' }, { kind: 'message', speaker: 'scout', text: 'We are not the only ones looking for a dry spot. Wet, angry ants, coming up from the south.', tone: 'warning' }] },
     { id: 'wave-2', when: { kind: 'objective', id: 'hq', delay: 115 }, do: [{ kind: 'startWave', wave: 'wet-ants-2' }, { kind: 'message', speaker: 'scout', text: 'Second lot, from the west this time. They swam. I did not know they could do that.', tone: 'warning' }] },
+    { id: 'wave-3', when: { kind: 'objective', id: 'hq', delay: 200 }, do: [{ kind: 'startWave', wave: 'wet-ants-3' }, { kind: 'message', speaker: 'command', text: 'Everything with six legs and wet feet is coming up the southern slope. This hill is taken. Tell them.', tone: 'warning' }] },
   ],
   tips: [
     { id: 'all', text: 'Press Ctrl + A to select every soldier at once, then right-click the ridge on the minimap.', keys: ['Ctrl', 'A'], when: { kind: 'time', at: 16 }, until: { kind: 'seconds', seconds: 16 } },

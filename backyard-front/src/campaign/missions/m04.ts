@@ -3,7 +3,7 @@ import { at, prop, props, strew } from './kit';
 
 /** The road the trucks follow: a long S between the two arms of the hose. */
 const ROAD = [at(17, 65), at(34, 66), at(54, 64), at(74, 65), at(84, 58), at(85, 46), at(76, 39), at(56, 38), at(36, 40), at(20, 37), at(13, 27), at(17, 15), at(34, 12), at(54, 13), at(74, 12), at(86, 13)];
-const convoy = (lead: number): ConvoyDef => ({ path: [at(17 - lead, 65), ...ROAD.slice(1, -1), at(86 - lead * 0.7, 13)], escortRadius: 11, haltRadius: 6.5 });
+const convoy = (lead: number): ConvoyDef => ({ path: [at(17 - lead, 65), ...ROAD.slice(1, -1), at(86 - lead * 0.7, 13)], escortRadius: 14, haltRadius: 6.5 });
 
 /**
  * One garden hose, laid in a great S, turns the lawn into a single winding
@@ -17,7 +17,7 @@ export const mission04: MissionDef = {
     situation:
       'The outpost by the garden tap is out of spare parts. Three Supply Trucks are ready to roll, and the only road runs along the garden hose, right through ant country.',
     orders: [
-      'Escort the Supply Trucks along the hose.',
+      'Sweep the first stretch while the trucks are loaded, then escort them along the hose.',
       'Bring at least two of the three trucks to the outpost.',
     ],
     advice: [
@@ -79,20 +79,24 @@ export const mission04: MissionDef = {
     power: 0,
     camera: at(18, 64),
     units: [
-      { unit: 'truck', x: 17, y: 65, faction: 'ally', tag: 'convoy', facing: 0, convoy: convoy(0) },
-      { unit: 'truck', x: 13.5, y: 65, faction: 'ally', tag: 'convoy', facing: 0, convoy: convoy(3.5) },
-      { unit: 'truck', x: 10, y: 65, faction: 'ally', tag: 'convoy', facing: 0, convoy: convoy(7) },
       { unit: 'trooper', x: 20, y: 61.5, count: 8, tag: 'escort' },
       { unit: 'medic', x: 15, y: 61, count: 2, tag: 'escort' },
+      { unit: 'lobber', x: 24, y: 61, count: 2, tag: 'escort' },
       { unit: 'scout', x: 25, y: 67, tag: 'escort' },
       // Loose ants on the road.
-      { unit: 'antSoldier', x: 46, y: 65, count: 2, guard: { radius: 6 } },
-      { unit: 'antSoldier', x: 83, y: 53, count: 4, guard: { radius: 8 } },
+      { unit: 'antSoldier', x: 48, y: 65, count: 4, guard: { radius: 6 } },
+      { unit: 'antSoldier', x: 70, y: 62, count: 3, guard: { radius: 6 } },
+      { unit: 'antSpitter', x: 72, y: 67, count: 2, guard: { radius: 6 } },
+      { unit: 'antSoldier', x: 83, y: 50, count: 6, guard: { radius: 8 } },
       { unit: 'antSpitter', x: 86, y: 45, count: 2, guard: { radius: 8 } },
-      { unit: 'antSoldier', x: 33, y: 38, count: 4, guard: { radius: 8 } },
-      { unit: 'antSpitter', x: 21, y: 40, count: 2, guard: { radius: 8 } },
+      { unit: 'antSoldier', x: 58, y: 38, count: 4, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 33, y: 38, count: 6, guard: { radius: 8 } },
+      { unit: 'antSpitter', x: 21, y: 40, count: 3, guard: { radius: 8 } },
       { unit: 'antScout', x: 56, y: 38, count: 2, patrol: [at(68, 38), at(44, 39)] },
-      { unit: 'antSoldier', x: 44, y: 13, count: 3, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 14, y: 22, count: 4, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 50, y: 13, count: 4, guard: { radius: 7 } },
+      { unit: 'antSpitter', x: 66, y: 13, count: 3, guard: { radius: 7 } },
+      { unit: 'antMajor', x: 68, y: 12, guard: { radius: 7 } },
       // Cut off since last week; they join when found.
       { unit: 'trooper', x: 73, y: 43, count: 3, stranded: true, tag: 'patrol' },
       { unit: 'medic', x: 75, y: 45, stranded: true, tag: 'patrol' },
@@ -112,8 +116,8 @@ export const mission04: MissionDef = {
   ],
   ants: {
     waves: [
-      { id: 'bend', label: 'Bend ambush', warning: 10, from: at(96, 40), units: { antSoldier: 5 }, target: { tag: 'convoy' } },
-      { id: 'puddle', label: 'Puddle ambush', warning: 12, major: true, from: at(2, 36), units: { antSoldier: 6, antSpitter: 1 }, target: { tag: 'convoy' } },
+      { id: 'bend', label: 'Bend ambush', warning: 10, from: at(96, 40), units: { antSoldier: 6 }, target: { tag: 'convoy' } },
+      { id: 'puddle', label: 'Puddle ambush', warning: 12, major: true, from: at(2, 36), units: { antSoldier: 7, antSpitter: 2 }, target: { tag: 'convoy' } },
       { id: 'tail', label: 'Last chance', warning: 12, from: at(56, 2), units: { antSoldier: 5, antSpitter: 1 }, target: { tag: 'convoy' } },
     ],
   },
@@ -127,7 +131,22 @@ export const mission04: MissionDef = {
   ],
   triggers: [
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'field', text: 'Mold here, at the outpost. We are down to one screwdriver and it is a spoon. Bring those trucks.' }] },
-    { id: 'rules', when: { kind: 'time', at: 14 }, do: [{ kind: 'message', speaker: 'engineer', text: 'My drivers are brave, but not stupid. No escort, no driving. Ants ahead, no driving either.' }] },
+    { id: 'clear-first', when: { kind: 'time', at: 10 }, do: [{ kind: 'message', speaker: 'engineer', text: 'Still loading the trucks. Go ahead and sweep the first stretch of road. We roll in half a minute.' }] },
+    {
+      id: 'roll', when: { kind: 'time', at: 45 },
+      do: [
+        {
+          kind: 'spawnUnits',
+          units: [
+            { unit: 'truck', x: 17, y: 65, faction: 'ally', tag: 'convoy', facing: 0, convoy: convoy(0) },
+            { unit: 'truck', x: 13.5, y: 65, faction: 'ally', tag: 'convoy', facing: 0, convoy: convoy(3.5) },
+            { unit: 'truck', x: 10, y: 65, faction: 'ally', tag: 'convoy', facing: 0, convoy: convoy(7) },
+          ],
+        },
+        { kind: 'ping', x: 14, y: 65 },
+        { kind: 'message', speaker: 'engineer', text: 'Trucks are rolling. My drivers are brave, but not stupid: no escort, no driving. Ants ahead, no driving either.' },
+      ],
+    },
     {
       id: 'bend', when: { kind: 'zoneEntered', zone: 'bend', by: 'ally' },
       do: [
@@ -154,8 +173,8 @@ export const mission04: MissionDef = {
     },
   ],
   tips: [
-    { id: 'follow', text: 'Right-click a truck with soldiers selected to make them follow and guard it.', keys: ['Right Click'], when: { kind: 'time', at: 8 }, until: { kind: 'seconds', seconds: 14 } },
-    { id: 'split', text: 'Make two groups: one that clears the road, one that stays with the trucks.', keys: ['Shift', '1'], when: { kind: 'time', at: 24 }, until: { kind: 'uiEvent', event: 'groupAssigned' } },
+    { id: 'follow', text: 'Right-click a truck with soldiers selected to make them follow and guard it.', keys: ['Right Click'], when: { kind: 'time', at: 48 }, until: { kind: 'seconds', seconds: 14 } },
+    { id: 'split', text: 'Make two groups: one that clears the road, one that stays with the trucks.', keys: ['Shift', '1'], when: { kind: 'time', at: 14 }, until: { kind: 'uiEvent', event: 'groupAssigned' } },
   ],
   parTime: 420,
 };

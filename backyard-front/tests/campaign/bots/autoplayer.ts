@@ -50,6 +50,8 @@ export class AutoPlayer {
   armyGoal = 40;
   private readonly lastOrder = new Map<string, { x: number; y: number; at: number; mode: string }>();
   private readonly builders = new Map<EntityId, number>();
+  /** Which pile each Hauler was last sent to. */
+  private readonly jobs = new Map<EntityId, EntityId>();
   private saving = false;
   private savingPower = false;
 
@@ -229,24 +231,32 @@ export class AutoPlayer {
     const plastic = this.nodes('plastic').filter((n) => haul(n) < 22 && safe(n));
     const batteries = this.nodes('power').filter((n) => haul(n) < 22 && safe(n));
     const crew = this.workers();
-    const onPower = crew.filter((w) => batteries.some((n) => n.id === w.target)).length;
+    const at = (w: UnitState) => (w.activity === 'gathering' || w.activity === 'returning' ? this.jobs.get(w.id) : undefined);
+    const onPower = crew.filter((w) => batteries.some((n) => n.id === at(w))).length;
     let need = batteries.length ? power - onPower : 0;
     const load = new Map<EntityId, number>();
-    for (const w of crew) if (w.target) load.set(w.target, (load.get(w.target) ?? 0) + 1);
+    for (const w of crew) {
+      const job = at(w);
+      if (job) load.set(job, (load.get(job) ?? 0) + 1);
+    }
+    const assign = (w: UnitState, node: NodeState) => {
+      if (!this.session.issue({ type: 'gather', units: [w.id], node: node.id }).ok) return;
+      this.jobs.set(w.id, node.id);
+      load.set(node.id, (load.get(node.id) ?? 0) + 1);
+      if (node.resource === 'power') need--;
+    };
     for (const w of crew) {
       if (w.activity !== 'idle' || w.orders.length || this.builders.has(w.id)) continue;
       const pick = (list: NodeState[]) => list.reduce<NodeState | null>((best, n) => {
-        const cost = haul(n) + dist(w, n) * 0.25 + (load.get(n.id) ?? 0) * 1.5;
-        return !best || cost < haul(best) + dist(w, best) * 0.25 + (load.get(best.id) ?? 0) * 1.5 ? n : best;
+        const cost = (x: NodeState) => haul(x) + dist(w, x) * 0.25 + (load.get(x.id) ?? 0) * 1.5;
+        return !best || cost(n) < cost(best) ? n : best;
       }, null);
       const node = (need > 0 ? pick(batteries) : null) ?? pick(plastic);
-      if (!node) continue;
-      if (node.resource === 'power') need--;
-      if (this.session.issue({ type: 'gather', units: [w.id], node: node.id }).ok) load.set(node.id, (load.get(node.id) ?? 0) + 1);
+      if (node) assign(w, node);
     }
-    if (need > 0) {
-      const w = crew.find((x) => x.activity === 'gathering' && !batteries.some((n) => n.id === x.target));
-      if (w) this.session.issue({ type: 'gather', units: [w.id], node: batteries[0].id });
+    if (need > 0 && crew.length > 3) {
+      const w = crew.find((x) => x.activity === 'gathering' && !x.carrying && !batteries.some((n) => n.id === at(x)));
+      if (w) assign(w, batteries[0]);
     }
   }
 
@@ -350,16 +360,22 @@ export class AutoPlayer {
     const queued = this.buildings().flatMap((b) => b.queue.map((q) => q.unit)).filter((u) => u !== 'worker');
     if (army.length + queued.length >= this.armyGoal) return;
     const total = (t: UnitType) => army.filter((u) => u.type === t).length + queued.filter((u) => u === t).length;
+    const share = (t: PlayerUnitType) => total(t) / this.mix[t]!;
+    let kitty = 0; // set aside for a tank while one is due
     for (const b of [...this.buildings('workshop'), ...this.buildings('barracks')]) {
       if (!b.complete || b.queue.length >= 2) continue;
       const options = BUILDING_DEFS[b.type].trains
         .filter((t) => (this.mix[t] ?? 0) > 0 && units.includes(t) && !this.session.sim.trainBlocker(b.id, t))
-        .sort((x, y) => total(x) / this.mix[x]! - total(y) / this.mix[y]!);
+        .sort((x, y) => share(x) - share(y));
       for (const t of options) {
         const { cost } = UNIT_DEFS[t];
         // While saving for a structure, recruit only from the surplus.
-        const held = this.reserve + (this.saving ? 150 : 0);
-        if (eco.plastic - cost.plastic < held || (this.savingPower && cost.power > 0)) continue;
+        const held = this.reserve + (this.saving ? 150 : 0) + kitty;
+        if (eco.plastic - cost.plastic < held || (this.savingPower && cost.power > 0)) {
+          const others = (Object.keys(this.mix) as PlayerUnitType[]).filter((o) => o !== t && this.mix[o]);
+          if (b.type === 'workshop' && eco.power >= cost.power && others.some((o) => share(o) >= share(t))) kitty = cost.plastic;
+          continue;
+        }
         this.session.issue({ type: 'train', building: b.id, unit: t });
         break;
       }

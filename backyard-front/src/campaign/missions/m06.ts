@@ -82,6 +82,10 @@ export const mission06: MissionDef = {
       { unit: 'worker', x: 17, y: 52, count: 4 },
       { unit: 'trooper', x: 20, y: 44, count: 5, tag: 'squad' },
       { unit: 'trooper', x: 69, y: 27, count: 4, faction: 'ally', tag: 'garrison' },
+      // Behind the plug, between the gap and the outpost.
+      { unit: 'antSoldier', x: 57, y: 37, count: 6, guard: { radius: 8 } },
+      { unit: 'antSpitter', x: 61, y: 41, count: 3, guard: { radius: 8 } },
+      { unit: 'antMajor', x: 60, y: 36, guard: { radius: 8 } },
     ],
     buildings: [
       { building: 'hq', tx: 11, ty: 47 },
@@ -107,9 +111,9 @@ export const mission06: MissionDef = {
     foragersPerNest: 3,
     garrison: { antSoldier: 2 },
     waves: [
-      { id: 'west-1', label: 'Raid from the west', at: 170, warning: 25, from: at(10, 12), units: { antSoldier: 5 }, via: [at(16, 24)], target: 'hq' },
-      { id: 'west-2', label: 'Raid from the west', at: 320, warning: 25, from: at(10, 12), units: { antSoldier: 5, antSpitter: 2 }, via: [at(26, 28)], target: 'hq' },
-      { id: 'west-3', label: 'Raid from the west', at: 470, warning: 25, major: true, from: at(10, 12), units: { antSoldier: 7, antSpitter: 2 }, via: [at(16, 24)], target: 'hq' },
+      { id: 'west-1', label: 'Raid from the west', at: 140, warning: 25, from: at(10, 12), units: { antSoldier: 5 }, via: [at(16, 24)], target: 'hq' },
+      { id: 'west-2', label: 'Raid from the west', at: 240, warning: 25, from: at(10, 12), units: { antSoldier: 5, antSpitter: 2 }, via: [at(26, 28)], target: 'hq' },
+      { id: 'west-3', label: 'Raid from the west', at: 350, warning: 25, major: true, from: at(10, 12), units: { antSoldier: 7, antSpitter: 2 }, via: [at(16, 24)], target: 'hq', repeat: { every: 130, growth: 1.1, times: 8 } },
       { id: 'east-1', label: 'Attack on the outpost', at: 210, warning: 20, from: at(84, 64), units: { antSoldier: 4 }, target: { tag: 'outpost' } },
       { id: 'east-2', label: 'Attack on the outpost', at: 400, warning: 20, from: at(84, 64), units: { antSoldier: 5, antSpitter: 1 }, target: { tag: 'outpost' } },
       { id: 'east-3', label: 'Attack on the outpost', at: 580, warning: 25, major: true, from: at(84, 64), units: { antSoldier: 7, antSpitter: 2 }, target: { tag: 'outpost' }, repeat: { every: 150, growth: 1.35, times: 6 } },
@@ -119,7 +123,7 @@ export const mission06: MissionDef = {
     { id: 'power', kind: 'build', building: 'power', count: 1, text: 'Build a Battery Station', hint: 'It charges on its own. A second one doubles the pace.' },
     { id: 'workshop', kind: 'build', building: 'workshop', count: 1, text: 'Build a Workshop', after: ['power'], hint: 'Needs 40 power. Send a Hauler to the battery pack if you are in a hurry.' },
     { id: 'tank', kind: 'train', unit: 'tank', count: 1, text: 'Assemble a Windup Tank', after: ['workshop'], hint: 'Select the Workshop and press Q.' },
-    { id: 'mounds', kind: 'destroy', tag: 'plug', count: 2, text: 'Clear two Dirt Mounds from the gap', hint: 'The cannon cracks them in seconds. Rifles would need until Thursday.', markers: [at(43, 34.5)] },
+    { id: 'mounds', kind: 'destroy', tag: 'plug', count: 2, text: 'Clear two Dirt Mounds from the gap', hint: 'Select the tank and right-click a mound. Soldiers do not attack dirt on their own.', markers: [at(43, 34.5)] },
     { id: 'relief', kind: 'reach', zone: 'outpost', unit: 'tank', count: 1, text: 'Drive a tank to the outpost', after: ['mounds'], hint: 'Take riflemen along. The last stretch is open ground.' },
   ],
   fail: [
@@ -130,8 +134,8 @@ export const mission06: MissionDef = {
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'field', text: 'Mold here. We are fine. We are surrounded, but fine. Take your time, within reason.' }] },
     { id: 'why', when: { kind: 'time', at: 12 }, do: [{ kind: 'message', speaker: 'engineer', text: 'That dirt is packed solid. I need a cannon, a cannon needs a tank, and a tank needs a Workshop and power. In that order, backwards.' }] },
     { id: 'power-up', when: { kind: 'objective', id: 'power', delay: 1 }, do: [{ kind: 'message', speaker: 'engineer', text: 'We have power. Do not lick anything. Workshop next.' }] },
-    { id: 'tank-up', when: { kind: 'objective', id: 'tank', delay: 1 }, do: [{ kind: 'message', speaker: 'command', text: 'Now that is a sound I like. Take it to the gap and knock on the dirt.', tone: 'success' }, { kind: 'ping', x: 44, y: 34.5 }] },
-    { id: 'second-raid', when: { kind: 'time', at: 296 }, do: [{ kind: 'message', speaker: 'scout', text: 'Another raid from the north-west. This one brings Spitters. Keep someone at home while you tinker.', tone: 'warning' }] },
+    { id: 'tank-up', when: { kind: 'objective', id: 'tank', delay: 1 }, do: [{ kind: 'message', speaker: 'command', text: 'Now that is a sound I like. Take it to the gap and right-click a mound: nobody shoots at dirt unless told to.', tone: 'success' }, { kind: 'ping', x: 44, y: 34.5 }] },
+    { id: 'second-raid', when: { kind: 'time', at: 216 }, do: [{ kind: 'message', speaker: 'scout', text: 'Another raid from the north-west. This one brings Spitters. Keep someone at home while you tinker.', tone: 'warning' }] },
     { id: 'worry', when: { kind: 'time', at: 556 }, do: [{ kind: 'message', speaker: 'field', text: 'About taking your time: I would like to revise that. They are coming in earnest now.', tone: 'warning' }] },
     {
       id: 'open', when: { kind: 'objective', id: 'mounds', delay: 1 },
@@ -143,7 +147,8 @@ export const mission06: MissionDef = {
   ],
   tips: [
     { id: 'battery', text: 'Blue is power. Right-click the battery pack with a Hauler to bring charge home.', keys: ['Right Click'], when: { kind: 'time', at: 20 }, until: { kind: 'seconds', seconds: 14 } },
-    { id: 'tank-repair', text: 'Haulers repair tanks too: right-click a damaged one.', keys: ['Right Click'], when: { kind: 'objective', id: 'tank' }, until: { kind: 'seconds', seconds: 14 } },
+    { id: 'mound', text: 'Mounds are only attacked on your order: select the tank and right-click the Dirt Mound.', keys: ['Right Click'], when: { kind: 'objective', id: 'tank' }, until: { kind: 'objective', id: 'mounds' } },
+    { id: 'tank-repair', text: 'Haulers repair tanks too: right-click a damaged one.', keys: ['Right Click'], when: { kind: 'objective', id: 'mounds' }, until: { kind: 'seconds', seconds: 14 } },
   ],
   parTime: 600,
 };

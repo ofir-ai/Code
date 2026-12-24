@@ -365,6 +365,21 @@ describe('defeat rules', () => {
     expect(g.runtime.outcome).toBe('defeat');
   });
 
+  it('tagLost no longer applies once the units were delivered', () => {
+    const g = play({
+      zones: [zone('home', 20, 20)],
+      objectives: [never, { id: 'home', kind: 'reach', zone: 'home', tag: 'vip', count: 2, text: 'a' }],
+      fail: [{ kind: 'tagLost', tag: 'vip', minAlive: 2, reason: 'x' }],
+    });
+    const [a, b] = g.world.unit({ unit: 'worker', x: 20, y: 20, count: 2, tag: 'vip' });
+    g.run();
+    expect(g.view('home').status).toBe('complete');
+    g.world.kill(a);
+    g.world.kill(b);
+    g.run(1);
+    expect(g.runtime.outcome).toBe('playing');
+  });
+
   it('noUnits fires with an empty field, unless recruits are on the way', () => {
     const g = base({ kind: 'noUnits', reason: 'x' }, { start: hqStart });
     const [u] = g.world.unit({ unit: 'trooper', x: 1, y: 1 });
