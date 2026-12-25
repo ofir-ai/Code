@@ -650,3 +650,77 @@ describe('tips', () => {
     expect(g.runtime.tip).toBeNull();
   });
 });
+
+describe('night missions', () => {
+  const hazard = (progress: number) => ({
+    id: 'mower', label: 'The mower', x: 5, y: 5, prevX: 5, prevY: 5, facing: 0, prevFacing: 0, width: 8, length: 8,
+    phase: 'running' as const, eta: 0, progress, path: [{ x: 5, y: 5 }, { x: 30, y: 5 }], escorted: true,
+  });
+  const woke = (id: number, tag: string) => ({ type: 'antWoke' as const, id, unit: 'antSoldier' as const, tag, x: 9, y: 9 });
+
+  it('quiet fails when a sleeper wakes early, and wins once the other goal is done', () => {
+    const goals: ObjectiveDef[] = [
+      { id: 'out', kind: 'reach', zone: 'door', count: 1, text: 'Out' },
+      { id: 'hush', kind: 'quiet', tag: 'sleepers', until: 'out', optional: true, text: 'Hush' },
+    ];
+    const loud = play({ zones: [zone('door', 30, 30)], objectives: [...goals, never] });
+    loud.world.events.push(woke(1, 'elsewhere'));
+    loud.run();
+    expect(loud.view('hush').status).toBe('active');
+    loud.world.events.push(woke(2, 'sleepers'));
+    loud.run();
+    expect(loud.view('hush').status).toBe('failed');
+    expect(loud.runtime.outcome).toBe('playing');
+
+    const silent = play({ zones: [zone('door', 30, 30)], objectives: [...goals, never] });
+    silent.world.unit({ unit: 'trooper', x: 30, y: 30 });
+    silent.run(0.1);
+    expect(silent.view('hush').status).toBe('complete');
+    silent.world.events.push(woke(3, 'sleepers'));
+    silent.run();
+    expect(silent.view('hush').status).toBe('complete');
+  });
+
+  it('crush counts ants under the mower, not our own losses or rubble', () => {
+    const { world, run, view } = play({ objectives: [{ id: 'mow', kind: 'crush', count: 2, text: 'a' }, never] });
+    world.events.push({ type: 'crushed', unit: 'antSoldier', faction: 'ants', x: 1, y: 1 }, { type: 'crushed', unit: 'trooper', faction: 'player', x: 1, y: 1 }, { type: 'crushed', unit: null, faction: 'ants', x: 1, y: 1 });
+    run();
+    expect(view('mow').progress).toEqual({ current: 1, target: 2, unit: 'count' });
+    world.events.push({ type: 'crushed', unit: 'antMajor', faction: 'ants', x: 1, y: 1 });
+    run();
+    expect(view('mow').status).toBe('complete');
+  });
+
+  it('drive shows percent and is done only when the machine arrives', () => {
+    const { world, run, view } = play({
+      objectives: [{ id: 'drive', kind: 'drive', hazard: 'mower', text: 'a' }, never],
+      triggers: [{ id: 'half', when: { kind: 'hazardAt', hazard: 'mower', progress: 0.5 }, do: [{ kind: 'ambient', lighting: 'dawn', seconds: 40 }] }],
+    });
+    world.state.hazards.push(hazard(0.36));
+    run();
+    expect(view('drive').progress).toEqual({ current: 36, target: 100, unit: 'percent' });
+    expect(world.calls.some(([name]) => name === 'setAmbient')).toBe(false);
+    world.state.hazards[0] = hazard(1);
+    run();
+    expect(view('drive').progress!.current).toBe(99);
+    expect(world.calls.filter(([name]) => name === 'setAmbient')).toHaveLength(1);
+    world.events.push({ type: 'hazardDone', hazard: 'mower', x: 30, y: 5 });
+    run();
+    expect(view('drive').status).toBe('complete');
+  });
+
+  it('a timeout after an objective starts counting only then', () => {
+    const { world, runtime, run } = play({
+      zones: [zone('lamp', 30, 30)],
+      objectives: [{ id: 'lamp', kind: 'reach', zone: 'lamp', count: 1, text: 'a' }, never],
+      fail: [{ kind: 'timeout', seconds: 3, after: 'lamp', reason: 'Too late.' }],
+    });
+    run(6);
+    expect(runtime.outcome).toBe('playing');
+    world.unit({ unit: 'trooper', x: 30, y: 30 });
+    run(2);
+    expect(runtime.outcome).toBe('playing');
+    run(1.5);
+    expect(runtime.outcome).toBe('defeat');
+  });
+});

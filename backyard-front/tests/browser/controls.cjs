@@ -327,6 +327,26 @@ async function part3() {
 
   // Every mission starts, renders and can be left again.
   await page.evaluate(() => { for (let i = 1; i < 20; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 }); });
+
+  // In a small window the longest description must not push the parts around under the pointer.
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.reload(); await game.screen('main-menu');
+  await game.action('mission-select'); await game.screen('mission-select');
+  const boards = new Set();
+  let described = 0;
+  for (let id = 1; id <= 20; id++) {
+    const c = await page.evaluate((n) => { const r = document.querySelector(`[data-mission="${n}"]`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
+    await page.mouse.move(c.x, c.y);
+    await h.frames(1);
+    const seen = await page.evaluate(() => { const r = document.querySelector('.sprue').getBoundingClientRect(); return { board: `${r.x},${r.y},${r.width},${r.height}`, text: document.querySelector('.part-number').textContent }; });
+    boards.add(seen.board);
+    if (seen.text === `Mission ${id}`) described++;
+  }
+  ok('Mission select stays still while the pointer moves over it', boards.size === 1 && described === 20, `${described}/20 described, ${boards.size} layout`);
+  await page.click('[data-mission="19"]');
+  ok('A click on a part opens its briefing', !!(await game.screen('briefing').catch(() => null)));
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   const loaded = [];
   for (let id = 1; id <= 20; id++) {
     const t = Date.now();
@@ -410,7 +430,16 @@ async function part4() {
   ok('A Toy Dozer can be selected', await pick(dozer));
   await h.key('b');
   await page.click('[data-cmd="build:tower"]'); await h.frames(2);
-  const spot = await h.freeSpot('tower', free.tx, free.ty);
+  // Room for the tower and for four Barricades to its left.
+  const spot = await h.state((s, a) => {
+    let best = null;
+    for (let j = -9; j <= 9; j++) for (let i = -9; i <= 9; i++) {
+      const tx = a.tx + i, ty = a.ty + j, d = Math.hypot(i, j);
+      if (best && d >= best.d) continue;
+      if (s.sim.checkPlacement('tower', tx, ty).ok && [1, 2, 3, 4].every((k) => s.sim.checkPlacement('barricade', tx - k, ty).ok)) best = { tx, ty, d };
+    }
+    return best;
+  }, free);
   await h.look(spot.tx + 1, spot.ty + 2);
   await h.click(spot.tx + 1, spot.ty + 1);
   const tower = await h.building('tower');
@@ -419,11 +448,11 @@ async function part4() {
   await pick(dozer);
   await h.key('b');
   await page.click('[data-cmd="build:barricade"]'); await h.frames(2);
-  const row = await h.state((s, a) => { const out = []; for (let i = 0; i < 5; i++) { const tx = a.tx - 1 - i; if (!s.sim.checkPlacement('barricade', tx, a.ty).ok) break; out.push(tx); } return out; }, spot);
+  const row = await h.state((s, a) => { const out = []; for (let i = 0; i < 4; i++) { const tx = a.tx - 1 - i; if (!s.sim.checkPlacement('barricade', tx, a.ty).ok) break; out.push(tx); } return out; }, spot);
   const p0 = await h.at(spot.tx - 0.5, spot.ty + 0.5), p1 = await h.at(row.at(-1) + 0.5, spot.ty + 0.5);
   await page.mouse.move(p0.x, p0.y); await page.mouse.down(); await page.mouse.move(p1.x, p1.y, { steps: 6 }); await h.frames(3); await page.mouse.up(); await h.frames(3);
   const fence = await h.state((s) => [...s.state.buildings.values()].filter((b) => b.type === 'barricade').length);
-  ok('Dragging lays a row of Barricades against the tower', fence >= Math.min(3, row.length) && fence > 0, `${fence} of ${row.length}`);
+  ok('Dragging lays a row of Barricades against the tower', fence === 4 && row.length === 4, `${fence} of ${row.length}`);
   await h.until('The line gets built', (s) => [...s.state.buildings.values()].filter((b) => b.type === 'barricade').every((b) => b.complete), 90);
   await game.shot('controls-m20-line');
 
@@ -440,7 +469,8 @@ async function part4() {
   await pick(layer);
   await h.key('t');
   const l = await where(layer);
-  await h.click(l.x + 3, l.y + 1);
+  const clear = await h.freeSpot('bunker', l.x + 2, l.y);
+  await h.click(clear.tx + 1.5, clear.ty + 1.5);
   await h.until('T and a click lay a sticker pad', (s) => s.state.pads.size > 0, 40);
   const bot = await enlist('popbot', free.tx + 5, free.ty + 8);
   await h.frames(2);
@@ -449,7 +479,14 @@ async function part4() {
   await h.until('R pops the bot, which is used up', (s, id) => !s.state.units.has(id), 10, bot, 1);
   const heli = await enlist('helicopter', hq.x, hq.y - 6);
   await h.frames(2);
-  await pick(heli);
+  const sky = await where(heli);
+  await h.look(sky.x, sky.y + 2);
+  // It hangs well above the ground it is over, so aim for the machine itself.
+  for (let up = 40; up <= 160 && !(await h.selected()).includes(heli); up += 15) {
+    const p = await h.at(sky.x, sky.y);
+    await page.mouse.click(p.x, p.y - up); await h.frames(2);
+  }
+  ok('Clicking the helicopter in the air selects it', (await h.selected()).includes(heli));
   const over = await h.state((s, p) => { const t = s.terrain; let best = null; for (let y = 4; y < t.height - 4; y++) for (let x = 4; x < t.width - 4; x++) { if (!t.blocked[y * t.width + x]) continue; const d = Math.hypot(x - p.x, y - p.y); if (d > 6 && d < 26 && (!best || d < best.d)) best = { x: x + 0.5, y: y + 0.5, d }; } return best; }, hq);
   await h.look(over.x, over.y + 2);
   await h.click(over.x, over.y, 'right');

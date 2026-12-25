@@ -677,6 +677,7 @@ export class EntityView {
     for (const id of b.upgrades) this.kit(id).push(m, inst);
     if (b.upgrading) {
       const kit = upgradeModel(b.upgrading.id);
+      if (!kit.geometry.boundingBox) kit.geometry.computeBoundingBox();
       const floor = Math.max(0, kit.geometry.boundingBox!.min.y);
       inst.build = (floor + (kit.height - floor) * (0.05 + 0.95 * b.upgrading.progress)) / kit.height;
       inst.lamp = 0;
