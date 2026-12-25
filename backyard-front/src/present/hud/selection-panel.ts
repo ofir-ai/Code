@@ -1,5 +1,6 @@
-import { BUILDING_DEFS, MAX_QUEUE, NODE_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName, buildingWeapon, type WeaponDef } from '../../shared/catalog';
+import { BUILDING_DEFS, MAX_QUEUE, NODE_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName, buildingWeapon, unitName, type WeaponDef } from '../../shared/catalog';
 import type { BuildingState, NodeState, UnitActivity, UnitState, UnitType } from '../../shared/types';
+import { isEnemy } from '../input/selection';
 import { el, escapeHtml, setClass, setStyle, setText } from './dom';
 import type { HudContext } from './hud';
 import { svg, type IconKey } from './icons';
@@ -7,7 +8,7 @@ import { svg, type IconKey } from './icons';
 const DOING: Record<UnitActivity, string> = {
   idle: 'Waiting for orders', moving: 'On the move', attacking: 'Fighting', gathering: 'Gathering', returning: 'Hauling cargo home',
   building: 'Building', repairing: 'Repairing', healing: 'Healing', stranded: 'Stranded: send someone over',
-  clearing: 'Clearing dirt', laying: 'Laying a sticker pad', digging: 'Digging', retreating: 'Too damaged: flying home',
+  clearing: 'Clearing dirt', laying: 'Laying a sticker pad', sweeping: 'Taking a mine apart', digging: 'Digging', retreating: 'Too damaged: flying home',
 };
 const CARGO = { plastic: 'plastic', power: 'power', food: 'crumbs' } as const;
 
@@ -100,15 +101,18 @@ export class SelectionPanel {
     if (reach) rows.push(['Hits', reach]);
     if (def.carry && u.faction === 'player') rows.push(['Load', `${def.carry}`]);
     rows.push(['Armour', `${def.armor}`], ['Speed', def.speed.toFixed(1)], ['Sight', `${def.vision}`]);
-    this.rebuild(`u${u.id}${u.faction}`, () => this.head(`u:${u.type}`, def.name, def.role, '<p class="h-doing" data-r="doing"></p><div class="h-chips" data-r="chips"></div>') + this.stats(rows));
+    this.rebuild(`u${u.id}${u.faction}`, () => this.head(`u:${u.type}`, unitName(u.type, u.faction), def.role, '<p class="h-doing" data-r="doing"></p><div class="h-chips" data-r="chips"></div>') + this.stats(rows));
     this.health(u.hp, u.maxHp);
-    const side = u.faction === 'ants' ? 'Enemy. ' : u.faction === 'ally' ? 'Friendly convoy. ' : '';
+    const side = u.faction === 'ants' ? 'Enemy. ' : u.faction === 'tan' ? 'Tan army. ' : u.faction === 'ally' ? 'Friendly convoy. ' : '';
     const order = u.orders[0]?.kind;
     const doing = u.faction === 'player' && u.activity === 'moving' && order === 'patrol' ? 'On patrol' : u.faction === 'player' && u.activity === 'idle' && order === 'hold' ? 'Holding ground' : DOING[u.activity];
-    setText(this.ref('doing'), side + (u.faction === 'ants' ? def.description : doing));
+    setText(this.ref('doing'), side + (isEnemy(u) ? def.description : doing));
     const chips: string[] = [];
     if (u.carrying && u.carrying.amount > 0) chips.push(`<span class="h-chip h-load">Carrying ${Math.floor(u.carrying.amount)} ${CARGO[u.carrying.resource]}</span>`);
-    if (u.charges) chips.push(`<span class="h-chip h-load">Pads: ${u.charges.left} / ${u.charges.max}</span>`);
+    if (u.charges && !isEnemy(u)) chips.push(`<span class="h-chip h-load">${def.mines ? 'Mines' : 'Pads'}: ${u.charges.left} / ${u.charges.max}</span>`);
+    if (def.hero) chips.push('<span class="h-chip">Recovers out of a fight</span>');
+    if (def.rally) chips.push(`<span class="h-chip">Soldiers nearby: +${Math.round((def.rally.damage - 1) * 100)}% damage</span>`);
+    if (def.detects) chips.push('<span class="h-chip">Finds mines</span>');
     if (def.air) chips.push('<span class="h-chip">Flying</span>');
     if (u.skyward) chips.push('<span class="h-chip">Spits at flyers</span>');
     if (u.slowed) chips.push('<span class="h-chip">Stuck to a pad</span>');
@@ -163,7 +167,7 @@ export class SelectionPanel {
         }
         extra = `<p class="h-doing" data-r="doing"></p><div class="h-queue">${slots.join('')}${fitting}</div>`;
       } else if (kit) extra = `<p class="h-doing" data-r="doing"></p><div class="h-queue">${fitting}</div>`;
-      else extra = `<p class="h-doing">${escapeHtml(refit?.description ?? def.description)}</p>`;
+      else extra = `<p class="h-doing">${b.faction === 'tan' ? 'Tan army. ' : ''}${escapeHtml(refit?.description ?? def.description)}</p>`;
       const fitted = b.upgrades.filter((id) => !UPGRADE_DEFS[id].renames).map((id) => UPGRADE_DEFS[id].name);
       return this.head(b.upgrades.length ? `b:${b.type}+${b.upgrades.join('+')}` : `b:${b.type}`, name, refit?.role ?? (fitted.length ? `With ${fitted.join(' and ')}` : def.role), extra) + this.stats(rows);
     });

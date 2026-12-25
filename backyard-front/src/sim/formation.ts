@@ -1,3 +1,4 @@
+import { cos, hypot, sin } from '../shared/dmath';
 import type { SimUnit } from './entities';
 import type { World } from './world';
 
@@ -36,7 +37,7 @@ export function assignSlots(w: World, all: readonly SimUnit[], gx: number, gy: n
   cx /= units.length;
   cy /= units.length;
   let dx = gx - cx, dy = gy - cy;
-  const len = Math.hypot(dx, dy);
+  const len = hypot(dx, dy);
   if (len < 0.5) {
     dx = 0;
     dy = -1;
@@ -62,9 +63,9 @@ export function assignSlots(w: World, all: readonly SimUnit[], gx: number, gy: n
   const usable = (u: SimUnit, x: number, y: number): boolean => {
     if (!nav.circleFree(x, y, u.radius + 0.04)) return false;
     const n = nav.nodeAt(profile, x, y);
-    if (goalNode >= 0 && nav.reachedIn(n) > Math.hypot(x - gx, y - gy) * 1.7 + 4) return false;
+    if (goalNode >= 0 && nav.reachedIn(n) > hypot(x - gx, y - gy) * 1.7 + 4) return false;
     if (nav.flooded[nav.tileAt(x, y)]) return false;
-    for (const t of taken) if (Math.hypot(t.x - x, t.y - y) < t.r + u.radius + 0.12) return false;
+    for (const t of taken) if (hypot(t.x - x, t.y - y) < t.r + u.radius + 0.12) return false;
     return true;
   };
 
@@ -107,8 +108,8 @@ function airSlots(w: World, flyers: readonly SimUnit[], gx: number, gy: number, 
     const pitch = u.radius * 2 + 0.35;
     const a = ring ? (k / (ring * 6)) * Math.PI * 2 + ring * 0.5 : 0;
     out.set(u, {
-      x: Math.max(1.2, Math.min(w.nav.w - 1.2, gx + Math.cos(a) * ring * pitch)),
-      y: Math.max(1.2, Math.min(w.nav.h - 1.2, gy + Math.sin(a) * ring * pitch)),
+      x: Math.max(1.2, Math.min(w.nav.w - 1.2, gx + cos(a) * ring * pitch)),
+      y: Math.max(1.2, Math.min(w.nav.h - 1.2, gy + sin(a) * ring * pitch)),
     });
     if (++k >= Math.max(1, ring * 6)) {
       ring++;
@@ -126,8 +127,8 @@ function search(u: SimUnit, ideal: Slot, gx: number, gy: number, usable: (u: Sim
     const count = ring === 0 ? 1 : ring * 6;
     for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2 + ring;
-      const x = gx + Math.cos(a) * ring * step, y = gy + Math.sin(a) * ring * step;
-      const score = ring * step + Math.hypot(x - ideal.x, y - ideal.y) * 0.35;
+      const x = gx + cos(a) * ring * step, y = gy + sin(a) * ring * step;
+      const score = ring * step + hypot(x - ideal.x, y - ideal.y) * 0.35;
       if (score >= bestScore || !usable(u, x, y)) continue;
       bestScore = score;
       best = { x, y };

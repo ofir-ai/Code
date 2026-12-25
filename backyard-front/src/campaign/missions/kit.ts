@@ -1,3 +1,4 @@
+import { atan2, hypot } from '../../shared/dmath';
 import { hash2 } from '../../shared/rng';
 import { PROP_DEFS, type PropDef, type PropKind, type PropShape } from '../../shared/terrain';
 import type { Vec2 } from '../../shared/types';
@@ -17,9 +18,9 @@ export const props = (kind: PropKind, spots: [number, number, number?][], scale?
  * point to another, cut into pieces no longer than `piece` tiles.
  */
 export function wall(kind: PropKind, x0: number, y0: number, x1: number, y1: number, thickness?: number, piece = 10): PropDef[] {
-  const length = Math.hypot(x1 - x0, y1 - y0);
+  const length = hypot(x1 - x0, y1 - y0);
   const n = Math.max(1, Math.ceil(length / piece));
-  const rot = Math.atan2(y1 - y0, x1 - x0);
+  const rot = atan2(y1 - y0, x1 - x0);
   const shape = (PROP_DEFS[kind] as PropShape).shape;
   const h = thickness ?? (shape?.kind === 'rect' ? shape.h : 1);
   return Array.from({ length: n }, (_, i) => {

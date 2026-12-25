@@ -12,6 +12,8 @@ export type CardAction =
   | { do: 'returnCargo' }
   | { do: 'clear' }
   | { do: 'placePad' }
+  | { do: 'placeMine' }
+  | { do: 'sweep' }
   | { do: 'burst' }
   | { do: 'openBuild' }
   | { do: 'back' }
@@ -45,7 +47,7 @@ export interface CardButton {
  * Keyboard scheme. The camera owns W, A, S, D and the arrows at all times, so
  * no card ever uses those letters. Whatever card is open owns the rest.
  */
-export const ORDER_KEYS = { move: 'M', attackMove: 'F', patrol: 'P', stop: 'X', hold: 'H', openBuild: 'B', returnCargo: 'G', clear: 'C', placePad: 'T', burst: 'R', demolish: 'Del' } as const;
+export const ORDER_KEYS = { move: 'M', attackMove: 'F', patrol: 'P', stop: 'X', hold: 'H', openBuild: 'B', returnCargo: 'G', clear: 'C', placePad: 'T', placeMine: 'Z', sweep: 'V', burst: 'R', demolish: 'Del' } as const;
 export const CAMERA_KEYS = ['W', 'A', 'S', 'D'] as const;
 
 type Order = Exclude<keyof typeof ORDER_KEYS, 'demolish'>;
@@ -60,6 +62,8 @@ const ORDER_TEXT: Record<Order, [string, string]> = {
   returnCargo: ['Return cargo', 'Carry the current load to the nearest drop-off.'],
   clear: ['Clear dirt', 'Bulldoze a Dirt Mound or a Tunnel Exit. Right-clicking it does the same.'],
   placePad: ['Sticker pad', 'Lay a sticky pad on open ground. Ants on it crawl for a few seconds. New pads are printed over time.'],
+  placeMine: ['Lay a mine', 'Bury a snap-cap mine. It goes off under the first enemy who steps on it, stays hidden from the other army and never hurts friends. New ones are assembled over time.'],
+  sweep: ['Sweep for mines', 'Walk to a spot and take apart every enemy mine around it. Sweepers with nothing to do clean up around themselves on their own.'],
   burst: ['Foam burst', 'Pop the lid right here. Everything close by is hit, and the Pop-Up Bot is used up.'],
 };
 
@@ -106,10 +110,15 @@ export function commandCard(session: GameSession, selection: Selection, page: Ca
     if (builders && mission.rules.buildings.length) out.push(orderButton('openBuild'));
     if (gatherers) out.push(orderButton('returnCargo', carrying, 'These Haulers carry nothing.'));
     if (units.some((u) => UNIT_DEFS[u.type].digSpeed)) out.push(orderButton('clear'));
-    const layers = units.filter((u) => u.charges);
+    const layers = units.filter((u) => UNIT_DEFS[u.type].pads);
     if (layers.length) {
       const left = layers.reduce((n, u) => n + u.charges!.left, 0);
       out.push({ ...orderButton('placePad', left > 0, 'Out of sticker pads. New ones are printed over time.'), badge: `${left}` });
+    }
+    const miners = units.filter((u) => UNIT_DEFS[u.type].mines);
+    if (miners.length) {
+      const left = miners.reduce((n, u) => n + u.charges!.left, 0);
+      out.push({ ...orderButton('placeMine', left > 0, 'Out of mines. New ones are assembled over time.'), badge: `${left}` }, orderButton('sweep'));
     }
     if (units.some((u) => UNIT_DEFS[u.type].weapon?.selfDestruct)) out.push(orderButton('burst'));
     return out;

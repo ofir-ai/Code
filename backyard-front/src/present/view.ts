@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUILDING_DEFS, LIGHT_RADIUS, NODE_DEFS, SUPPORT_DEFS, UNIT_DEFS, buildingWeapon } from '../shared/catalog';
+import { BUILDING_DEFS, LIGHT_RADIUS, MINE, NODE_DEFS, SUPPORT_DEFS, UNIT_DEFS, buildingWeapon } from '../shared/catalog';
 import type { GameEvent } from '../shared/events';
 import type { GameSession } from '../shared/mission';
 import type { Settings } from '../shared/save';
@@ -27,7 +27,7 @@ import { CameraRig, footprint } from './input/camera';
 import { Controls } from './input/controls';
 import { CURSORS } from './input/cursors';
 import type { MarkerKind, Target } from './input/orders';
-import { Selection, boxSelect, capsuleDistance, isIdleWorker, isMine, type Point, type ScreenBox } from './input/selection';
+import { Selection, boxSelect, capsuleDistance, isEnemy, isIdleWorker, isMine, type Point, type ScreenBox } from './input/selection';
 
 interface Marker {
   x: number;
@@ -315,11 +315,16 @@ export class BattleView implements GameView {
           this.rig.bump(0.35);
         }
         break;
+      case 'unitRetreating':
+        if (e.faction === 'player') this.setAlert(e.x, e.y);
+        break;
+      case 'mineBlown':
+        if (fogAt(this.session.state, this.session.terrain.width, e.x, e.y) === FOG_VISIBLE) this.rig.bump(0.14);
+        break;
       case 'underAttack':
       case 'waveWarning':
       case 'soilDisturbed':
       case 'tunnelOpened':
-      case 'unitRetreating':
         this.setAlert(e.x, e.y);
         break;
       case 'hazardWarning':
@@ -461,7 +466,9 @@ export class BattleView implements GameView {
       else if (u.empowered) o.decal(DECAL.ring, v.x, v.y, def.radius + 0.12, OVERLAY.royal, 0.5, 0, 0.035);
       if (u.windup > 0) o.decal(DECAL.capture, v.x, v.y, def.radius + 0.75, OVERLAY.build, 0.9, u.windup, 0.05);
       const chosen = selection.has(u.id);
-      const color = u.faction === 'player' ? OVERLAY.select : u.faction === 'ally' ? OVERLAY.ally : u.faction === 'ants' ? OVERLAY.attack : OVERLAY.neutral;
+      const color = u.faction === 'player' ? OVERLAY.select : u.faction === 'ally' ? OVERLAY.ally : isEnemy(u) ? OVERLAY.attack : OVERLAY.neutral;
+      if (def.rally && isMine(u)) o.decal(DECAL.dashed, v.x, v.y, def.rally.radius, OVERLAY.gather, chosen ? 0.75 : 0.3, 48, 0.05);
+      if (chosen && def.detects && isMine(u)) o.decal(DECAL.dashed, v.x, v.y, def.detects, OVERLAY.sticker, 0.5, 48, 0.04);
       if (chosen) o.decal(DECAL.ring, v.x, v.y, def.radius + 0.24, color, 1, 0, 0.05);
       else if (hover === u) o.decal(DECAL.ring, v.x, v.y, def.radius + 0.24, color, 0.55, 0, 0.035);
       this.tagUnit(u, v.x, v.h, v.y, chosen, hover === u, always);
@@ -496,7 +503,7 @@ export class BattleView implements GameView {
 
     for (const z of state.zones.values()) {
       if (!z.visible) continue;
-      const own = z.owner === 'player' ? OVERLAY.move : z.owner === 'ants' ? OVERLAY.ants : OVERLAY.neutral;
+      const own = z.owner === 'player' ? OVERLAY.move : z.owner !== 'neutral' ? OVERLAY.ants : OVERLAY.neutral;
       if (z.capturable) {
         const c = z.control > 0 ? OVERLAY.move : z.control < 0 ? OVERLAY.ants : OVERLAY.neutral;
         const pulse = z.contested ? 0.6 + 0.4 * Math.sin(this.time * 9) : 1;
@@ -541,7 +548,7 @@ export class BattleView implements GameView {
     const f = u.hp / u.maxHp;
     const k = Math.max(0.75, Math.min(1.35, 28 / this.rig.span));
     if (chosen || hovered || always || f < 0.999) {
-      const c = u.faction === 'ants' ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack;
+      const c = isEnemy(u) ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack;
       tags.bar(x, h, y, (UNIT_DEFS[u.type].radius > 0.6 ? 46 : 30) * k, f, c, Math.round(5 * k) + 1);
     }
     if (u.activity === 'stranded') tags.glyph(x, h, y, 24 * k, 'help', 0, 17 * k + Math.sin(this.time * 4) * 2);
@@ -561,7 +568,7 @@ export class BattleView implements GameView {
     const { overlays: o } = this;
     if (!this.entities.buildingVisible(b)) return;
     const own = b.faction === 'player';
-    const c = own ? OVERLAY.select : b.faction === 'ants' ? OVERLAY.attack : OVERLAY.ally;
+    const c = own ? OVERLAY.select : isEnemy(b) ? OVERLAY.attack : OVERLAY.ally;
     if (chosen || hovered) o.decal(DECAL.corners, b.x, b.y, b.size / 2 + 0.22, c, chosen ? 1 : 0.6);
     if (chosen) {
       const w = buildingWeapon(b);
@@ -571,7 +578,7 @@ export class BattleView implements GameView {
         o.decal(DECAL.pulse, b.rally.x, b.rally.y, 0.8, b.rally.target !== null ? OVERLAY.gather : OVERLAY.move, 0.9, 0, 0.05);
       }
     }
-    if (b.faction === 'ants' && !this.entities.memories.has(b.id)) return;
+    if (isEnemy(b) && !this.entities.memories.has(b.id)) return;
     const h = this.ground(b.x, b.y) + buildingTop(b) + 0.25;
     const f = b.hp / b.maxHp;
     const w = 26 + b.size * 14;
@@ -579,7 +586,7 @@ export class BattleView implements GameView {
       o.tags.bar(b.x, h, b.y, w, b.progress, OVERLAY.build, 7);
       return;
     }
-    if (chosen || hovered || (always && b.type !== 'barricade') || f < 0.999) o.tags.bar(b.x, h, b.y, w, f, b.faction === 'ants' ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack, 7);
+    if (chosen || hovered || (always && b.type !== 'barricade') || f < 0.999) o.tags.bar(b.x, h, b.y, w, f, isEnemy(b) ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack, 7);
     if (own && b.queue.length) o.tags.bar(b.x, h, b.y, w, b.queue[0].progress, b.queue[0].blocked ? OVERLAY.attack : OVERLAY.gather, 5, -8);
     if (own && b.upgrading) o.tags.bar(b.x, h, b.y, w, b.upgrading.progress, OVERLAY.build, 5, b.queue.length ? -15 : -8);
   }
@@ -588,10 +595,10 @@ export class BattleView implements GameView {
   private drawAim(): void {
     const { mode } = this.actions;
     if (mode.kind !== 'target' || !this.controls.mouse.over) return;
-    const r = mode.order === 'placePad' ? UNIT_DEFS.stickerLayer.pads!.radius : mode.order === 'support:flare' ? SUPPORT_DEFS.flare.reveal!.radius : 0;
+    const r = mode.order === 'placePad' ? UNIT_DEFS.stickerLayer.pads!.radius : mode.order === 'placeMine' ? MINE.weapon.splash! : mode.order === 'sweep' ? 8 : mode.order === 'support:flare' ? SUPPORT_DEFS.flare.reveal!.radius : 0;
     if (!r) return;
     const at = this.rig.pick((this.controls.mouse.x / this.width) * 2 - 1, 1 - (this.controls.mouse.y / this.height) * 2);
-    this.overlays.decal(DECAL.dashed, at.x, at.y, r, OVERLAY.sticker, 0.9, mode.order === 'placePad' ? 16 : 64, 0.06);
+    this.overlays.decal(DECAL.dashed, at.x, at.y, r, OVERLAY.sticker, 0.9, mode.order === 'placePad' || mode.order === 'placeMine' ? 16 : 64, 0.06);
   }
 
   private drawOrders(): void {
@@ -610,7 +617,7 @@ export class BattleView implements GameView {
         const nx = t?.x ?? q.x;
         const ny = t?.y ?? q.y;
         if (nx === undefined || ny === undefined) continue;
-        const c = q.kind === 'attack' || q.kind === 'attackMove' ? OVERLAY.attack : q.kind === 'gather' || q.kind === 'return' ? OVERLAY.gather : q.kind === 'build' || q.kind === 'repair' || q.kind === 'clear' ? OVERLAY.build : q.kind === 'pad' ? OVERLAY.sticker : OVERLAY.move;
+        const c = q.kind === 'attack' || q.kind === 'attackMove' ? OVERLAY.attack : q.kind === 'gather' || q.kind === 'return' ? OVERLAY.gather : q.kind === 'build' || q.kind === 'repair' || q.kind === 'clear' ? OVERLAY.build : q.kind === 'pad' || q.kind === 'mine' || q.kind === 'sweep' ? OVERLAY.sticker : OVERLAY.move;
         this.overlays.line(x, y, nx, ny, c, 0.75);
         this.overlays.decal(DECAL.ring, nx, ny, 0.26, c, 0.9, 0, 0.05);
         x = nx;

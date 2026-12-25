@@ -141,6 +141,8 @@ const PATHS: Record<string, string> = {
   returnCargo: '<path d="M3 10h18l-2 11H5z" opacity=".6"/><path d="M12 15L7 9h3V3h4v6h3z"/>',
   clear: '<path d="M2 20c1-5 4-8 7-8 2 0 3 2 5 2 1.500 0 3 2 4 6z" opacity=".6"/><path d="M14 3h4l1 9 3 6h-5l-2-6z"/><path d="M4 8.500h6V6l4 4-4 4v-2.500H4z"/>',
   placePad: '<path fill-rule="evenodd" d="M3 14l9-4.500 9 4.500-9 5.500zm6 0l3 1.700 3-1.700-3-1.500z"/><path d="M10.700 2h2.600v4H16l-4 4-4-4h2.700z" opacity=".75"/>',
+  placeMine: '<path d="M3 17c0-4 4-6.500 9-6.500s9 2.500 9 6.500l1 2.500H2z"/><path d="M9 8.500h6V11H9zM11 2h2v4h-2zM4.300 4.200l1.500-1.400 2.700 2.900L7 7.100zM19.700 4.200l-1.500-1.400-2.700 2.900L17 7.100z" opacity=".75"/>',
+  sweep: '<path d="M5 2h2.600l5 12.500h-2.700z"/><path fill-rule="evenodd" d="M12 13.500c5 0 9 1.800 9 4.200s-4 4.300-9 4.300-9-1.900-9-4.300 4-4.200 9-4.200zm0 2.400c-3 0-5.400.8-5.400 1.800s2.400 1.900 5.400 1.900 5.400-.9 5.400-1.900-2.400-1.800-5.400-1.800z"/><path d="M15 3.500a7 7 0 0 1 5 5l-2 .6a5 5 0 0 0-3.600-3.600z" opacity=".75"/>',
   burst: '<path d="M7 12a3.200 3.200 0 1 1 2-5.700A3.600 3.600 0 0 1 16 7a3 3 0 1 1 1 5.800z"/><path d="M8 15h8l1 7H7z" opacity=".75"/><path d="M11 .500h2V3h-2zM2.700 3.300l1.500-1.400L6 3.700 4.600 5.200zM21.300 3.300l-1.500-1.400L18 3.700l1.400 1.500z" opacity=".75"/>',
   back: '<path d="M10 4l-8 7 8 7v-4h11V8H10z"/>',
   demolish: '<path fill-rule="evenodd" d="M5 8h14l-1 13H6zm3 2l1 9h1.500L10 10zm6 0l-.5 9H15l1-9z"/><path d="M9 3h6l1 2h4v2H4V5h4z"/>',

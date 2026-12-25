@@ -1,3 +1,4 @@
+import { hypot } from '../shared/dmath';
 import { COMBAT_UNITS, UNIT_DEFS } from '../shared/catalog';
 import type { ObjectiveDef, ObjectiveView } from '../shared/mission';
 import { FOG_HIDDEN, TICK_SECONDS, type EntityId, type UnitState, type UnitType, type Vec2 } from '../shared/types';
@@ -218,7 +219,7 @@ export class ObjectiveTracker {
         const saved = l.rescued.get(d.tag);
         const found = l.living(d.tag).filter((e) => saved?.has(e.id) || this.discovered(e));
         // A search hint from the mission gives way to the real position.
-        for (const hint of d.markers ?? []) if (found.some((e) => Math.hypot(e.x - hint.x, e.y - hint.y) < 10)) this.spentHints.add(hint);
+        for (const hint of d.markers ?? []) if (found.some((e) => hypot(e.x - hint.x, e.y - hint.y) < 10)) this.spentHints.add(hint);
         const hints = (d.markers ?? []).filter((p) => !this.spentHints.has(p)).map((p) => ({ ...p }));
         return [...hints, ...cluster(found.filter((e) => !saved?.has(e.id)))];
       }
@@ -237,7 +238,7 @@ export class ObjectiveTracker {
 function cluster(items: readonly Vec2[]): Vec2[] {
   const groups: { x: number; y: number; n: number }[] = [];
   for (const p of items) {
-    const g = groups.find((q) => Math.hypot(q.x / q.n - p.x, q.y / q.n - p.y) < 5);
+    const g = groups.find((q) => hypot(q.x / q.n - p.x, q.y / q.n - p.y) < 5);
     if (g) (g.x += p.x), (g.y += p.y), g.n++;
     else groups.push({ x: p.x, y: p.y, n: 1 });
   }

@@ -1,8 +1,11 @@
+import { atan2, hypot } from '../shared/dmath';
 import { TICK_SECONDS } from '../shared/types';
-import { buildingExplored, canSee, engage, fireInPassing, hostile, pickTarget, popFoam, reaches, worthShooting } from './combat';
+import { buildingExplored, canSee, engage, fireInPassing, hostile, pickTarget, popFoam, reaches, spottedBy, worthShooting } from './combat';
 import { clearTick, constructTick, deliver, findNode, freeSlots, harvest, NODE_SEARCH, releaseSlot, repairTick } from './economy';
-import { edgeDistance, isArmed, isPlayerSide, rectDistance, type Order, type SimBuilding, type SimNode, type SimUnit, type Target } from './entities';
+import { edgeDistance, isArmed, rectDistance, sameSide, sideOf, type Order, type SimBuilding, type SimNode, type SimUnit, type Target } from './entities';
 import { goBuilding, goPoint, goUnit, halt } from './movement';
+import { MINE } from '../shared/catalog';
+import { clearMine, enemyMine, knowsMine, layMine, mineCloseTo, MINE_GAP } from './mines';
 import { layPad } from './special';
 import { seconds, type World } from './world';
 
@@ -35,10 +38,12 @@ export function updateToyUnit(w: World, u: SimUnit): void {
   if (u.def.retreatAt) watchDamage(w, u);
   if (u.def.mend) glueAura(w, u);
   if (u.charges) printStickers(u);
-  if (u.faction === 'ally') guideAlly(w, u);
+  if (u.def.hero) catchBreath(w, u);
+  if (u.beat.length || u.leaveTick) guideAlly(w, u);
   const o = u.orders[0];
   if (!o) {
-    if (u.def.heal) idleMedic(w, u);
+    if (u.def.detects && u.def.mines && !u.def.weapon) idleSweeper(w, u);
+    else if (u.def.heal) idleMedic(w, u);
     else if (u.def.civilian) idleWorker(w, u);
     else idleSoldier(w, u);
     return;
@@ -79,6 +84,12 @@ export function updateToyUnit(w: World, u: SimUnit): void {
     case 'pad':
       padOrder(w, u, o);
       break;
+    case 'mine':
+      mineOrder(w, u, o);
+      break;
+    case 'sweep':
+      sweepOrder(w, u, o);
+      break;
     case 'burst':
       popFoam(w, u);
       return;
@@ -98,7 +109,7 @@ export function updateToyUnit(w: World, u: SimUnit): void {
 
 /** 'arrived', 'moving' or 'failed'; settles early when the goal is crowded. */
 function travel(w: World, u: SimUnit, x: number, y: number, shared: number): 'arrived' | 'moving' | 'failed' {
-  const d = Math.hypot(x - u.x, y - u.y);
+  const d = hypot(x - u.x, y - u.y);
   if (d < 0.14 || (d < 0.6 && u.moving && u.stuck >= 1) || (d < 3 && u.stuck >= 2) || (d < 7 && u.stuck >= 7)) return 'arrived';
   if (u.moving && u.pathState === 'arrived') return 'arrived'; // the exact spot was built over
   if (u.moving && u.pathState === 'unreachable') return 'failed';
@@ -123,8 +134,8 @@ function tradePlaces(w: World, u: SimUnit, left: number): boolean {
     if (v === u || v.batch !== o.batch || v.orders.length || v.engaged || v.radius !== u.radius || v.faction !== u.faction) continue;
     if (v.type !== u.type && u.stuck === 0) continue;
     const dx = v.x - u.x, dy = v.y - u.y;
-    const ahead = (dx * (u.wpX - u.x) + dy * (u.wpY - u.y)) / (Math.hypot(dx, dy) * Math.hypot(u.wpX - u.x, u.wpY - u.y) + 1e-6);
-    if (ahead < 0.6 || Math.hypot(o.x! - v.x, o.y! - v.y) > left - 0.3) continue;
+    const ahead = (dx * (u.wpX - u.x) + dy * (u.wpY - u.y)) / (hypot(dx, dy) * hypot(u.wpX - u.x, u.wpY - u.y) + 1e-6);
+    if (ahead < 0.6 || hypot(o.x! - v.x, o.y! - v.y) > left - 0.3) continue;
     const spot = { x: v.anchorX, y: v.anchorY };
     v.orders = [{ kind: o.kind, x: o.x, y: o.y, shared: -1, batch: o.batch }];
     v.batch = 0;
@@ -137,7 +148,7 @@ function tradePlaces(w: World, u: SimUnit, left: number): boolean {
 }
 
 function failTravel(w: World, u: SimUnit, x: number, y: number): void {
-  const far = Math.hypot(x - u.x, y - u.y) > 3;
+  const far = hypot(x - u.x, y - u.y) > 3;
   finishOrder(w, u);
   if (far) w.orderFailed([u], 'unreachable', 'No way through to that spot.', x, y);
 }
@@ -155,6 +166,7 @@ function moveOrder(w: World, u: SimUnit, o: Order): void {
 }
 
 function attackMoveOrder(w: World, u: SimUnit, o: Order): void {
+  if (u.def.mines && sweepNearby(w, u, u.x, u.y, 7)) return;
   if (helpNearby(w, u, 7, u.x, u.y)) return;
   if (isArmed(u) && fightNearby(w, u, u.x, u.y, 99, true)) return;
   const r = travel(w, u, o.x!, o.y!, o.shared);
@@ -218,11 +230,11 @@ function pickSwarm(w: World, u: SimUnit, radius: number): Target | null {
   const splash = u.def.weapon!.splash ?? 2;
   let best: SimUnit | null = null, bestS = 0;
   for (const v of [...w.near(u.x, u.y, radius, swarm)]) {
-    if (!hostile(u, v) || v.air || !v.spotted || !worthShooting(u.def.weapon!, v)) continue;
+    if (!hostile(u, v) || v.air || !spottedBy(u.faction, v) || !worthShooting(u.def.weapon!, v)) continue;
     let worth = 0;
-    for (const n of w.near(v.x, v.y, splash * 0.8, swarm)) if (n.faction === 'ants' && !n.air) worth += n.type === 'antWorker' ? 0.3 : n.def.armor >= 2 ? 2 : 1;
+    for (const n of w.near(v.x, v.y, splash * 0.8, swarm)) if (hostile(u, n) && !n.air) worth += n.def.civilian ? 0.3 : n.def.armor >= 2 ? 2 : 1;
     if (worth < 2.6) continue;
-    const s = worth - Math.hypot(v.x - u.x, v.y - u.y) * 0.25;
+    const s = worth - hypot(v.x - u.x, v.y - u.y) * 0.25;
     if (!best || s > bestS) {
       best = v;
       bestS = s;
@@ -246,7 +258,7 @@ function idleSoldier(w: World, u: SimUnit): void {
 
 function returnToAnchor(w: World, u: SimUnit): void {
   if (u.engaged) {
-    if (Math.hypot(u.anchorX - u.x, u.anchorY - u.y) > 0.8 && u.stuck < 2 && u.pathState !== 'unreachable') {
+    if (hypot(u.anchorX - u.x, u.anchorY - u.y) > 0.8 && u.stuck < 2 && u.pathState !== 'unreachable') {
       goPoint(w, u, u.anchorX, u.anchorY);
       u.activity = 'moving';
       return;
@@ -295,7 +307,7 @@ function attackOrder(w: World, u: SimUnit, o: Order): void {
     }
     return;
   }
-  const visible = t.kind === 'unit' ? t.spotted : buildingExplored(w, t);
+  const visible = t.kind === 'unit' ? spottedBy(u.faction, t) : buildingExplored(w.side(u.faction)!, t);
   if (!visible) {
     // Lost sight: walk to where it was last seen, then give up.
     if (!u.engaged) {
@@ -322,10 +334,10 @@ function attackOrder(w: World, u: SimUnit, o: Order): void {
 
 function followOrder(w: World, u: SimUnit, o: Order): void {
   const t = w.units.get(o.target ?? 0);
-  if (!t || t.dead || t.faction === 'ants') return finishOrder(w, u);
+  if (!t || t.dead || hostile(u, t)) return finishOrder(w, u);
   o.x = t.x;
   o.y = t.y;
-  const d = Math.hypot(t.x - u.x, t.y - u.y);
+  const d = hypot(t.x - u.x, t.y - u.y);
   if (u.def.heal) {
     if (t.hp < t.maxHp && (u.def.mend ? t.def.vehicle && mendTarget(w, u, t) : healUnit(w, u, t))) return;
     if (helpNearby(w, u, 6, t.x, t.y)) return;
@@ -346,14 +358,14 @@ const patients: SimUnit[] = [];
 
 function healNearby(w: World, u: SimUnit, radius: number, cx: number, cy: number, chase = true): boolean {
   let t = w.units.get(u.healTarget);
-  if (!t || t.dead || t.hp >= t.maxHp || Math.hypot(t.x - cx, t.y - cy) > radius + 3) {
+  if (!t || t.dead || t.hp >= t.maxHp || hypot(t.x - cx, t.y - cy) > radius + 3) {
     t = undefined;
     if (w.tick >= u.scanTick) {
       u.scanTick = w.tick + 6;
       let best = Infinity;
       for (const v of w.near(cx, cy, radius, patients)) {
-        if (v === u || !isPlayerSide(v.faction) || v.hp >= v.maxHp - 0.5) continue;
-        const s = (v.hp / v.maxHp) * 6 + Math.hypot(v.x - u.x, v.y - u.y) * 0.5 + (v.def.vehicle ? 3 : 0);
+        if (v === u || !sameSide(u, v) || v.hp >= v.maxHp - 0.5) continue;
+        const s = (v.hp / v.maxHp) * 6 + hypot(v.x - u.x, v.y - u.y) * 0.5 + (v.def.vehicle ? 3 : 0);
         if (s < best) {
           best = s;
           t = v;
@@ -371,7 +383,7 @@ function healNearby(w: World, u: SimUnit, radius: number, cx: number, cy: number
 
 function healUnit(w: World, u: SimUnit, t: SimUnit, chase = true): boolean {
   const heal = u.def.heal!;
-  const d = Math.hypot(t.x - u.x, t.y - u.y);
+  const d = hypot(t.x - u.x, t.y - u.y);
   if (d > heal.range) {
     if (!chase || u.pathState === 'unreachable') return false;
     goUnit(w, u, t);
@@ -382,7 +394,7 @@ function healUnit(w: World, u: SimUnit, t: SimUnit, chase = true): boolean {
   u.anchored = true;
   u.activity = 'healing';
   u.target = t.id;
-  u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+  u.lookAt = atan2(t.y - u.y, t.x - u.x);
   t.hp = Math.min(t.maxHp, t.hp + heal.perSecond * (t.def.vehicle ? 0.4 : 1) * TICK_SECONDS);
   return true;
 }
@@ -399,20 +411,20 @@ const wounded: SimUnit[] = [];
 function glueAura(w: World, u: SimUnit): void {
   if ((w.tick + u.id) % 5) return;
   const { perSecond, range } = u.def.heal!;
-  for (const v of w.near(u.x, u.y, range, wounded)) if (isPlayerSide(v.faction) && !v.def.vehicle && v.hp < v.maxHp) v.hp = Math.min(v.maxHp, v.hp + perSecond * TICK_SECONDS * 5);
+  for (const v of w.near(u.x, u.y, range, wounded)) if (sameSide(u, v) && !v.def.vehicle && v.hp < v.maxHp) v.hp = Math.min(v.maxHp, v.hp + perSecond * TICK_SECONDS * 5);
 }
 
 const damaged = (t: Target): boolean => !t.dead && t.hp < t.maxHp && (t.kind === 'unit' ? t.def.vehicle && !t.air : t.complete);
 
 function mendNearby(w: World, u: SimUnit, radius: number, cx: number, cy: number, chase: boolean): boolean {
   let t = w.target(u.healTarget);
-  if (!t || !damaged(t) || !isPlayerSide(t.faction) || edgeDistance(cx, cy, t) > radius + 3) {
+  if (!t || !damaged(t) || !sameSide(u, t) || edgeDistance(cx, cy, t) > radius + 3) {
     t = null;
     if (w.tick >= u.scanTick) {
       u.scanTick = w.tick + 8;
       let best = Infinity;
       for (const v of [...w.near(cx, cy, radius + 1, patients), ...w.buildingList] as Target[]) {
-        if (v === u || !isPlayerSide(v.faction) || !damaged(v)) continue;
+        if (v === u || !sameSide(u, v) || !damaged(v)) continue;
         if (edgeDistance(cx, cy, v) > radius) continue;
         // Vehicles in the fight come before walls at home.
         const s = (v.hp / v.maxHp) * 6 + edgeDistance(u.x, u.y, v) * 0.5 + (v.kind === 'building' ? 2 : 0);
@@ -445,7 +457,7 @@ export function mendTarget(w: World, u: SimUnit, t: Target, chase = true): boole
   u.anchored = true;
   u.activity = 'repairing';
   u.target = t.id;
-  u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+  u.lookAt = atan2(t.y - u.y, t.x - u.x);
   t.hp = Math.min(t.maxHp, t.hp + mend.perSecond * TICK_SECONDS);
   return true;
 }
@@ -573,7 +585,7 @@ function resumeGathering(w: World, u: SimUnit, x: number, y: number, radius: num
 
 function workOrder(w: World, u: SimUnit, o: Order): void {
   const t: Target | null = w.target(o.target);
-  if (!t || !isPlayerSide(t.faction)) return afterWork(w, u, null);
+  if (!t || !sameSide(u, t)) return afterWork(w, u, null);
   o.x = t.x;
   o.y = t.y;
   if (u.def.mend) {
@@ -622,7 +634,7 @@ function clearOrder(w: World, u: SimUnit, o: Order): void {
     finishOrder(w, u);
     // Keep going while there is more dirt right next to it.
     if (!u.orders.length && x !== undefined && y !== undefined) {
-      const next = w.buildingList.find((b) => !b.dead && b.type === 'mound' && isDirt(b) && buildingExplored(w, b) && Math.hypot(b.x - x, b.y - y) < 4.5);
+      const next = w.buildingList.find((b) => !b.dead && b.type === 'mound' && isDirt(b) && buildingExplored(w.side(u.faction)!, b) && hypot(b.x - x, b.y - y) < 4.5);
       if (next) u.orders = [{ kind: 'clear', target: next.id, x: next.x, y: next.y, shared: -1 }];
     }
     return;
@@ -640,7 +652,7 @@ export const isDirt = (b: SimBuilding): boolean => b.faction === 'ants' && (b.ty
 const LAY_SECONDS = 1.1;
 
 function printStickers(u: SimUnit): void {
-  const c = u.charges!, pads = u.def.pads!;
+  const c = u.charges!, pads = u.def.pads ?? u.def.mines!;
   if (c.left >= c.max) {
     u.refill = pads.refill;
     return;
@@ -658,7 +670,7 @@ function padOrder(w: World, u: SimUnit, o: Order): void {
     w.orderFailed([u], 'noCharges', 'Out of sticker pads. New ones are printed over time.', x!, y!);
     return;
   }
-  const d = Math.hypot(o.x! - u.x, o.y! - u.y);
+  const d = hypot(o.x! - u.x, o.y! - u.y);
   if (d > 0.9 && u.activity !== 'laying') {
     const r = travel(w, u, o.x!, o.y!, o.shared);
     if (r === 'failed') return failTravel(w, u, o.x!, o.y!);
@@ -674,6 +686,92 @@ function padOrder(w: World, u: SimUnit, o: Order): void {
   finishOrder(w, u);
 }
 
+// --- mines ----------------------------------------------------------------------------
+
+function mineOrder(w: World, u: SimUnit, o: Order): void {
+  if (!u.charges?.left) {
+    const { x, y } = o;
+    finishOrder(w, u);
+    w.orderFailed([u], 'noCharges', 'Out of mines. New ones are assembled over time.', x!, y!);
+    return;
+  }
+  const d = hypot(o.x! - u.x, o.y! - u.y);
+  if (d > 0.7 && u.activity !== 'laying') {
+    const r = travel(w, u, o.x!, o.y!, o.shared);
+    if (r === 'failed') return failTravel(w, u, o.x!, o.y!);
+    if (r === 'moving') return;
+    if (d > 2) return failTravel(w, u, o.x!, o.y!);
+  }
+  halt(u);
+  u.anchored = true;
+  u.activity = 'laying';
+  u.workTimer += TICK_SECONDS;
+  if (u.workTimer < MINE.lay) return;
+  const at = d <= 0.7 ? { x: o.x!, y: o.y! } : { x: u.x, y: u.y };
+  if (!mineCloseTo(w, at.x, at.y, MINE_GAP)) {
+    u.charges.left--;
+    layMine(w, sideOf(u.faction)!, at.x, at.y);
+  }
+  finishOrder(w, u);
+}
+
+/** Walks to a known enemy mine and takes it apart. True while busy with one. */
+function sweepNearby(w: World, u: SimUnit, x: number, y: number, r: number): boolean {
+  let m = w.mines.get(u.spotFor);
+  if (m && (sideOf(u.faction) === m.faction || !knowsMine(u.faction, m))) m = undefined;
+  if (!m) {
+    if ((w.tick + u.id) % 6) return false;
+    m = enemyMine(w, u, x, y, r) ?? undefined;
+    u.spotFor = m ? m.id : 0;
+    u.workTimer = 0;
+    if (!m) return false;
+  }
+  if (hypot(m.x - u.x, m.y - u.y) > u.radius + 0.75) {
+    if (u.pathState === 'unreachable') {
+      u.spotFor = 0;
+      u.pathState = 'ok';
+      return false;
+    }
+    goPoint(w, u, m.x, m.y);
+    u.activity = 'moving';
+    return true;
+  }
+  halt(u);
+  u.anchored = true;
+  u.activity = 'sweeping';
+  u.lookAt = atan2(m.y - u.y, m.x - u.x);
+  u.workTimer += TICK_SECONDS;
+  if (u.workTimer >= MINE.sweep) {
+    clearMine(w, m);
+    u.spotFor = 0;
+    u.workTimer = 0;
+  }
+  return true;
+}
+
+function sweepOrder(w: World, u: SimUnit, o: Order): void {
+  if (sweepNearby(w, u, u.x, u.y, 7)) return;
+  const r = travel(w, u, o.x!, o.y!, o.shared);
+  if (r === 'arrived') {
+    if (!sweepNearby(w, u, o.x!, o.y!, 8) && (w.tick + u.id) % 6 === 0) arrive(w, u, o);
+  } else if (r === 'failed') failTravel(w, u, o.x!, o.y!);
+}
+
+/** A Sweeper without orders keeps the ground around its post clean. */
+function idleSweeper(w: World, u: SimUnit): void {
+  if (sweepNearby(w, u, u.anchorX, u.anchorY, 8)) {
+    u.engaged = true;
+    return;
+  }
+  returnToAnchor(w, u);
+}
+
+// --- heroes ---------------------------------------------------------------------------
+
+function catchBreath(w: World, u: SimUnit): void {
+  if (u.hp < u.maxHp && u.lastHitTick < w.tick - seconds(6)) u.hp = Math.min(u.maxHp, u.hp + u.def.hero!.regen * TICK_SECONDS);
+}
+
 // --- helicopters ------------------------------------------------------------------------
 
 const PAD_REPAIR = 13;
@@ -681,7 +779,7 @@ const PAD_REPAIR = 13;
 function landingPad(w: World, u: SimUnit, within = Infinity): SimBuilding | null {
   let best: SimBuilding | null = null, bestD = within;
   for (const b of w.buildingList) {
-    if (b.dead || !b.complete || b.faction !== 'player' || (b.type !== 'workshop' && b.type !== 'hq')) continue;
+    if (b.dead || !b.complete || b.faction !== sideOf(u.faction) || (b.type !== 'workshop' && b.type !== 'hq')) continue;
     const d = rectDistance(u.x, u.y, b.tx, b.ty, b.size) + (b.type === 'hq' && within === Infinity ? 6 : 0);
     if (d < bestD) {
       bestD = d;
@@ -707,7 +805,7 @@ function watchDamage(w: World, u: SimUnit): void {
   const pad = landingPad(w, u);
   clearJob(w, u);
   u.orders = [{ kind: 'retreat', target: pad?.id, x: pad ? pad.x : u.homeX, y: pad ? pad.y : u.homeY, shared: -1 }];
-  w.emit({ type: 'unitRetreating', id: u.id, unit: u.type, x: u.x, y: u.y });
+  w.emit({ type: 'unitRetreating', id: u.id, unit: u.type, faction: u.faction, x: u.x, y: u.y });
 }
 
 function retreatOrder(w: World, u: SimUnit, o: Order): void {
@@ -718,7 +816,7 @@ function retreatOrder(w: World, u: SimUnit, o: Order): void {
     if (other) (o.x = other.x), (o.y = other.y);
     return;
   }
-  const close = pad ? rectDistance(u.x, u.y, pad.tx, pad.ty, pad.size) < 0.6 : Math.hypot(o.x! - u.x, o.y! - u.y) < 1.5;
+  const close = pad ? rectDistance(u.x, u.y, pad.tx, pad.ty, pad.size) < 0.6 : hypot(o.x! - u.x, o.y! - u.y) < 1.5;
   u.target = null;
   if (!close) {
     goPoint(w, u, o.x!, o.y!);
@@ -750,7 +848,7 @@ function guideAlly(w: World, u: SimUnit): void {
 }
 
 function leaveOrder(w: World, u: SimUnit, o: Order): void {
-  if (Math.hypot(o.x! - u.x, o.y! - u.y) < 2.5 || u.stuck >= 6 || u.pathState === 'unreachable') return w.leave(u);
+  if (hypot(o.x! - u.x, o.y! - u.y) < 2.5 || u.stuck >= 6 || u.pathState === 'unreachable') return w.leave(u);
   goPoint(w, u, o.x!, o.y!);
   u.activity = 'moving';
 }

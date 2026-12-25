@@ -1,13 +1,13 @@
 import { BUILDING_DEFS, SUPPORT_DEFS, UNIT_DEFS, type Cost } from '../../shared/catalog';
 import type { Command, CommandResult } from '../../shared/commands';
 import type { GameSession, UiEvent } from '../../shared/mission';
-import type { EntityId, PlayerBuildingType, UnitState } from '../../shared/types';
+import type { EntityId, MineState, PlayerBuildingType, UnitState } from '../../shared/types';
 import type { CardAction, CardPage } from './card';
 import { contextOrders, isDirt, lineTiles, snapFootprint, type MarkerKind, type Target } from './orders';
-import { allCombatUnits, nextIdleWorker, type Selection } from './selection';
+import { allCombatUnits, isEnemy, isMine, nextIdleWorker, type Selection } from './selection';
 
 /** Orders that wait for a click. Named like the button that arms them. */
-export type TargetOrder = 'move' | 'attackMove' | 'patrol' | 'clear' | 'placePad' | 'support:flare';
+export type TargetOrder = 'move' | 'attackMove' | 'patrol' | 'clear' | 'placePad' | 'placeMine' | 'sweep' | 'support:flare';
 
 export type Mode =
   | { kind: 'normal' }
@@ -84,10 +84,24 @@ export class Actions {
     if (u?.faction === 'player') this.fx.ui('unitSelected');
   }
 
+  /** A mine of the other army that is known and close to the cursor. */
+  mineAt(x: number, y: number): MineState | null {
+    for (const m of this.session.state.mines.values()) if (m.known && !isMine(m) && Math.hypot(m.x - x, m.y - y) < 0.9) return m;
+    return null;
+  }
+
   /** Right-click in the world or on the minimap. */
   context(target: Target, x: number, y: number, queue: boolean): void {
     const units = this.units;
     const b = this.selection.building(this.session.state);
+    const mine = target ? null : this.mineAt(x, y);
+    const sappers = mine ? units.filter((u) => UNIT_DEFS[u.type].mines).map((u) => u.id) : [];
+    if (mine && sappers.length) {
+      if (!this.issue({ type: 'sweep', units: sappers, x: mine.x, y: mine.y, queue }, { x, y }).ok) return;
+      this.fx.marker(mine.x, mine.y, 'build');
+      this.fx.acknowledge(sappers, 'build');
+      return;
+    }
     const orders = contextOrders(units, b, target, x, y, queue);
     let done = false;
     for (const o of orders) {
@@ -127,7 +141,14 @@ export class Actions {
       this.fx.acknowledge(crew, 'build');
       return;
     }
-    if (order === 'attackMove' && target && 'faction' in target && target.faction === 'ants') {
+    if (order === 'placeMine' || order === 'sweep') {
+      const crew = units.filter((u) => UNIT_DEFS[u.type].mines).map((u) => u.id);
+      if (!this.issue({ type: order, units: crew, x, y, queue }, { x, y }).ok) return;
+      this.fx.marker(x, y, 'build');
+      this.fx.acknowledge(crew, 'build');
+      return;
+    }
+    if (order === 'attackMove' && target && 'faction' in target && isEnemy(target)) {
       this.context(target, x, y, queue);
       return;
     }
@@ -148,6 +169,8 @@ export class Actions {
       case 'patrol':
       case 'clear':
       case 'placePad':
+      case 'placeMine':
+      case 'sweep':
         this.mode = { kind: 'target', order: a.do };
         break;
       case 'burst':

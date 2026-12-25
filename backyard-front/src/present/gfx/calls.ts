@@ -45,7 +45,7 @@ export class CallView {
   }
 
   onEvent(e: SimEvent): void {
-    if (e.type !== 'supportCalled') return;
+    if (e.type !== 'supportCalled' || e.faction !== 'player') return;
     if (e.support === 'airmail') this.deliveries.push({ x: e.x, y: e.y, t: 0, eta: Math.max(1, e.eta), landed: 0 });
     else this.kites.push({ x: e.x, y: e.y, t: -Math.max(0.2, e.eta), life: SUPPORT_DEFS[e.support].reveal?.seconds ?? 20 });
   }

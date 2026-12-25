@@ -9,6 +9,7 @@ import { UNIT_MODELS } from '../gfx/models-units';
 import { PROP_DEFS, type PropKind } from '../../shared/terrain';
 import type { Model } from '../gfx/geo';
 import type { Lighting } from '../gfx/stage';
+import { corkModel, mineModel } from '../gfx/models-soldiers';
 import { showSheet, type SheetItem } from './sheet';
 import { showLamps } from './lamp-test';
 
@@ -62,7 +63,7 @@ if (scene === 'buildings') {
 
 // Upgrade kits on their own, next to the small loose pieces.
 if (scene === 'kits') {
-  const small: Record<string, () => Model> = { pad: stickerPad, plane: paperPlane, parcel, parachute, kite: flareKite, link: towerLink, skySpitter, mower };
+  const small: Record<string, () => Model> = { mine: mineModel, cork: corkModel, pad: stickerPad, plane: paperPlane, parcel, parachute, kite: flareKite, link: towerLink, skySpitter, mower };
   const items = [...Object.entries(UPGRADE_MODELS), ...Object.entries(small)].filter(([k]) => !only || only.includes(k));
   showSheet(host, items.map(([k, make]): SheetItem => ({ label: k, model: make(), size: k === 'mower' ? 14 : 4.4, facing: 0 })), light, Number(q.get('cols') ?? 5), zoom);
 }

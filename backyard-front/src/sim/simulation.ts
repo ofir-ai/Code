@@ -2,15 +2,17 @@ import type { Command, CommandResult, PlacementCheck } from '../shared/commands'
 import type { SimEvent } from '../shared/events';
 import type { BuildingSpawn, MissionDef, ScriptApi, SimOptions, Simulation, UnitSpawn } from '../shared/mission';
 import type { TerrainGrid } from '../shared/terrain';
-import { TICK_SECONDS, type BuildingType, type EntityId, type Faction, type Lighting, type SimState, type SupportId, type UnitType, type UpgradeId } from '../shared/types';
+import { TICK_SECONDS, type BuildingType, type EntityId, type Faction, type Lighting, type SideId, type SimState, type SupportId, type UnitType, type UpgradeId } from '../shared/types';
 import { updateAnt } from './ants';
 import { Colony } from './colony';
+import { Commander } from './commander';
 import { updateEmplacement, updateProjectiles } from './combat';
 import { buildProblem, checkPlacement, issueCommand, supportProblem, trainProblem, upgradeProblem } from './commands';
 import { updateBuilding, updateCounters } from './economy';
-import { Fog } from './fog';
+import { Fog, updateSpotted } from './fog';
 import { startHazard, updateHazards } from './hazards';
 import { isLit } from './light';
+import { updateMines } from './mines';
 import { moveUnits } from './movement';
 import { updateSleepers } from './sleepers';
 import { convertTag, convoyTick, updateAuras, updatePads, updateStranded, updateSupport, updateZones, Water } from './special';
@@ -24,24 +26,27 @@ export class GameSimulation implements Simulation {
   readonly state: SimState;
   readonly terrain: TerrainGrid;
   readonly script: ScriptApi;
-  private readonly fog: Fog;
+  private readonly fogs: Fog[];
   private readonly colony: Colony;
   private readonly water: Water;
+  private readonly commander: Commander | null;
 
   constructor(mission: MissionDef, options: SimOptions) {
     const w = new World(mission, options);
     this.world = w;
     this.state = w.state;
     this.terrain = w.terrain;
-    this.fog = new Fog(w);
+    this.fogs = w.sides.map((s) => new Fog(w, s));
     for (const n of mission.start.nodes) w.createNode(n);
     w.spawnBuildings(mission.start.buildings);
     for (const z of mission.zones) w.createZone(z);
     w.spawnUnits(mission.start.units, 'start');
     this.water = new Water(w);
     this.colony = new Colony(w);
+    const lead = mission.tan?.commander;
+    this.commander = lead && w.tan ? new Commander(w, w.tan, lead, options.difficulty, options.seed ^ 0x5a17) : null;
     w.rebuildCells();
-    this.fog.update();
+    this.look();
     updateCounters(w);
     this.script = {
       spawnUnits: (s: UnitSpawn[]) => w.spawnUnits(s, 'script').map((u) => u.id),
@@ -56,8 +61,8 @@ export class GameSimulation implements Simulation {
         w.state.economy.power += power;
       },
       reveal: (x: number, y: number, radius: number, secs: number) => {
-        w.reveals.push({ x, y, radius, until: w.tick + seconds(secs) });
-        this.fog.update();
+        w.reveals.push({ x, y, radius, until: w.tick + seconds(secs), side: 'player' });
+        this.look();
       },
       setWater: (level: number, secs: number) => this.water.set(level, secs),
       convertTag: (tag: string, faction: Faction) => convertTag(w, tag, faction),
@@ -68,15 +73,22 @@ export class GameSimulation implements Simulation {
       setAmbient: (lighting: Lighting, secs: number, vision?: number) => {
         w.state.ambient = { lighting, seconds: secs, vision: vision ?? w.state.ambient.vision };
         w.emit({ type: 'ambientChanged', seconds: secs });
-        this.fog.update();
+        this.look();
       },
       startHazard: (id: string) => startHazard(w, id),
       wakeTag: (tag: string, hunt?: boolean) => this.colony.wakeTag(tag, !!hunt),
     };
   }
 
-  issue(command: Command): CommandResult {
-    const r = issueCommand(this.world, command);
+  private look(): void {
+    for (const f of this.fogs) f.update();
+    updateSpotted(this.world);
+  }
+
+  issue(command: Command, side: SideId = 'player'): CommandResult {
+    const army = side === 'tan' ? this.world.tan : this.world.player;
+    if (!army) return { ok: false, code: 'notAllowed', message: 'That army is not here.' };
+    const r = issueCommand(this.world, command, army);
     updateCounters(this.world);
     return r;
   }
@@ -111,12 +123,14 @@ export class GameSimulation implements Simulation {
       u.prevY = u.y;
       u.prevFacing = u.facing;
     }
+    this.commander?.update();
     this.colony.update();
     w.rebuildCells();
     updateSleepers(w);
     this.water.update();
     updateSupport(w);
     updatePads(w);
+    updateMines(w);
     updateAuras(w);
     for (const b of w.buildingList) {
       if (b.dead) continue;
@@ -139,7 +153,7 @@ export class GameSimulation implements Simulation {
     updateStranded(w);
     updateZones(w);
     w.sweep();
-    if (w.tick % FOG_TICKS === 0) this.fog.update();
+    if (w.tick % FOG_TICKS === 0) this.look();
     updateCounters(w);
   }
 

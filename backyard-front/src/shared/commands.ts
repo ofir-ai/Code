@@ -31,6 +31,10 @@ export type Command =
   | { type: 'clear'; units: EntityId[]; target: EntityId; queue?: boolean }
   /** Sticker-Layers drive to the spot and put down one pad. */
   | { type: 'placePad'; units: EntityId[]; x: number; y: number; queue?: boolean }
+  /** Whoever carries mines walks to the spot and lays one. */
+  | { type: 'placeMine'; units: EntityId[]; x: number; y: number; queue?: boolean }
+  /** Sweepers walk to the spot, look for mines and take apart every enemy one around it. */
+  | { type: 'sweep'; units: EntityId[]; x: number; y: number; queue?: boolean }
   /** Pop-Up Bots release their foam right where they stand. */
   | { type: 'burst'; units: EntityId[] }
   /** Improve a building in place. Cost is paid at once. */

@@ -27,7 +27,7 @@ export interface ControlHost {
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const AIM: Record<TargetOrder, CursorKind | 'attackMove' | 'patrol' | 'place'> = { move: 'move', attackMove: 'attackMove', patrol: 'patrol', clear: 'build', placePad: 'place', 'support:flare': 'place' };
+const AIM: Record<TargetOrder, CursorKind | 'attackMove' | 'patrol' | 'place'> = { move: 'move', attackMove: 'attackMove', patrol: 'patrol', clear: 'build', placePad: 'place', placeMine: 'place', sweep: 'place', 'support:flare': 'place' };
 const DRAG_PIXELS = 6;
 const EDGE_PIXELS = 10;
 const DOUBLE_MS = 340;

@@ -1,3 +1,4 @@
+import { cos, hypot, sin, sq } from './dmath';
 import type { Vec2 } from './types';
 import { valueNoise } from './rng';
 
@@ -210,7 +211,7 @@ function segmentDistance(px: number, py: number, a: Vec2, b: Vec2): number {
   const dy = b.y - a.y;
   const len = dx * dx + dy * dy;
   const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len));
-  return Math.hypot(px - a.x - dx * t, py - a.y - dy * t);
+  return hypot(px - a.x - dx * t, py - a.y - dy * t);
 }
 
 /** Catmull-Rom resample so hoses and paths curve naturally. */
@@ -237,7 +238,7 @@ export function smoothPath(points: readonly Vec2[], perSegment = 8): Vec2[] {
 
 function pathDistance(px: number, py: number, pts: readonly Vec2[]): number {
   let best = Infinity;
-  if (pts.length === 1) return Math.hypot(px - pts[0].x, py - pts[0].y);
+  if (pts.length === 1) return hypot(px - pts[0].x, py - pts[0].y);
   for (let i = 0; i < pts.length - 1; i++) best = Math.min(best, segmentDistance(px, py, pts[i], pts[i + 1]));
   return best;
 }
@@ -261,7 +262,7 @@ export function rasterizeMap(map: MapDef): TerrainGrid {
         const y = j + 0.5;
         const wobble = rough === 0 ? 0 : (valueNoise(x * 0.35, y * 0.35, seed + index * 31) - 0.5) * 2 * rough;
         let d: number; // signed distance, negative inside
-        if (p.shape === 'circle') d = Math.hypot(x - p.x, y - p.y) - p.r;
+        if (p.shape === 'circle') d = hypot(x - p.x, y - p.y) - p.r;
         else if (p.shape === 'rect') d = Math.max(p.x - x, x - (p.x + p.w), p.y - y, y - (p.y + p.h));
         else d = pathDistance(x, y, pts) - p.width / 2;
         if (d + wobble < 0) surface[j * w + i] = id;
@@ -273,7 +274,7 @@ export function rasterizeMap(map: MapDef): TerrainGrid {
     for (let i = 0; i <= w; i++) {
       let z = (valueNoise(i * 0.12, j * 0.12, seed + 7) - 0.5) * 0.35 + (valueNoise(i * 0.4, j * 0.4, seed + 9) - 0.5) * 0.08;
       for (const hill of map.hills) {
-        const d = Math.hypot(i - hill.x, j - hill.y) / hill.r;
+        const d = hypot(i - hill.x, j - hill.y) / hill.r;
         if (d >= 1) continue;
         const plateau = hill.plateau ?? 0.4;
         const t = d <= plateau ? 1 : 1 - (d - plateau) / (1 - plateau);
@@ -302,9 +303,9 @@ export function rasterizeMap(map: MapDef): TerrainGrid {
     const shape = propExtent(p);
     if (!shape) continue;
     const def: PropShape = PROP_DEFS[p.kind];
-    const reach = shape.kind === 'circle' ? shape.r : Math.hypot(shape.w, shape.h) / 2;
-    const cos = Math.cos(-(p.rot ?? 0));
-    const sin = Math.sin(-(p.rot ?? 0));
+    const reach = shape.kind === 'circle' ? shape.r : hypot(shape.w, shape.h) / 2;
+    const ca = cos(-(p.rot ?? 0));
+    const sa = sin(-(p.rot ?? 0));
     let any = false;
     for (let j = Math.floor(p.y - reach - 1); j <= Math.ceil(p.y + reach + 1); j++) {
       for (let i = Math.floor(p.x - reach - 1); i <= Math.ceil(p.x + reach + 1); i++) {
@@ -312,10 +313,10 @@ export function rasterizeMap(map: MapDef): TerrainGrid {
         const dx = i + 0.5 - p.x;
         const dy = j + 0.5 - p.y;
         let inside: boolean;
-        if (shape.kind === 'circle') inside = dx * dx + dy * dy < (shape.r + 0.1) ** 2;
+        if (shape.kind === 'circle') inside = dx * dx + dy * dy < sq(shape.r + 0.1);
         else {
-          const lx = dx * cos - dy * sin;
-          const ly = dx * sin + dy * cos;
+          const lx = dx * ca - dy * sa;
+          const ly = dx * sa + dy * ca;
           inside = Math.abs(lx) < shape.w / 2 + 0.1 && Math.abs(ly) < shape.h / 2 + 0.1;
         }
         if (inside) {
@@ -336,7 +337,7 @@ export function rasterizeMap(map: MapDef): TerrainGrid {
     // let units slip through.
     const pts = smoothPath(hose.points, 10);
     for (let s = 0; s < pts.length - 1; s++) {
-      const len = Math.hypot(pts[s + 1].x - pts[s].x, pts[s + 1].y - pts[s].y);
+      const len = hypot(pts[s + 1].x - pts[s].x, pts[s + 1].y - pts[s].y);
       const steps = Math.max(1, Math.ceil(len / 0.1));
       for (let k = 0; k <= steps; k++) {
         const x = pts[s].x + ((pts[s + 1].x - pts[s].x) * k) / steps;

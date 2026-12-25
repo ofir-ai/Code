@@ -4,6 +4,7 @@ import { Instance, ModelBatch, composeMatrix } from './material';
 import { ModelBuilder } from './geo';
 import { TOY } from './palette';
 import { cachedModel } from './cache';
+import { corkModel } from './models-soldiers';
 import { WORLD_PARS, type WorldUniforms } from './world';
 
 const MAX_PARTICLES = 1400;
@@ -381,6 +382,7 @@ export class Effects {
   private readonly beams = new Beams();
   private readonly caps: ModelBatch;
   private readonly shells: ModelBatch;
+  private readonly corks: ModelBatch;
   private readonly globs: ModelBatch;
   private readonly foams: ModelBatch;
   private readonly debris: ModelBatch;
@@ -393,10 +395,11 @@ export class Effects {
     this.particles = new Particles(world);
     this.caps = new ModelBatch(capModel(), world, { capacity: 8 });
     this.shells = new ModelBatch(shellModel(), world, { capacity: 8 });
+    this.corks = new ModelBatch(cachedModel('fx:cork', corkModel), world, { capacity: 8 });
     this.globs = new ModelBatch(globModel(), world, { capacity: 8 });
     this.foams = new ModelBatch(foamModel(), world, { capacity: 8 });
     this.debris = new ModelBatch(chunkModel(), world, { capacity: 64 });
-    this.group.add(this.particles.mesh, this.beams.mesh, this.caps.group, this.shells.group, this.globs.group, this.foams.group, this.debris.group);
+    this.group.add(this.particles.mesh, this.beams.mesh, this.caps.group, this.shells.group, this.corks.group, this.globs.group, this.foams.group, this.debris.group);
   }
 
   emit(i: ParticleInit): void {
@@ -487,13 +490,23 @@ export class Effects {
         if (Math.random() < 0.4) this.dust(tx + jx, ty + jy, 1, 0.22);
         break;
       }
+      case 'snipe':
+        this.muzzle(sx, sh, sy, a, 1.5);
+        this.beams.emit(sx, sh, sy, tx, th, ty, 0.055, Math.max(0.16, d * 0.022), [1.5, 1.35, 1.1], 1);
+        this.smoke(sx, sh, sy, 0.22, [0.6, 0.58, 0.52]);
+        this.sparks(tx, th, ty, 6, [1.6, 1.1, 0.5], 3);
+        break;
+      case 'mine':
+        break;
       case 'lob':
+      case 'rocket':
       case 'cannon':
       case 'acid': {
         if (kind === 'acid') {
           for (let i = 0; i < 3; i++)
             this.particles.emit({ x: sx, y: sh, z: sy, vx: Math.cos(a) * 2 + rand(-0.6, 0.6), vy: rand(0, 1.4), vz: Math.sin(a) * 2 + rand(-0.6, 0.6), gravity: 7, life: 0.35, size: 0.09, color: ACID, shape: SPRITE.drop });
         } else this.muzzle(sx, sh, sy, a, kind === 'cannon' ? 2.4 : 1.5);
+        if (kind === 'rocket') for (let i = 0; i < 4; i++) this.smoke(sx - Math.cos(a) * 1.5, sh, sy - Math.sin(a) * 1.5, 0.3, [0.62, 0.6, 0.55]);
         if (kind === 'cannon') for (let i = 0; i < 4; i++) this.smoke(sx + Math.cos(a) * 0.3, sh, sy + Math.sin(a) * 0.3, 0.32, [0.42, 0.4, 0.36]);
         const arc = kind === 'lob' ? 1.2 + d * 0.34 : kind === 'acid' ? 0.4 + d * 0.14 : d * 0.04;
         this.projectiles.push({ kind, ax: sx, ay: sh, az: sy, bx: tx, by: th, bz: ty, t: 0, travel: Math.max(0.08, travel), arc, spin: rand(0, 6) });
@@ -567,6 +580,15 @@ export class Effects {
         this.dust(x, y, 8, 0.5, DUST, 2.4);
         this.shatter(x, h + 0.2, y, 4, [[0.7, 0.06, 0.04], [0.8, 0.5, 0.05]], 0.1, 3);
         break;
+      case 'mine':
+        this.ring(x, h + 0.25, y, splash * 1.5, [1.9, 1.0, 0.35], 0.34);
+        this.particles.emit({ x, y: h + 0.4, z: y, life: 0.22, size: 1.7, color: [2, 1.1, 0.4], add: 1, shape: SPRITE.star });
+        this.sparks(x, h + 0.2, y, 22, [1.8, 0.9, 0.2], 6.5);
+        this.dust(x, y, 14, 0.7, DUST, 3.2);
+        this.shatter(x, h + 0.2, y, 10, [[0.28, 0.17, 0.09], [0.7, 0.06, 0.04], [0.35, 0.22, 0.12]], 0.15, 4.4);
+        for (let i = 0; i < 4; i++) this.smoke(x + rand(-0.4, 0.4), h + 0.4, y + rand(-0.4, 0.4), 0.6);
+        break;
+      case 'rocket':
       case 'cannon':
         this.ring(x, h + 0.3, y, splash * 1.35, [1.8, 1.1, 0.4], 0.26);
         this.particles.emit({ x, y: h + 0.5, z: y, life: 0.2, size: 1.3, color: [1.9, 1.0, 0.3], add: 1 });
@@ -605,6 +627,7 @@ export class Effects {
     const { m, inst, projectiles, chunks } = this;
     this.caps.begin();
     this.shells.begin();
+    this.corks.begin();
     this.globs.begin();
     this.foams.begin();
     this.debris.begin();
@@ -623,6 +646,9 @@ export class Effects {
       if (p.kind === 'lob') {
         this.caps.push(composeMatrix(m, x, y, z, face, p.spin + t * 16, 0, 1.25), inst);
         if (Math.random() < dt * 34) this.particles.emit({ x, y, z, life: 0.4, size: 0.1, grow: 0.3, color: [0.6, 0.57, 0.5], alpha: 0.32, shape: SPRITE.puff });
+      } else if (p.kind === 'rocket') {
+        this.corks.push(composeMatrix(m, x, y, z, face, slope, p.spin + t * 9, 1.25), inst);
+        this.particles.emit({ x, y, z, life: 0.5, size: 0.14, grow: 0.5, color: [0.72, 0.7, 0.64], alpha: 0.4, shape: SPRITE.puff });
       } else if (p.kind === 'cannon') {
         this.shells.push(composeMatrix(m, x, y, z, face, slope, 0, 1.2), inst);
         this.particles.emit({ x, y, z, life: 0.22, size: 0.12, grow: 0.3, color: [0.8, 0.7, 0.55], alpha: 0.4, shape: SPRITE.puff });
@@ -667,6 +693,7 @@ export class Effects {
     chunks.length = n;
     this.caps.end();
     this.shells.end();
+    this.corks.end();
     this.globs.end();
     this.foams.end();
     this.debris.end();
@@ -678,6 +705,6 @@ export class Effects {
     this.group.removeFromParent();
     this.particles.dispose();
     this.beams.dispose();
-    for (const b of [this.caps, this.shells, this.globs, this.foams, this.debris]) b.dispose();
+    for (const b of [this.caps, this.shells, this.corks, this.globs, this.foams, this.debris]) b.dispose();
   }
 }

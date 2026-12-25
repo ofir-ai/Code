@@ -332,7 +332,7 @@ describe('objectives', () => {
     };
     const bring = (g: ReturnType<typeof play>, amount: number) => {
       const nest = [...g.world.buildings.values()][0], [ant] = [...g.world.units.values()];
-      g.world.events.push({ type: 'resourceDelivered', worker: ant.id, depot: nest.id, resource: 'food', amount, x: 0, y: 0 });
+      g.world.events.push({ type: 'resourceDelivered', worker: ant.id, faction: 'ants', depot: nest.id, resource: 'food', amount, x: 0, y: 0 });
       g.run();
     };
     const won = play(set);

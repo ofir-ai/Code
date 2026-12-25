@@ -1,40 +1,46 @@
+import { sq } from '../shared/dmath';
 import { FOG_EXPLORED, FOG_HIDDEN, FOG_VISIBLE } from '../shared/types';
-import { isPlayerSide, type SimUnit } from './entities';
-import { seconds, TERRAIN_EARTH, type World } from './world';
+import { foes } from './combat';
+import { sideOf, type SimUnit } from './entities';
+import { seconds, TERRAIN_EARTH, type Side, type World } from './world';
 
 const SPOT_CONCEALED = 4;
 const near: SimUnit[] = [];
 
-/** What the player side sees, plus who is spotted in tall grass. */
+/** What one army sees. */
 export class Fog {
   private readonly next: Uint8Array;
   private readonly seen: Int32Array;
   private readonly queue: Int32Array;
   private stampNo = 0;
 
-  constructor(private readonly w: World) {
-    this.next = new Uint8Array(w.state.fog.length);
-    this.seen = new Int32Array(w.walled ? w.state.fog.length : 0);
-    this.queue = new Int32Array(w.walled ? w.state.fog.length : 0);
+  constructor(
+    private readonly w: World,
+    private readonly side: Side,
+  ) {
+    const size = side.fog.length;
+    this.next = new Uint8Array(size);
+    this.seen = new Int32Array(w.walled ? size : 0);
+    this.queue = new Int32Array(w.walled ? size : 0);
   }
 
   update(): void {
-    const w = this.w;
-    const { fog } = w.state;
+    const { w, side } = this;
+    const { fog, id } = side;
     const next = this.next;
     next.fill(0);
     const scale = w.state.ambient.vision;
-    for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction)) this.look(u.x, u.y, u.def.vision * scale);
+    for (const u of w.unitList) if (!u.dead && sideOf(u.faction) === id) this.look(u.x, u.y, u.def.vision * scale);
     // Whoever attacks out of the dark gives away its position.
-    for (const u of w.unitList) if (!u.dead && u.faction === 'ants' && u.lastAttackTick > w.tick - seconds(1.5)) this.stamp(u.x, u.y, 1.6);
+    for (const u of w.unitList) if (!u.dead && foes(id, u) && u.lastAttackTick > w.tick - seconds(1.5)) this.stamp(u.x, u.y, 1.6);
     for (const b of w.buildingList) {
-      if (b.dead || !isPlayerSide(b.faction)) continue;
+      if (b.dead || sideOf(b.faction) !== id) continue;
       const base = b.complete ? b.def.vision : Math.min(3, b.def.vision);
       this.look(b.x, b.y, b.type === 'lightpost' ? base : base * scale + b.size / 2);
     }
     if (w.reveals.length) {
       w.reveals = w.reveals.filter((r) => r.until > w.tick);
-      for (const r of w.reveals) this.stamp(r.x, r.y, r.radius);
+      for (const r of w.reveals) if (r.side === id) this.stamp(r.x, r.y, r.radius);
     }
     let changed = false;
     for (let k = 0; k < fog.length; k++) {
@@ -44,8 +50,7 @@ export class Fog {
         changed = true;
       }
     }
-    if (changed) w.state.fogVersion++;
-    this.spot();
+    if (changed) side.fogVersion++;
   }
 
   /** Between solid walls sight follows the tunnels, a step around each corner at most. */
@@ -70,7 +75,7 @@ export class Fog {
             const a = i + di, b = j + dj;
             if (a < 0 || b < 0 || a >= W || b >= H) continue;
             const n = b * W + a;
-            if (seen[n] === mark || (a + 0.5 - x) ** 2 + (b + 0.5 - y) ** 2 > rr) continue;
+            if (seen[n] === mark || sq(a + 0.5 - x) + sq(b + 0.5 - y) > rr) continue;
             seen[n] = mark;
             queue[tail++] = n;
           }
@@ -90,27 +95,29 @@ export class Fog {
       if (x1 >= x0) next.fill(1, j * W + x0, j * W + x1 + 1);
     }
   }
+}
 
-  /** Tall grass hides units until an enemy comes close or they open fire. */
-  private spot(): void {
-    const w = this.w;
-    for (const u of w.unitList) {
-      if (u.dead) continue;
-      const k = w.nav.tileAt(u.x, u.y);
-      let hidden = false;
-      if (w.terrain.conceal[k] && !u.def.vehicle && !u.air && u.lastAttackTick < w.tick - seconds(2)) {
-        hidden = true;
-        const ants = u.faction === 'ants';
-        for (const v of w.near(u.x, u.y, SPOT_CONCEALED, near)) {
-          if (ants ? isPlayerSide(v.faction) : v.faction === 'ants') {
-            hidden = false;
-            break;
-          }
+/** Tall grass hides units until an enemy comes close or they open fire. */
+export function updateSpotted(w: World): void {
+  const { player, tan } = w;
+  for (const u of w.unitList) {
+    if (u.dead) continue;
+    const k = w.nav.tileAt(u.x, u.y);
+    let hidden = false;
+    if (w.terrain.conceal[k] && !u.def.vehicle && !u.air && u.lastAttackTick < w.tick - seconds(2)) {
+      hidden = true;
+      const mine = sideOf(u.faction);
+      for (const v of w.near(u.x, u.y, SPOT_CONCEALED, near)) {
+        if (mine ? foes(u.faction, v) : u.faction === 'ants' ? sideOf(v.faction) : v.faction === 'ants') {
+          hidden = false;
+          break;
         }
       }
-      u.concealed = hidden;
-      if (u.faction === 'ants') u.spotted = !hidden && w.state.fog[k] === FOG_VISIBLE;
-      else u.spotted = !hidden;
     }
+    u.concealed = hidden;
+    const side = sideOf(u.faction);
+    // Nobody loses sight of their own; neutrals count as the player's.
+    u.spotted = !hidden && (side === 'player' || u.faction === 'neutral' || player.fog[k] === FOG_VISIBLE);
+    if (tan) u.spottedByTan = !hidden && (side === 'tan' || tan.fog[k] === FOG_VISIBLE);
   }
 }

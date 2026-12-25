@@ -1,7 +1,8 @@
+import { atan2, cos, hypot, sin } from '../shared/dmath';
 import type { HazardDef } from '../shared/mission';
 import { TICK_SECONDS, type HazardState, type Vec2 } from '../shared/types';
 import { SURFACES } from '../shared/terrain';
-import { isPlayerSide, type SimBuilding, type SimUnit } from './entities';
+import { isToySide, type SimBuilding, type SimUnit } from './entities';
 import { turnToward } from './movement';
 import { isFighter } from './special';
 import { seconds, type World } from './world';
@@ -33,9 +34,9 @@ const near: SimUnit[] = [];
 
 export function createHazard(def: HazardDef): SimHazard {
   const legs = [0];
-  for (let i = 1; i < def.path.length; i++) legs.push(legs[i - 1] + Math.hypot(def.path[i].x - def.path[i - 1].x, def.path[i].y - def.path[i - 1].y));
+  for (let i = 1; i < def.path.length; i++) legs.push(legs[i - 1] + hypot(def.path[i].x - def.path[i - 1].x, def.path[i].y - def.path[i - 1].y));
   const { x, y } = def.path[0];
-  const facing = Math.atan2(def.path[1].y - y, def.path[1].x - x);
+  const facing = atan2(def.path[1].y - y, def.path[1].x - x);
   return {
     id: def.id, label: def.label, x, y, prevX: x, prevY: y, facing, prevFacing: facing, width: def.width ?? DEFAULT_WIDTH, length: def.length ?? DEFAULT_LENGTH,
     phase: 'idle', eta: 0, progress: 0, path: def.path, escorted: !!def.escort, def, launch: def.at === undefined ? -1 : seconds(def.at), dist: 0, legs, halted: null, clearSince: 0, lastEvent: -9999,
@@ -49,7 +50,7 @@ export function startHazard(w: World, id: string): void {
 
 /** Signed distances from the middle: forward along the machine, and to its right. */
 function local(h: HazardState, x: number, y: number): { along: number; across: number } {
-  const c = Math.cos(h.facing), s = Math.sin(h.facing);
+  const c = cos(h.facing), s = sin(h.facing);
   const dx = x - h.x, dy = y - h.y;
   return { along: dx * c + dy * s, across: dy * c - dx * s };
 }
@@ -57,7 +58,7 @@ function local(h: HazardState, x: number, y: number): { along: number; across: n
 /** Distance from a point to the outline of the machine, 0 underneath it. */
 export function hazardDistance(h: HazardState, x: number, y: number): number {
   const p = local(h, x, y);
-  return Math.hypot(Math.max(0, Math.abs(p.along) - h.length / 2), Math.max(0, Math.abs(p.across) - h.width / 2));
+  return hypot(Math.max(0, Math.abs(p.along) - h.length / 2), Math.max(0, Math.abs(p.across) - h.width / 2));
 }
 
 /** A place right beside the hull, on whichever side the point already is. */
@@ -65,7 +66,7 @@ export function hazardFlank(h: HazardState, x: number, y: number): Vec2 {
   const p = local(h, x, y);
   const along = Math.max(-h.length * 0.38, Math.min(h.length * 0.3, p.along));
   const across = (p.across < 0 ? -1 : 1) * (h.width / 2 + 0.9);
-  const c = Math.cos(h.facing), s = Math.sin(h.facing);
+  const c = cos(h.facing), s = sin(h.facing);
   return { x: h.x + along * c - across * s, y: h.y + along * s + across * c };
 }
 
@@ -77,7 +78,7 @@ export function onRoute(w: World, x: number, y: number): boolean {
       const a = h.path[i - 1], b = h.path[i];
       const dx = b.x - a.x, dy = b.y - a.y;
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-      if (Math.hypot(x - a.x - dx * t, y - a.y - dy * t) < h.width / 2 + 0.6) return true;
+      if (hypot(x - a.x - dx * t, y - a.y - dy * t) < h.width / 2 + 0.6) return true;
     }
   }
   return false;
@@ -115,7 +116,7 @@ function checkEscort(w: World, h: SimHazard): void {
     if (u.air || u.stranded || u.asleep || u.fallen > 0) continue;
     const d = hazardDistance(h, u.x, u.y);
     if (u.faction === 'ants') clinging += d < CLING ? 1 : 0;
-    else if (u.faction === 'player' && isFighter(u) && Math.hypot(u.x - h.x, u.y - h.y) <= radius) escort = true;
+    else if (u.faction === 'player' && isFighter(u) && hypot(u.x - h.x, u.y - h.y) <= radius) escort = true;
   }
   const reason = clinging >= jam ? 'jammed' : escort ? null : 'noEscort';
   if (reason) {
@@ -144,7 +145,7 @@ function advance(w: World, h: SimHazard): void {
   const t = legs[i] > legs[i - 1] ? (h.dist - legs[i - 1]) / (legs[i] - legs[i - 1]) : 1;
   h.x = a.x + (b.x - a.x) * t;
   h.y = a.y + (b.y - a.y) * t;
-  h.facing = turnToward(h.facing, Math.atan2(b.y - a.y, b.x - a.x), (h.escorted ? 0.5 : 3) * TICK_SECONDS);
+  h.facing = turnToward(h.facing, atan2(b.y - a.y, b.x - a.x), (h.escorted ? 0.5 : 3) * TICK_SECONDS);
   flatten(w, h);
   if (h.dist >= total) {
     h.phase = 'done';
@@ -154,7 +155,7 @@ function advance(w: World, h: SimHazard): void {
 
 function flatten(w: World, h: SimHazard): void {
   const spared = (f: SimUnit['faction']) => h.escorted && f !== 'ants';
-  const reach = Math.hypot(h.width, h.length) / 2;
+  const reach = hypot(h.width, h.length) / 2;
   for (const u of [...w.near(h.x, h.y, reach + 1, near)]) {
     if (u.air || spared(u.faction) || hazardDistance(h, u.x, u.y) > u.radius * 0.4) continue;
     w.emit({ type: 'crushed', unit: u.type, faction: u.faction, x: u.x, y: u.y });
@@ -167,11 +168,12 @@ function flatten(w: World, h: SimHazard): void {
   }
   if (!h.escorted) for (const n of [...w.nodes.values()]) if (hazardDistance(h, n.x, n.y) === 0) w.removeNode(n);
   for (const p of [...w.pads.values()]) if (hazardDistance(h, p.x, p.y) === 0) p.left = 0;
+  for (const m of [...w.mines.values()]) if (hazardDistance(h, m.x, m.y) === 0) w.mines.delete(m.id);
   mow(w, h, reach);
 }
 
 const covers = (w: World, h: SimHazard, b: SimBuilding): boolean => {
-  if (Math.hypot(b.x - h.x, b.y - h.y) > h.length + h.width) return false;
+  if (hypot(b.x - h.x, b.y - h.y) > h.length + h.width) return false;
   const { width } = w.terrain;
   return b.tiles.some((k) => hazardDistance(h, (k % width) + 0.5, Math.floor(k / width) + 0.5) < 0.3);
 };
@@ -198,21 +200,21 @@ function mow(w: World, h: SimHazard, reach: number): void {
 function standClear(w: World, h: SimHazard): void {
   if (h.phase === 'done') return;
   const step = PUSH * TICK_SECONDS;
-  for (const u of w.near(h.x, h.y, Math.hypot(h.width, h.length) / 2 + 1, near)) {
+  for (const u of w.near(h.x, h.y, hypot(h.width, h.length) / 2 + 1, near)) {
     if (u.air || u.dead || (u.faction === 'ants' && h.phase === 'running')) continue;
     const p = local(h, u.x, u.y);
     const gapAcross = h.width / 2 + u.radius - Math.abs(p.across), gapAlong = h.length / 2 + u.radius - Math.abs(p.along);
     if (gapAcross <= 0 || gapAlong <= 0) continue;
     // Out by the shorter way, but never straight ahead of a moving machine.
     const side = gapAcross <= gapAlong || (p.along > 0 && h.phase === 'running');
-    const c = Math.cos(h.facing), s = Math.sin(h.facing);
+    const c = cos(h.facing), s = sin(h.facing);
     const k = side ? (p.across < 0 ? -1 : 1) : p.along < 0 ? -1 : 1;
     const dx = side ? -s * k : c * k, dy = side ? c * k : s * k;
     const m = Math.min(step, side ? gapAcross : gapAlong);
     if (!w.nav.circleFree(u.x + dx * m, u.y + dy * m, u.radius * 0.98)) continue;
     u.x += dx * m;
     u.y += dy * m;
-    if (isPlayerSide(u.faction) && !u.moving) {
+    if (isToySide(u.faction) && !u.moving) {
       u.anchorX = u.x;
       u.anchorY = u.y;
     }

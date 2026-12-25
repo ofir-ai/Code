@@ -1,35 +1,44 @@
+import { atan2, cos, hypot, sin } from '../shared/dmath';
 import { COVER_DAMAGE_MULTIPLIER, UNIT_DEFS, canReach, type WeaponDef } from '../shared/catalog';
-import { FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS } from '../shared/types';
-import { edgeDistance, flies, isPlayerSide, isUp, weaponOf, type SimBuilding, type SimUnit, type Target } from './entities';
+import { FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS, type Faction } from '../shared/types';
+import { edgeDistance, flies, isToySide, sideOf, weaponOf, type SimBuilding, type SimUnit, type Target } from './entities';
 import { isLit, openLine } from './light';
 import { angleDiff, goBuilding, goPoint, goUnit, halt, turnToward } from './movement';
 import { impactHeard, shotHeard, startle } from './sleepers';
-import { seconds, type World } from './world';
+import { seconds, type Side, type World } from './world';
 
 const SCAN_TICKS = 5;
 /** Half the angle covered by a frontal shield. */
 const FRONT_ARC = 1.15;
 
-export function hostile(a: SimUnit | SimBuilding, b: Target): boolean {
-  if (a.faction === 'ants') return isPlayerSide(b.faction) || (b.faction === 'neutral' && b.kind === 'unit' && b.vulnerable);
-  return isPlayerSide(a.faction) && b.faction === 'ants';
+/** Whether somebody of faction `f` fights `b`: ants against toys, and the two armies against each other. */
+export function foes(f: Faction, b: Target): boolean {
+  const mine = sideOf(f), theirs = sideOf(b.faction);
+  if (f === 'ants') return theirs !== null || (b.faction === 'neutral' && b.kind === 'unit' && b.vulnerable);
+  return mine !== null && (b.faction === 'ants' || (theirs !== null && theirs !== mine));
 }
 
+export const hostile = (a: SimUnit | SimBuilding, b: Target): boolean => foes(a.faction, b);
+
+/** Whether the army of `f` has this unit in sight. */
+export const spottedBy = (f: Faction, t: SimUnit): boolean => (f === 'tan' ? t.spottedByTan : t.spotted);
+
 const QUEEN = UNIT_DEFS.antQueen.aura!;
+const RALLY = UNIT_DEFS.sprue.rally!.damage;
 
 /** Whether `a`'s side can currently see `t`. */
 export function canSee(w: World, a: SimUnit | SimBuilding, t: Target): boolean {
   if (w.walled && !openLine(w, a.x, a.y, t.x, t.y)) return false;
   if (t.kind === 'unit') {
     if (a.faction === 'ants') return !t.concealed;
-    return t.spotted;
+    return spottedBy(a.faction, t);
   }
-  if (a.faction === 'ants') return true;
-  return t.tiles.some((k) => w.state.fog[k] === FOG_VISIBLE);
+  const side = w.side(a.faction);
+  return !side || t.tiles.some((k) => side.fog[k] === FOG_VISIBLE);
 }
 
-export function buildingExplored(w: World, b: SimBuilding): boolean {
-  return b.tiles.some((k) => w.state.fog[k] !== FOG_HIDDEN);
+export function buildingExplored(side: Side, b: SimBuilding): boolean {
+  return b.tiles.some((k) => side.fog[k] !== FOG_HIDDEN);
 }
 
 export function validTarget(w: World, a: SimUnit | SimBuilding, t: Target | null): t is Target {
@@ -59,7 +68,8 @@ function threatScore(a: SimUnit | SimBuilding, weapon: WeaponDef, t: Target, d: 
     // Flyers have better things to do than gnawing at walls.
     if (flies(a)) return s + 6;
     if (a.faction === 'ants') return s + (t.weapon ? 0.5 : t.type === 'barricade' ? 7 : 3.5);
-    return s + (t.type === 'tunnel' ? 1.5 : 6);
+    // Guns that shoot back come first, walls that merely stand there last.
+    return s + (t.type === 'tunnel' ? 1.5 : t.weapon && t.complete ? 1 : t.type === 'barricade' ? 9 : 6);
   }
   if (t.target === a.id) s -= 2.5;
   else if (t.target !== null) s -= 1.2;
@@ -72,6 +82,7 @@ function threatScore(a: SimUnit | SimBuilding, weapon: WeaponDef, t: Target, d: 
     if (t.air) s += (weapon.vsAir ?? 1) > 1 ? -2.5 : (weapon.vsAir ?? 1) < 1 ? 1.5 : 0;
     if (t.def.frontArmor) s += weapon.indirect ? -2.5 : 2;
     if (t.type === 'antWorker') s += 4;
+    else if (t.def.civilian || !t.def.weapon) s += 1.5;
     if (t.fallen > 0) s += 1.5;
     if (t.def.armor >= 2 && (weapon.vsHeavy ?? 1) > 1) s -= 2.5;
     if (t.def.armor >= 2 && weapon.damage - t.def.armor < weapon.damage * 0.75) s += 1.5;
@@ -134,10 +145,10 @@ export function engage(w: World, u: SimUnit, t: Target, chase: boolean): EngageR
   const range = weapon.range;
   if (weapon.minRange && d < weapon.minRange) {
     if (chase) {
-      const away = Math.atan2(u.y - t.y, u.x - t.x);
+      const away = atan2(u.y - t.y, u.x - t.x);
       for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
         const step = weapon.minRange - d + 1.4;
-        const x = u.x + Math.cos(away + turn) * step, y = u.y + Math.sin(away + turn) * step;
+        const x = u.x + cos(away + turn) * step, y = u.y + sin(away + turn) * step;
         if (!w.nav.circleFree(x, y, u.radius)) continue;
         goPoint(w, u, x, y);
         u.activity = 'moving';
@@ -150,7 +161,7 @@ export function engage(w: World, u: SimUnit, t: Target, chase: boolean): EngageR
   if (d <= (wasAttacking ? range : range * 0.96) && (!w.walled || openLine(w, u.x, u.y, t.x, t.y))) {
     halt(u);
     u.anchored = true;
-    u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+    u.lookAt = atan2(t.y - u.y, t.x - u.x);
     u.activity = 'attacking';
     const facing = u.def.turret ? u.aim : u.facing;
     if (u.cooldown <= 0 && (weapon.selfDestruct || angleDiff(facing, u.lookAt) < 0.45)) {
@@ -178,7 +189,7 @@ export function fireInPassing(w: World, u: SimUnit, buildings: boolean): void {
   if (!t) return;
   if (weapon.minRange && edgeDistance(u.x, u.y, t) < weapon.minRange) return;
   if (edgeDistance(u.x, u.y, t) > weapon.range) return;
-  u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+  u.lookAt = atan2(t.y - u.y, t.x - u.x);
   if (u.cooldown <= 0 && (!u.def.turret || angleDiff(u.aim, u.lookAt) < 0.3)) {
     fire(w, u, weapon, t);
     u.cooldown = weapon.cooldown;
@@ -193,9 +204,9 @@ export function fire(w: World, a: SimUnit | SimBuilding, weapon: WeaponDef, t: T
     tx = Math.max(t.tx + 0.3, Math.min(t.tx + t.size - 0.3, a.x));
     ty = Math.max(t.ty + 0.3, Math.min(t.ty + t.size - 0.3, a.y));
   }
-  const travel = weapon.projectileSpeed ? Math.max(0.05, Math.hypot(tx - a.x, ty - a.y) / weapon.projectileSpeed) : 0;
+  const travel = weapon.projectileSpeed ? Math.max(0.05, hypot(tx - a.x, ty - a.y) / weapon.projectileSpeed) : 0;
   w.emit({ type: 'shot', shot: weapon.shot, source: a.id, faction: a.faction, from: { x: a.x, y: a.y }, to: { x: tx, y: ty }, target: t.id, travel, splash: weapon.splash ?? 0 });
-  if (isPlayerSide(a.faction)) shotHeard(w, weapon.shot, a.x, a.y, a.id);
+  if (isToySide(a.faction)) shotHeard(w, weapon.shot, a.x, a.y, a.id);
   if (weapon.selfDestruct && a.kind === 'unit') return popFoam(w, a);
   if (travel === 0) {
     if (weapon.splash) blast(w, weapon, a.faction, a.id, tx, ty, t, a);
@@ -226,10 +237,9 @@ function weaponDamage(weapon: WeaponDef, t: Target): number {
 
 const splashPool: SimUnit[] = [];
 
-function blast(w: World, weapon: WeaponDef, faction: SimUnit['faction'], source: number, x: number, y: number, primary: Target | null, from: { x: number; y: number }): void {
+export function blast(w: World, weapon: WeaponDef, faction: SimUnit['faction'], source: number, x: number, y: number, primary: Target | null, from: { x: number; y: number }): void {
   const r = weapon.splash!;
-  const side = isPlayerSide(faction);
-  const hits = (t: Target) => canReach(weapon, flies(t)) && (side ? t.faction === 'ants' : isPlayerSide(t.faction) || (t.kind === 'unit' && t.vulnerable));
+  const hits = (t: Target) => canReach(weapon, flies(t)) && foes(faction, t);
   for (const v of [...w.near(x, y, r + 0.9, splashPool)]) {
     if (!hits(v)) continue;
     const d = edgeDistance(x, y, v);
@@ -254,14 +264,14 @@ export function slowDown(w: World, u: SimUnit, secs: number): void {
 /** Does the head plate of `t` stand between it and a shot coming from there? */
 export function shielded(t: Target, weapon: WeaponDef, from: { x: number; y: number }): boolean {
   if (t.kind !== 'unit' || !t.def.frontArmor || weapon.indirect) return false;
-  const away = Math.hypot(from.x - t.x, from.y - t.y);
-  return away > 0.05 && angleDiff(t.facing, Math.atan2(from.y - t.y, from.x - t.x)) < FRONT_ARC;
+  const away = hypot(from.x - t.x, from.y - t.y);
+  return away > 0.05 && angleDiff(t.facing, atan2(from.y - t.y, from.x - t.x)) < FRONT_ARC;
 }
 
 export function hurt(w: World, t: Target, raw: number, weapon: WeaponDef, faction: SimUnit['faction'], source: number, from: { x: number; y: number }): void {
   if (t.dead) return;
   if (t.kind === 'unit' ? t.fallen > 0 && !weapon.cleans : t.def.crushOnly) return t.kind === 'building' ? bounceOff(w, t) : undefined;
-  let dmg = raw * (faction === 'ants' ? w.antDamage : 1);
+  let dmg = raw * (faction === 'ants' ? w.antDamage : faction === 'tan' ? w.tanDamage : 1);
   if (t.kind === 'unit') {
     if (t.inCover && weapon.shot !== 'bite') dmg *= COVER_DAMAGE_MULTIPLIER;
     if (t.empowered) dmg *= QUEEN.damageTaken;
@@ -277,9 +287,11 @@ export function hurt(w: World, t: Target, raw: number, weapon: WeaponDef, factio
         w.emit({ type: 'deflected', id: t.id, x: t.x, y: t.y, facing: t.facing });
       }
     }
-    if (weapon.slow && t.faction === 'ants') slowDown(w, t, weapon.slow);
+    if (weapon.slow) slowDown(w, t, weapon.slow);
   }
-  if (w.units.get(source)?.empowered) dmg *= QUEEN.damageDealt;
+  const by = w.units.get(source);
+  if (by?.empowered) dmg *= QUEEN.damageDealt;
+  if (by?.rallied) dmg *= RALLY;
   dmg = Math.max(1, dmg - t.def.armor);
   if (t.kind === 'building' && t.shut) {
     dmg = 0;
@@ -353,7 +365,7 @@ export function updateProjectiles(w: World): void {
     const near = t && edgeDistance(p.x, p.y, t) < (p.weapon.targets === 'air' ? 6 : p.weapon.splash ? 0.8 : 1.1) ? t : null;
     const x = near && near.kind === 'unit' ? near.x : p.x, y = near && near.kind === 'unit' ? near.y : p.y;
     w.emit({ type: 'impact', shot: p.shot, x, y, splash: p.weapon.splash ?? 0 });
-    if (isPlayerSide(p.faction)) impactHeard(w, p.shot, x, y, p.source);
+    if (isToySide(p.faction)) impactHeard(w, p.shot, x, y, p.source);
     const from = { x: p.fromX, y: p.fromY };
     if (p.weapon.splash) blast(w, p.weapon, p.faction, p.source, x, y, near, from);
     else if (near) hurt(w, near, weaponDamage(p.weapon, near), p.weapon, p.faction, p.source, from);
@@ -380,7 +392,7 @@ export function updateEmplacement(w: World, b: SimBuilding): void {
   const t = pickTarget(w, b, weapon.range, false);
   b.target = t ? t.id : null;
   if (!t) return;
-  const want = Math.atan2(t.y - b.y, t.x - b.x);
+  const want = atan2(t.y - b.y, t.x - b.x);
   b.aim = turnToward(b.aim, want, 7 * TICK_SECONDS);
   const anyAngle = weapon.shot === 'zap' || !!weapon.multi;
   if (b.cooldown <= 0 && edgeDistance(b.x, b.y, t) <= weapon.range && (anyAngle || angleDiff(b.aim, want) < 0.3)) {

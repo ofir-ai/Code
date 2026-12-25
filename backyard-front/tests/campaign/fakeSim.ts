@@ -70,12 +70,14 @@ export class FakeSim {
       fogVersion: 0,
       waterLevel: -Infinity,
       pads: new Map<EntityId, PadState>(),
+      mines: new Map(),
       digs: [] as DigState[],
       support: { airmail: 0, flare: 0 },
       hazards: [] as HazardState[],
       ambient: { lighting: mission.rules.lighting, seconds: 0, vision: 1 },
       mown: new Uint8Array(0),
       mownVersion: 0,
+      rival: null,
     };
     for (const z of mission.zones) {
       this.zones.set(z.id, { ...z, capturable: !!z.capturable, owner: z.owner ?? 'neutral', control: 0, contested: false, visible: z.visible ?? true });
@@ -155,12 +157,12 @@ export class FakeSim {
   /** An improvement the player paid for has just been fitted. */
   fits(b: BuildingState, upgrade: UpgradeId): void {
     b.upgrades.push(upgrade);
-    this.events.push({ type: 'upgradeCompleted', id: b.id, upgrade, x: b.x, y: b.y });
+    this.events.push({ type: 'upgradeCompleted', id: b.id, faction: 'player', upgrade, x: b.x, y: b.y });
   }
 
   trains(type: UnitState['type']): void {
     const [u] = this.unit({ unit: type, x: 5, y: 5 });
-    this.events.push({ type: 'unitTrained', id: u.id, unit: type, building: 0, x: 5, y: 5 });
+    this.events.push({ type: 'unitTrained', id: u.id, unit: type, faction: 'player', building: 0, x: 5, y: 5 });
   }
 
   kill(u: UnitState): void {
@@ -176,7 +178,7 @@ export class FakeSim {
   deliver(depot: BuildingState, amount: number, resource: 'plastic' | 'power' = 'plastic'): void {
     if (resource === 'plastic') this.state.economy.plasticDelivered += amount;
     else this.state.economy.powerDelivered += amount;
-    this.events.push({ type: 'resourceDelivered', worker: 0, depot: depot.id, resource, amount, x: depot.x, y: depot.y });
+    this.events.push({ type: 'resourceDelivered', worker: 0, faction: 'player', depot: depot.id, resource, amount, x: depot.x, y: depot.y });
   }
 
   rescue(u: UnitState): void {

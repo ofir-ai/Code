@@ -1,5 +1,6 @@
+import { atan2, cos, hypot, sin } from '../shared/dmath';
 import { TICK_SECONDS, type HazardState } from '../shared/types';
-import { isArmed, isPlayerSide, edgeDistance, rectDistance, type AntBrain, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
+import { isArmed, isToySide, edgeDistance, rectDistance, type AntBrain, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
 import { engage, fire, hostile, lieDown, pickTarget, validTarget } from './combat';
 import { deliver, findNode, harvest, releaseSlot } from './economy';
 import { hazardDistance, hazardFlank } from './hazards';
@@ -78,7 +79,7 @@ function spitUp(w: World, u: SimUnit): boolean {
   u.anchored = true;
   u.activity = 'attacking';
   u.target = t.id;
-  u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+  u.lookAt = atan2(t.y - u.y, t.x - u.x);
   u.windup = Math.min(1, ((w.tick - u.windupStart) * TICK_SECONDS) / weapon.windup!);
   if (u.windup < 1) return true;
   fire(w, u, weapon, t);
@@ -136,7 +137,7 @@ function pursue(w: World, u: SimUnit, a: AntBrain, t: Target): boolean {
 
 function attackBreach(w: World, u: SimUnit, a: AntBrain): boolean {
   const wall = w.buildings.get(u.breach);
-  if (!wall || wall.dead || !isPlayerSide(wall.faction) || !u.def.weapon) return false;
+  if (!wall || wall.dead || !isToySide(wall.faction) || !u.def.weapon) return false;
   if (edgeDistance(u.x, u.y, wall) > Math.max(1.5, u.def.weapon.range)) return false;
   a.breach = wall.id;
   a.breachUntil = w.tick + seconds(3);
@@ -178,7 +179,7 @@ function defendHome(w: World, u: SimUnit, a: AntBrain): void {
     if (pursue(w, u, a, t)) return;
   }
   u.target = null;
-  const d = Math.hypot(a.homeX - u.x, a.homeY - u.y);
+  const d = hypot(a.homeX - u.x, a.homeY - u.y);
   if (d > Math.max(3, a.leash * 0.7)) {
     advance(w, u, a, () => goPoint(w, u, a.homeX, a.homeY, -1, 0.9));
     if (u.pathState === 'unreachable' || u.stuck >= 5) {
@@ -209,7 +210,7 @@ function keepDoor(w: World, u: SimUnit, a: AntBrain): void {
     if (u.activity === 'attacking') return;
   } else {
     u.target = null;
-    if (Math.hypot(a.homeX - u.x, a.homeY - u.y) > 0.9 && u.stuck < 4 && u.pathState !== 'unreachable') {
+    if (hypot(a.homeX - u.x, a.homeY - u.y) > 0.9 && u.stuck < 4 && u.pathState !== 'unreachable') {
       goPoint(w, u, a.homeX, a.homeY);
       u.activity = 'moving';
       return;
@@ -219,10 +220,10 @@ function keepDoor(w: World, u: SimUnit, a: AntBrain): void {
     u.activity = 'idle';
   }
   u.anchored = true;
-  if (face) u.lookAt = Math.atan2(face.y - u.y, face.x - u.x);
+  if (face) u.lookAt = atan2(face.y - u.y, face.x - u.x);
   else {
     const home = w.buildings.get(a.homeId);
-    if (home && !home.dead) u.lookAt = Math.atan2(u.y - home.y, u.x - home.x);
+    if (home && !home.dead) u.lookAt = atan2(u.y - home.y, u.x - home.x);
   }
 }
 
@@ -235,7 +236,7 @@ function holdCourt(w: World, u: SimUnit, a: AntBrain): void {
       return;
     }
     u.target = null;
-    if (Math.hypot(a.homeX - u.x, a.homeY - u.y) > 1.2) {
+    if (hypot(a.homeX - u.x, a.homeY - u.y) > 1.2) {
       goPoint(w, u, a.homeX, a.homeY);
       u.activity = 'moving';
     } else {
@@ -257,7 +258,7 @@ const DIG_SECONDS = 2.5;
 /** Walks to its digging spot, fighting only what stands in the way, then disappears. */
 function tunnel(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
   const p = a.route[0];
-  if (Math.hypot(p.x - u.x, p.y - u.y) < 1 || a.waiting || u.stuck >= 6 || u.pathState === 'unreachable') {
+  if (hypot(p.x - u.x, p.y - u.y) < 1 || a.waiting || u.stuck >= 6 || u.pathState === 'unreachable') {
     a.waiting = true;
     halt(u);
     u.anchored = true;
@@ -275,7 +276,7 @@ function tunnel(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
 /** Small aimless walks keep idle ants alive on screen. */
 function wander(w: World, u: SimUnit, a: AntBrain, radius: number): void {
   if (u.moving) {
-    if (Math.hypot(u.goalX - u.x, u.goalY - u.y) < 0.4 || u.stuck > 0 || u.pathState === 'unreachable') halt(u);
+    if (hypot(u.goalX - u.x, u.goalY - u.y) < 0.4 || u.stuck > 0 || u.pathState === 'unreachable') halt(u);
     else {
       u.activity = 'moving';
       return;
@@ -285,7 +286,7 @@ function wander(w: World, u: SimUnit, a: AntBrain, radius: number): void {
   if (w.tick < a.timer) return;
   a.timer = w.tick + seconds(w.rng.range(3, 9));
   const ang = w.rng.range(0, Math.PI * 2), r = w.rng.range(0.6, radius);
-  const x = a.homeX + Math.cos(ang) * r, y = a.homeY + Math.sin(ang) * r;
+  const x = a.homeX + cos(ang) * r, y = a.homeY + sin(ang) * r;
   if (w.nav.circleFree(x, y, u.radius) && w.nav.clearLine(u.profile, u.x, u.y, x, y, u.radius, 20)) goPoint(w, u, x, y, -1, 0.45);
 }
 
@@ -293,7 +294,7 @@ function patrol(w: World, u: SimUnit, a: AntBrain): void {
   const t = acquire(w, u, a, u.def.vision, true);
   if (t && pursue(w, u, a, t)) return;
   const p = a.route[a.leg % a.route.length];
-  if (Math.hypot(p.x - u.x, p.y - u.y) < 1.4 || u.pathState === 'unreachable' || u.stuck >= 3) {
+  if (hypot(p.x - u.x, p.y - u.y) < 1.4 || u.pathState === 'unreachable' || u.stuck >= 3) {
     a.leg = (a.leg + 1) % a.route.length;
     a.homeX = p.x;
     a.homeY = p.y;
@@ -321,7 +322,7 @@ function marchAndFight(w: World, colony: Colony, u: SimUnit, a: AntBrain, g: Ant
   const scale = Math.min(1, g.speed / u.def.speed);
   if (g.leg < g.via.length) {
     // Slot around the waypoint, assigned by the colony.
-    if (Math.hypot(a.homeX - u.x, a.homeY - u.y) < 0.8 || (u.stuck >= 2 && Math.hypot(a.homeX - u.x, a.homeY - u.y) < 5)) {
+    if (hypot(a.homeX - u.x, a.homeY - u.y) < 0.8 || (u.stuck >= 2 && hypot(a.homeX - u.x, a.homeY - u.y) < 5)) {
       halt(u);
       u.activity = 'idle';
       a.waiting = true;
@@ -356,7 +357,7 @@ function marchAndFight(w: World, colony: Colony, u: SimUnit, a: AntBrain, g: Ant
   if (goal.machine) return swarmMachine(w, u, a, goal.machine);
   if (goal.point) {
     const p = goal.point;
-    const d = Math.hypot(p.x - u.x, p.y - u.y);
+    const d = hypot(p.x - u.x, p.y - u.y);
     if (d < 2.5 + Math.sqrt(g.alive) * 0.6 || (d < 9 && u.stuck >= 2)) {
       halt(u);
       u.activity = 'idle';
@@ -378,7 +379,7 @@ function swarmMachine(w: World, u: SimUnit, a: AntBrain, h: HazardState): void {
     halt(u);
     u.target = null;
     u.activity = 'attacking';
-    u.lookAt = Math.atan2(h.y - u.y, h.x - u.x);
+    u.lookAt = atan2(h.y - u.y, h.x - u.x);
     return;
   }
   const p = hazardFlank(h, u.x, u.y);
@@ -387,7 +388,7 @@ function swarmMachine(w: World, u: SimUnit, a: AntBrain, h: HazardState): void {
 }
 
 function wanderFrom(w: World, u: SimUnit, a: AntBrain): void {
-  if (Math.hypot(a.homeX - u.x, a.homeY - u.y) > 6) {
+  if (hypot(a.homeX - u.x, a.homeY - u.y) > 6) {
     a.homeX = u.x;
     a.homeY = u.y;
     halt(u);
@@ -407,7 +408,7 @@ function engagedGroup(w: World, u: SimUnit, g: AntGroup, enemy: number): void {
 function gunNear(w: World, u: SimUnit): SimBuilding | null {
   let best: SimBuilding | null = null, bestD = 6.5;
   for (const b of w.buildingList) {
-    if (b.dead || !b.weapon || !isPlayerSide(b.faction)) continue;
+    if (b.dead || !b.weapon || !isToySide(b.faction)) continue;
     const d = edgeDistance(u.x, u.y, b);
     if (d < bestD) {
       bestD = d;
@@ -425,7 +426,7 @@ function homeBuilding(w: World, u: SimUnit, a: AntBrain): SimBuilding | null {
   let best: SimBuilding | null = null, bestD = Infinity;
   for (const b of w.buildingList) {
     if (b.dead || b.faction !== u.faction || !b.def.dropOff) continue;
-    const d = Math.hypot(b.x - u.x, b.y - u.y);
+    const d = hypot(b.x - u.x, b.y - u.y);
     if (d < bestD) {
       bestD = d;
       best = b;
@@ -440,7 +441,7 @@ function forage(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
   if ((w.tick + u.id) % 6 === 0) {
     let danger: SimUnit | null = null;
     for (const v of w.near(u.x, u.y, 6, near)) {
-      const enemy = u.faction === 'ants' ? isPlayerSide(v.faction) && isArmed(v) && !v.concealed : v.faction === 'ants' && isArmed(v);
+      const enemy = u.faction === 'ants' ? isToySide(v.faction) && isArmed(v) && !v.concealed : v.faction === 'ants' && isArmed(v);
       if (enemy) danger = danger ?? v;
     }
     const hit = u.attackerTick > w.tick - 8 ? w.target(u.attacker) : null;
@@ -503,12 +504,12 @@ function scout(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
   if (a.report && !homeward) {
     halt(u);
     u.activity = 'idle';
-    u.lookAt = Math.atan2(a.report.y - u.y, a.report.x - u.x);
+    u.lookAt = atan2(a.report.y - u.y, a.report.x - u.x);
     return;
   }
   if (homeward) {
     const home = w.buildings.get(a.homeId);
-    const there = home && !home.dead ? rectDistance(u.x, u.y, home.tx, home.ty, home.size) < 1.1 : Math.hypot(a.homeX - u.x, a.homeY - u.y) < 1.5;
+    const there = home && !home.dead ? rectDistance(u.x, u.y, home.tx, home.ty, home.size) < 1.1 : hypot(a.homeX - u.x, a.homeY - u.y) < 1.5;
     if (there || u.pathState === 'unreachable') {
       if (a.report) colony.reportSeen(a.report);
       w.removeUnit(u);
@@ -520,7 +521,7 @@ function scout(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
     return;
   }
   const p = a.route[a.leg];
-  if (Math.hypot(p.x - u.x, p.y - u.y) < 1.6 || u.pathState === 'unreachable' || u.stuck >= 3) {
+  if (hypot(p.x - u.x, p.y - u.y) < 1.6 || u.pathState === 'unreachable' || u.stuck >= 3) {
     a.leg++;
     halt(u);
     u.pathState = 'ok';
@@ -532,7 +533,7 @@ function scout(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
 
 function playerAssetNear(w: World, u: SimUnit): { x: number; y: number } | null {
   const r = u.def.vision;
-  for (const b of w.buildingList) if (!b.dead && isPlayerSide(b.faction) && edgeDistance(u.x, u.y, b) < r) return { x: b.x, y: b.y };
-  for (const v of w.near(u.x, u.y, r * 0.8, near)) if (isPlayerSide(v.faction) && !v.concealed) return { x: v.x, y: v.y };
+  for (const b of w.buildingList) if (!b.dead && isToySide(b.faction) && edgeDistance(u.x, u.y, b) < r) return { x: b.x, y: b.y };
+  for (const v of w.near(u.x, u.y, r * 0.8, near)) if (isToySide(v.faction) && !v.concealed) return { x: v.x, y: v.y };
   return null;
 }

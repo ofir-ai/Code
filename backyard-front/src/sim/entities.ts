@@ -1,7 +1,8 @@
+import { hypot } from '../shared/dmath';
 import type { BuildingDef, UnitDef, WeaponDef } from '../shared/catalog';
 import type { ShotKind } from '../shared/events';
 import type { ConvoyDef } from '../shared/mission';
-import type { BuildingState, EntityId, Faction, NodeState, OrderView, PadState, UnitState, Vec2 } from '../shared/types';
+import type { BuildingState, EntityId, Faction, MineState, NodeState, OrderView, PadState, SideId, UnitState, Vec2 } from '../shared/types';
 import type { Profile } from './nav';
 
 /** Internal side of the public state objects. The extra fields never leave src/sim. */
@@ -134,8 +135,10 @@ export interface SimUnit extends UnitState {
   anchorY: number;
   /** Group order this unit last completed. */
   batch: number;
-  /** Seen by the opposing side right now. */
+  /** Seen by the player's side right now; for that side itself: seen by whoever is against it. */
   spotted: boolean;
+  /** The same through the eyes of the Tan army. */
+  spottedByTan: boolean;
   scanTick: number;
   healTarget: EntityId;
   /** Tick until which sticky feet slow it down. */
@@ -174,8 +177,12 @@ export interface SimUnit extends UnitState {
   leaveTick: number;
   homeX: number;
   homeY: number;
-  /** Points an allied unit walks between. */
+  /** Points an allied or Tan unit walks between. */
   beat: Vec2[];
+  /** Tan soldiers with a post or orders of their own; the commander leaves them alone. */
+  posted: boolean;
+  /** Close to a leader of its own army: hits harder. */
+  rallied: boolean;
 
   convoy: { def: ConvoyDef; leg: number; halted: boolean; arrived: boolean; lastEvent: number; clearSince: number; announced: boolean } | null;
   ant: AntBrain | null;
@@ -237,6 +244,10 @@ export interface SimPad extends PadState {
   until: number;
 }
 
+export interface SimMine extends MineState {
+  armTick: number;
+}
+
 export const weaponOf = (a: Target): WeaponDef | null => (a.kind === 'unit' ? a.def.weapon : a.weapon);
 /** Carries a gun and is meant to use it (Haulers only bite when cornered). */
 export const isArmed = (u: SimUnit): boolean => !!u.def.weapon && !u.def.civilian;
@@ -247,15 +258,27 @@ export const isUp = (u: SimUnit): boolean => !u.asleep && u.fallen <= 0;
 
 export const isAntSide = (f: Faction): boolean => f === 'ants';
 export const isPlayerSide = (f: Faction): boolean => f === 'player' || f === 'ally';
+/** Which army something belongs to; null for ants and neutrals. */
+export const sideOf = (f: Faction): SideId | null => (f === 'player' || f === 'ally' ? 'player' : f === 'tan' ? 'tan' : null);
+/** Toys that fight: ours, our friends', or the rival army's. */
+export const isToySide = (f: Faction): boolean => f === 'player' || f === 'ally' || f === 'tan';
+/** Under direct command of one of the two armies. */
+export const isArmy = (f: Faction): boolean => f === 'player' || f === 'tan';
+export const sameSide = (a: { faction: Faction }, b: { faction: Faction }): boolean => {
+  const s = sideOf(a.faction);
+  return s !== null && s === sideOf(b.faction);
+};
+/** Who gets out of whose way: the ants, the Tan army, everybody else. */
+export const camp = (f: Faction): number => (f === 'ants' ? 1 : f === 'tan' ? 2 : 0);
 
 /** Distance from a point to the outline of a target (0 inside). */
 export function edgeDistance(x: number, y: number, t: Target): number {
-  if (t.kind === 'unit') return Math.max(0, Math.hypot(t.x - x, t.y - y) - t.radius);
+  if (t.kind === 'unit') return Math.max(0, hypot(t.x - x, t.y - y) - t.radius);
   return rectDistance(x, y, t.tx, t.ty, t.size);
 }
 
 export function rectDistance(x: number, y: number, tx: number, ty: number, size: number): number {
   const dx = x < tx ? tx - x : x > tx + size ? x - tx - size : 0;
   const dy = y < ty ? ty - y : y > ty + size ? y - ty - size : 0;
-  return Math.hypot(dx, dy);
+  return hypot(dx, dy);
 }

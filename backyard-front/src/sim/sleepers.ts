@@ -1,13 +1,14 @@
+import { hypot } from '../shared/dmath';
 import type { ShotKind } from '../shared/events';
-import { isPlayerSide, type SimUnit } from './entities';
+import { isToySide, type SimUnit } from './entities';
 import type { World } from './world';
 
 /** Sleeping ants: what wakes them, and how one wakes the next. */
 
 /** How far a shot is heard where it is fired. Water makes no noise worth waking up for. */
-const LOUD: Partial<Record<ShotKind, number>> = { rifle: 7, mg: 8, lob: 4, cannon: 11, zap: 7, foam: 4, flak: 10, bite: 1.5 };
+const LOUD: Partial<Record<ShotKind, number>> = { rifle: 7, mg: 8, lob: 4, cannon: 11, zap: 7, foam: 4, flak: 10, bite: 1.5, snipe: 9, rocket: 7 };
 /** And where it lands. */
-const BANG: Partial<Record<ShotKind, number>> = { lob: 10, cannon: 9, foam: 5 };
+const BANG: Partial<Record<ShotKind, number>> = { lob: 10, cannon: 9, foam: 5, rocket: 8, mine: 11 };
 const STEPS_FOOT = 1.9;
 const STEPS_VEHICLE = 3.6;
 const NUDGE = 2.6;
@@ -45,8 +46,8 @@ export function updateSleepers(w: World): void {
     if ((w.tick >> 1) % 2 !== (u.id & 1)) continue;
     // Standing still next to one is safe; walking past is not.
     for (const v of w.near(u.x, u.y, STEPS_VEHICLE, near)) {
-      if (!isPlayerSide(v.faction) || v.air || v.stranded || Math.hypot(v.vx, v.vy) < 0.4) continue;
-      if (!v.def.vehicle && Math.hypot(v.x - u.x, v.y - u.y) > STEPS_FOOT) continue;
+      if (!isToySide(v.faction) || v.air || v.stranded || hypot(v.vx, v.vy) < 0.4) continue;
+      if (!v.def.vehicle && hypot(v.x - u.x, v.y - u.y) > STEPS_FOOT) continue;
       startle(w, u, v.id, 8);
       break;
     }

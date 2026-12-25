@@ -9,7 +9,7 @@ import type { Actions } from '../input/actions';
 import type { CameraRig } from '../input/camera';
 import { commandCard, type CardButton } from '../input/card';
 import type { Target } from '../input/orders';
-import { idleWorkers, type Point, type ScreenBox, type Selection } from '../input/selection';
+import { idleWorkers, isEnemy, type Point, type ScreenBox, type Selection } from '../input/selection';
 import { clock, el, escapeHtml, setAttr, setClass, setStyle, setText } from './dom';
 import { IconStudio, mouseGlyph, svg, type IconKey } from './icons';
 import { Minimap } from './minimap';
@@ -280,7 +280,7 @@ export class Hud {
     let best: Target = null;
     let d = 1.8;
     for (const u of state.units.values()) {
-      if (u.faction !== 'ants' || !this.ctx.entities.unitVisible(u)) continue;
+      if (!isEnemy(u) || !this.ctx.entities.unitVisible(u)) continue;
       const q = Math.hypot(u.x - p.x, u.y - p.y);
       if (q < d) {
         d = q;
@@ -288,7 +288,7 @@ export class Hud {
       }
     }
     if (best) return best;
-    for (const b of state.buildings.values()) if (b.faction === 'ants' && this.ctx.entities.memories.has(b.id) && Math.hypot(b.x - p.x, b.y - p.y) < b.size / 2 + 1) return b;
+    for (const b of state.buildings.values()) if (isEnemy(b) && this.ctx.entities.memories.has(b.id) && Math.hypot(b.x - p.x, b.y - p.y) < b.size / 2 + 1) return b;
     return null;
   }
 
@@ -390,7 +390,7 @@ export class Hud {
     const { minimap } = this;
     switch (e.type) {
       case 'resourceDelivered':
-        if (e.resource === 'food') break;
+        if (e.resource === 'food' || e.faction !== 'player') break;
         this.float(e.x, e.y, `+${Math.round(e.amount)}`, e.resource);
         this.bump(e.resource);
         break;
@@ -409,7 +409,7 @@ export class Hud {
         this.pulse(e.major);
         break;
       case 'unitTrained':
-        this.float(e.x, e.y, `${UNIT_DEFS[e.unit].name} ready`, 'note');
+        if (e.faction === 'player') this.float(e.x, e.y, `${UNIT_DEFS[e.unit].name} ready`, 'note');
         break;
       case 'buildingCompleted':
         if (e.faction === 'player' && e.building !== 'barricade') this.float(e.x, e.y, `${BUILDING_DEFS[e.building].name} finished`, 'note');
@@ -418,7 +418,7 @@ export class Hud {
         this.rows.get(e.id)?.row.classList.add('fresh');
         break;
       case 'upgradeCompleted':
-        this.alert(`${UPGRADE_DEFS[e.upgrade].name} fitted`, 'info', e.x, e.y, 5);
+        if (e.faction === 'player') this.alert(`${UPGRADE_DEFS[e.upgrade].name} fitted`, 'info', e.x, e.y, 5);
         break;
       case 'soilDisturbed':
         this.alert('The ground is moving: a tunnel is coming up', 'warning', e.x, e.y, 7);
@@ -432,7 +432,7 @@ export class Hud {
         if (e.byPlayer) this.alert('Tunnel Exit closed', 'info', e.x, e.y, 4);
         break;
       case 'unitRetreating':
-        this.alert(`${UNIT_DEFS[e.unit].name} badly damaged and flying home`, 'warning', e.x, e.y, 6);
+        if (e.faction === 'player') this.alert(`${UNIT_DEFS[e.unit].name} badly damaged and flying home`, 'warning', e.x, e.y, 6);
         break;
       case 'auraEnded':
         this.alert('The Queen has lost her grip on the nest', 'info', e.x, e.y, 6);
@@ -458,11 +458,20 @@ export class Hud {
         this.alert(e.reason === 'jammed' ? 'Ants are clinging to the mower. Get them off!' : 'The mower waits: soldiers must walk beside it', 'warning', e.x, e.y, 7);
         minimap.ping(e.x, e.y, '#ff9a42', 5);
         break;
+      case 'mineFound':
+        if (e.faction !== 'player') this.alert('Mine found', 'warning', e.x, e.y, 4);
+        break;
+      case 'mineBlown':
+        if (e.faction !== 'player') this.alert('Mines! Send a Sweeper ahead.', 'warning', e.x, e.y, 6);
+        else this.alert('One of our mines went off', 'info', e.x, e.y, 5);
+        minimap.ping(e.x, e.y, '#ff9a42', 5);
+        break;
       case 'supportCalled':
+        if (e.faction !== 'player') break;
         minimap.ping(e.x, e.y, '#8fd0f8', Math.max(3, e.eta));
         break;
       case 'supportArrived':
-        if (e.support === 'airmail') {
+        if (e.support === 'airmail' && e.faction === 'player') {
           this.float(e.x, e.y, `+${SUPPORT_DEFS.airmail.plastic}`, 'plastic');
           this.bump('plastic');
         }
@@ -831,7 +840,7 @@ export class Hud {
       setStyle(n, 'transform', `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`);
       setAttr(n, 'data-owner', z.capturable ? z.owner : 'goal');
       const pct = Math.round(Math.abs(z.control) * 100);
-      setText(n.querySelector('small')!, !z.capturable ? '' : z.contested ? 'Contested' : z.owner === 'player' && pct >= 100 ? 'Held' : pct > 0 && pct < 100 ? `${z.control > 0 ? 'Capturing' : 'Ants'} ${pct}%` : z.owner === 'ants' ? 'Held by ants' : z.owner === 'player' ? 'Held' : 'Neutral');
+      setText(n.querySelector('small')!, !z.capturable ? '' : z.contested ? 'Contested' : z.owner === 'player' && pct >= 100 ? 'Held' : pct > 0 && pct < 100 ? `${z.control > 0 ? 'Capturing' : this.ctx.session.state.rival ? 'Tan' : 'Ants'} ${pct}%` : z.owner === 'ants' ? 'Held by ants' : z.owner === 'tan' ? 'Held by Tan' : z.owner === 'player' ? 'Held' : 'Neutral');
     }
   }
 

@@ -1,5 +1,6 @@
+import { atan2, cos, hypot, sin } from '../shared/dmath';
 import { TICK_SECONDS } from '../shared/types';
-import type { SimBuilding, SimNode, SimUnit } from './entities';
+import { camp, type SimBuilding, type SimNode, type SimUnit } from './entities';
 import { FIELD_BUILDING, FIELD_NODE, FIELD_POINT, Nav, type Field, type FollowResult, type Profile } from './nav';
 import type { World } from './world';
 
@@ -42,7 +43,7 @@ export function goNode(w: World, u: SimUnit, n: SimNode, scale = 1): void {
 }
 export function goUnit(w: World, u: SimUnit, t: SimUnit, scale = 1): void {
   // Follow a sampled position so chasers of one target share a path field.
-  const keep = u.moving && u.goalKind === GOAL_UNIT && u.goalId === t.id && Math.hypot(u.goalX - t.x, u.goalY - t.y) < 1.4;
+  const keep = u.moving && u.goalKind === GOAL_UNIT && u.goalId === t.id && hypot(u.goalX - t.x, u.goalY - t.y) < 1.4;
   setGoal(w, u, GOAL_UNIT, t.id, keep ? u.goalX : t.x, keep ? u.goalY : t.y, scale);
 }
 export function halt(u: SimUnit): void {
@@ -86,7 +87,7 @@ function refreshWaypoint(w: World, u: SimUnit): void {
     const chase = u.goalKind === GOAL_UNIT;
     const t = chase ? w.units.get(u.goalId) : null;
     const gx = t ? t.x : u.goalX, gy = t ? t.y : u.goalY;
-    const d = Math.hypot(gx - u.x, gy - u.y);
+    const d = hypot(gx - u.x, gy - u.y);
     const cost = nav.cost[u.profile];
     if (d < 16) {
       const limit = Math.max(14, cost[nav.nodeAt(u.profile, u.x, u.y)], cost[nav.nodeAt(u.profile, gx, gy)]);
@@ -121,7 +122,7 @@ function refreshWaypoint(w: World, u: SimUnit): void {
   u.pathState = result.status;
   if (result.status === 'pending') {
     u.wpTick = w.tick + 1;
-    if (Math.hypot(u.wpX - u.x, u.wpY - u.y) > 3) {
+    if (hypot(u.wpX - u.x, u.wpY - u.y) > 3) {
       u.wpX = u.x;
       u.wpY = u.y;
     }
@@ -143,7 +144,7 @@ function flyStraight(w: World, u: SimUnit): void {
   u.wpX = t ? t.x : u.goalX;
   u.wpY = t ? t.y : u.goalY;
   u.wpFinal = true;
-  u.pathDist = Math.hypot(u.wpX - u.x, u.wpY - u.y);
+  u.pathDist = hypot(u.wpX - u.x, u.wpY - u.y);
   u.pathState = 'ok';
 }
 
@@ -177,7 +178,7 @@ export function turnToward(from: number, to: number, max: number): number {
   if (d > Math.PI) d -= Math.PI * 2;
   else if (d < -Math.PI) d += Math.PI * 2;
   const a = Math.abs(d) <= max ? to : from + Math.sign(d) * max;
-  return Math.atan2(Math.sin(a), Math.cos(a));
+  return atan2(sin(a), cos(a));
 }
 export function angleDiff(a: number, b: number): number {
   const d = Math.abs(a - b) % (Math.PI * 2);
@@ -199,19 +200,19 @@ export function moveUnits(w: World): void {
     let dvx = 0, dvy = 0, heading = NaN;
     const tile = nav.tileAt(u.x, u.y);
     if (u.moving) {
-      const toWp = Math.hypot(u.wpX - u.x, u.wpY - u.y);
+      const toWp = hypot(u.wpX - u.x, u.wpY - u.y);
       if (w.tick >= u.wpTick || (!u.wpFinal && toWp < 0.3)) refreshWaypoint(w, u);
     }
     if (u.moving) {
       const dx = u.wpX - u.x, dy = u.wpY - u.y;
-      const d = Math.hypot(dx, dy);
+      const d = hypot(dx, dy);
       const sticky = w.tick < u.slowUntil ? (u.def.armor >= 3 ? 0.6 : 0.38) : 1;
       const top = u.air ? u.def.speed * u.speedScale : u.def.speed * terrain.speed[tile] * (nav.flooded[tile] ? 0.55 : 1) * u.speedScale * sticky;
       if (d > 0.02) {
         const ux = dx / d, uy = dy / d;
         let speed = u.wpFinal ? Math.min(top, d * 5 + 0.15) : top;
-        heading = Math.atan2(uy, ux);
-        if (u.def.vehicle && !u.air) speed *= Math.max(0.05, Math.cos(Math.min(1.5, angleDiff(u.facing, heading))));
+        heading = atan2(uy, ux);
+        if (u.def.vehicle && !u.air) speed *= Math.max(0.05, cos(Math.min(1.5, angleDiff(u.facing, heading))));
         dvx = ux * speed;
         dvy = uy * speed;
         if (!u.air && w.tick >= u.ghostUntil) {
@@ -244,14 +245,14 @@ export function moveUnits(w: World): void {
         if (v === u || v.air !== u.air || v.fallen > 0 || u.fallen > 0) continue;
         const reach = (u.radius + v.radius) * 0.96;
         let dx = nx - v.x, dy = ny - v.y;
-        let d = Math.hypot(dx, dy);
+        let d = hypot(dx, dy);
         if (d >= reach) continue;
-        const friends = (u.faction === 'ants') === (v.faction === 'ants');
+        const friends = camp(u.faction) === camp(v.faction);
         if (errand && friends && onErrand(v)) continue;
         if (d < 1e-3) {
           const a = (u.id * 2.399) % (Math.PI * 2);
-          dx = Math.cos(a) * 0.01;
-          dy = Math.sin(a) * 0.01;
+          dx = cos(a) * 0.01;
+          dy = sin(a) * 0.01;
           d = 0.01;
         }
         const overlap = reach - d;
@@ -262,7 +263,7 @@ export function moveUnits(w: World): void {
         px += (dx / d) * k;
         py += (dy / d) * k;
       }
-      const len = Math.hypot(px, py);
+      const len = hypot(px, py);
       if (len > 0) {
         const cap = u.def.vehicle ? 0.07 : 0.15;
         const s = len > cap ? cap / len : 1;
@@ -315,7 +316,7 @@ function avoid(w: World, u: SimUnit, ux: number, uy: number, goalDist: number): 
 
 function watchProgress(w: World, u: SimUnit, speed: number, wpDist: number): void {
   if (w.tick < u.checkTick) return;
-  const moved = Math.hypot(u.x - u.checkX, u.y - u.checkY);
+  const moved = hypot(u.x - u.checkX, u.y - u.checkY);
   const waiting = u.pathState === 'pending';
   if (!waiting && wpDist > 0.15 && moved < speed * 16 * TICK_SECONDS * 0.28) {
     u.stuck++;
@@ -324,8 +325,8 @@ function watchProgress(w: World, u: SimUnit, speed: number, wpDist: number): voi
     if (u.stuck % 4 === 3) {
       // Shake loose from symmetric jams.
       const a = w.rng.range(0, Math.PI * 2);
-      u.vx += Math.cos(a) * u.def.speed;
-      u.vy += Math.sin(a) * u.def.speed;
+      u.vx += cos(a) * u.def.speed;
+      u.vy += sin(a) * u.def.speed;
     }
   } else if (u.stuck > 0 && !waiting) u.stuck--;
   u.checkX = u.x;
@@ -377,7 +378,7 @@ function place(w: World, u: SimUnit, nx: number, ny: number): void {
 
 function eject(w: World, u: SimUnit): void {
   const dx = u.ejectX - u.x, dy = u.ejectY - u.y;
-  const d = Math.hypot(dx, dy);
+  const d = hypot(dx, dy);
   const step = EJECT_SPEED * TICK_SECONDS;
   if (d <= step) {
     u.x = u.ejectX;

@@ -1,14 +1,16 @@
-import { BUILDING_DEFS, MAX_QUEUE, SUPPORT_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName } from '../shared/catalog';
+import { hypot } from '../shared/dmath';
+import { BUILDING_DEFS, MAX_QUEUE, SUPPORT_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName, unitName } from '../shared/catalog';
 import type { Command, CommandResult, FailCode, PlacementCheck } from '../shared/commands';
 import { SURFACES, SURFACE_DEFS } from '../shared/terrain';
 import { FOG_HIDDEN, type BuildingType, type EntityId, type PlayerBuildingType, type PlayerUnitType, type SupportId, type UnitType, type UpgradeId } from '../shared/types';
-import { buildingExplored, popFoam, reaches } from './combat';
-import { livingPlayerUnits, nodeReachable, queuedUnits } from './economy';
-import { isPlayerSide, rectDistance, type Order, type SimBuilding, type SimUnit } from './entities';
+import { buildingExplored, foes, popFoam, reaches, spottedBy } from './combat';
+import { livingUnits, nodeReachable, queuedUnits } from './economy';
+import { rectDistance, sideOf, type Order, type SimBuilding, type SimUnit } from './entities';
 import { assignSlots } from './formation';
+import { MINE_GAP } from './mines';
 import { halt } from './movement';
 import { clearJob, isDirt } from './units';
-import { seconds, type World } from './world';
+import { seconds, type Side, type World } from './world';
 import { onRoute } from './hazards';
 
 const fail = (code: FailCode, message: string): CommandResult => ({ ok: false, code, message });
@@ -16,25 +18,25 @@ const OK: CommandResult = { ok: true };
 
 const article = (name: string): string => (/^[AEIOU]/.test(name) ? `an ${name}` : `a ${name}`);
 
-export function issueCommand(w: World, c: Command): CommandResult {
+export function issueCommand(w: World, c: Command, side: Side = w.player): CommandResult {
   switch (c.type) {
     case 'train':
-      return train(w, c.building, c.unit);
+      return train(w, side, c.building, c.unit);
     case 'cancelTrain':
-      return cancelTrain(w, c.building, c.index);
+      return cancelTrain(w, side, c.building, c.index);
     case 'setRally':
-      return setRally(w, c.building, c.x, c.y, c.target ?? null);
+      return setRally(w, side, c.building, c.x, c.y, c.target ?? null);
     case 'demolish':
-      return demolish(w, c.building);
+      return demolish(w, side, c.building);
     case 'upgrade':
-      return upgrade(w, c.building, c.upgrade);
+      return upgrade(w, side, c.building, c.upgrade);
     case 'cancelUpgrade':
-      return cancelUpgrade(w, c.building);
+      return cancelUpgrade(w, side, c.building);
     case 'support':
-      return callSupport(w, c.support, c.x, c.y);
+      return callSupport(w, side, c.support, c.x, c.y);
     default:
   }
-  const units = ownUnits(w, c.units);
+  const units = ownUnits(w, side, c.units);
   if (!units.length) return fail('noUnits', 'No units selected.');
   switch (c.type) {
     case 'move':
@@ -43,21 +45,25 @@ export function issueCommand(w: World, c: Command): CommandResult {
       if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) return fail('outOfBounds', 'That spot is off the map.');
       return moveGroup(w, units, c.type, c.x, c.y, !!c.queue);
     case 'attack':
-      return attack(w, units, c.target, !!c.queue);
+      return attack(w, side, units, c.target, !!c.queue);
     case 'follow':
-      return follow(w, units, c.target, !!c.queue);
+      return follow(w, side, units, c.target, !!c.queue);
     case 'gather':
-      return gather(w, units, c.node, !!c.queue);
+      return gather(w, side, units, c.node, !!c.queue);
     case 'returnCargo':
-      return returnCargo(w, units, c.depot, !!c.queue);
+      return returnCargo(w, side, units, c.depot, !!c.queue);
     case 'repair':
-      return repair(w, units, c.target, !!c.queue);
+      return repair(w, side, units, c.target, !!c.queue);
     case 'build':
-      return build(w, units, c.building, c.tx, c.ty, !!c.queue);
+      return build(w, side, units, c.building, c.tx, c.ty, !!c.queue);
     case 'clear':
-      return clear(w, units, c.target, !!c.queue);
+      return clear(w, side, units, c.target, !!c.queue);
     case 'placePad':
-      return placePad(w, units, c.x, c.y, !!c.queue);
+      return placePad(w, side, units, c.x, c.y, !!c.queue);
+    case 'placeMine':
+      return placeMine(w, side, units, c.x, c.y, !!c.queue);
+    case 'sweep':
+      return sweep(w, units, c.x, c.y, !!c.queue);
     case 'burst': {
       const bots = units.filter((u) => u.def.weapon?.selfDestruct);
       if (!bots.length) return fail('cannotAttack', 'Only Pop-Up Bots carry a foam charge.');
@@ -73,11 +79,11 @@ export function issueCommand(w: World, c: Command): CommandResult {
   }
 }
 
-function ownUnits(w: World, ids: readonly EntityId[]): SimUnit[] {
+function ownUnits(w: World, side: Side, ids: readonly EntityId[]): SimUnit[] {
   const out: SimUnit[] = [];
   for (const id of ids) {
     const u = w.units.get(id);
-    if (u && !u.dead && u.faction === 'player' && !u.stranded && !u.convoy && !out.includes(u)) out.push(u);
+    if (u && !u.dead && u.faction === side.id && !u.stranded && !u.convoy && !out.includes(u)) out.push(u);
   }
   return out;
 }
@@ -100,7 +106,7 @@ export function giveOrder(w: World, u: SimUnit, order: Order, queue: boolean): v
 
 // --- travel ----------------------------------------------------------------------
 
-function moveGroup(w: World, units: SimUnit[], kind: 'move' | 'attackMove' | 'patrol', x: number, y: number, queue: boolean): CommandResult {
+function moveGroup(w: World, units: SimUnit[], kind: 'move' | 'attackMove' | 'patrol' | 'sweep', x: number, y: number, queue: boolean): CommandResult {
   const nav = w.nav;
   x = Math.max(1.2, Math.min(nav.w - 1.2, x));
   y = Math.max(1.2, Math.min(nav.h - 1.2, y));
@@ -147,7 +153,7 @@ function moveGroup(w: World, units: SimUnit[], kind: 'move' | 'attackMove' | 'pa
   // Tanks and infantry clicking the same open spot form up together.
   const merged: { goal: { x: number; y: number }; members: SimUnit[] }[] = [];
   for (const g of small) {
-    const same = merged.find((m) => Math.hypot(m.goal.x - g.goal.x, m.goal.y - g.goal.y) < 1.6);
+    const same = merged.find((m) => hypot(m.goal.x - g.goal.x, m.goal.y - g.goal.y) < 1.6);
     if (same) same.members.push(...g.members);
     else merged.push({ goal: g.goal, members: [...g.members] });
   }
@@ -193,11 +199,11 @@ function reachableGoal(w: World, u: SimUnit, comp: number, x: number, y: number)
 
 // --- combat ------------------------------------------------------------------------
 
-function attack(w: World, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
+function attack(w: World, side: Side, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
   const t = w.target(target);
   if (!t) return fail('invalidTarget', 'That target is gone.');
-  if (t.faction !== 'ants') return fail('invalidTarget', 'You can only attack ants and their structures.');
-  if (t.kind === 'unit' ? !t.spotted : !buildingExplored(w, t)) return fail('invalidTarget', 'That target is out of sight.');
+  if (!foes(side.id, t)) return fail('invalidTarget', w.tan ? 'You can only attack the enemy.' : 'You can only attack ants and their structures.');
+  if (t.kind === 'unit' ? !spottedBy(side.id, t) : !buildingExplored(side, t)) return fail('invalidTarget', 'That target is out of sight.');
   if (!units.some((u) => u.def.weapon)) return fail('cannotAttack', 'These units cannot attack.');
   if (!units.some((u) => reaches(u, t))) return fail('cannotAttack', 'These units cannot reach a flying target.');
   if (t.kind === 'unit' && t.fallen > 0 && !units.some((u) => u.def.weapon?.cleans)) return fail('cannotAttack', 'Bullets will not keep it down. Use light, water or foam.');
@@ -206,9 +212,9 @@ function attack(w: World, units: SimUnit[], target: EntityId, queue: boolean): C
   return OK;
 }
 
-function follow(w: World, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
+function follow(w: World, side: Side, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
   const t = w.units.get(target);
-  if (!t || t.dead || t.faction === 'ants') return fail('invalidTarget', 'Pick a friendly unit to follow.');
+  if (!t || t.dead || foes(side.id, t)) return fail('invalidTarget', 'Pick a friendly unit to follow.');
   const others = units.filter((u) => u !== t);
   if (!others.length) return fail('invalidTarget', 'A unit cannot follow itself.');
   for (const u of others) giveOrder(w, u, { kind: 'follow', target, x: t.x, y: t.y, shared: -1 }, queue);
@@ -222,14 +228,14 @@ function workersOf(units: SimUnit[]): SimUnit[] {
 }
 const gatherersOf = (units: SimUnit[]): SimUnit[] => units.filter((u) => u.def.gatherPerSecond);
 
-function gather(w: World, units: SimUnit[], node: EntityId, queue: boolean): CommandResult {
+function gather(w: World, side: Side, units: SimUnit[], node: EntityId, queue: boolean): CommandResult {
   const n = w.nodes.get(node);
   if (!n || n.amount <= 0) return fail('invalidTarget', 'Nothing left to gather there.');
   const workers = gatherersOf(units);
   if (!workers.length) return fail('needWorker', 'Only Haulers and Scrap Haulers can gather.');
   if (n.resource === 'food') return fail('invalidTarget', 'Haulers have no use for crumbs.');
   if (n.flooded) return fail('flooded', 'That pile is under water.');
-  if (w.fogAt(n.x, n.y) === FOG_HIDDEN) return fail('notExplored', 'Scout that area first.');
+  if (w.fogAt(side, n.x, n.y) === FOG_HIDDEN) return fail('notExplored', 'Scout that area first.');
   if (!workers.some((u) => nodeReachable(w, u, n))) {
     const message = `${workers[0].def.plural} cannot reach that pile.`;
     w.orderFailed(workers, 'unreachable', message, n.x, n.y);
@@ -241,27 +247,27 @@ function gather(w: World, units: SimUnit[], node: EntityId, queue: boolean): Com
   return OK;
 }
 
-function returnCargo(w: World, units: SimUnit[], depot: EntityId | undefined, queue: boolean): CommandResult {
+function returnCargo(w: World, side: Side, units: SimUnit[], depot: EntityId | undefined, queue: boolean): CommandResult {
   const loaded = units.filter((u) => u.carrying && u.carrying.amount > 0);
   if (!loaded.length) return fail('noCargo', 'No cargo to deliver.');
   if (depot !== undefined) {
     const b = w.buildings.get(depot);
-    if (!b || b.dead || !b.def.dropOff || !isPlayerSide(b.faction)) return fail('invalidTarget', 'Cargo cannot be dropped off there.');
+    if (!b || b.dead || !b.def.dropOff || sideOf(b.faction) !== side.id) return fail('invalidTarget', 'Cargo cannot be dropped off there.');
     if (!b.complete) return fail('incomplete', `The ${b.def.name} is not finished yet.`);
     if (b.flooded) return fail('flooded', `The ${b.def.name} is under water.`);
-  } else if (!w.buildingList.some((b) => !b.dead && b.complete && b.def.dropOff && isPlayerSide(b.faction))) {
+  } else if (!w.buildingList.some((b) => !b.dead && b.complete && b.def.dropOff && sideOf(b.faction) === side.id)) {
     return fail('noDepot', 'There is no depot to deliver to.');
   }
   for (const u of loaded) giveOrder(w, u, { kind: 'return', depot, target: depot, shared: -1 }, queue);
   return OK;
 }
 
-function repair(w: World, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
+function repair(w: World, side: Side, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
   const unfinished = w.buildings.get(target)?.complete === false;
   const workers = units.filter((u) => u.def.buildSpeed || (u.def.mend && !unfinished));
   if (!workers.length) return fail('needWorker', unfinished ? 'Only Haulers and Toy Dozers can build.' : 'Only Haulers, Toy Dozers and Patch-Up Buggies can repair.');
   const t = w.target(target);
-  if (!t || !isPlayerSide(t.faction)) return fail('invalidTarget', 'That cannot be repaired.');
+  if (!t || sideOf(t.faction) !== side.id) return fail('invalidTarget', 'That cannot be repaired.');
   if (t.kind === 'unit' && !t.def.vehicle) return fail('invalidTarget', 'Only vehicles and buildings can be repaired.');
   if (t.hp >= t.maxHp && (t.kind === 'unit' || t.complete)) return fail('invalidTarget', `The ${t.def.name} is not damaged.`);
   const kind = t.kind === 'building' && !t.complete ? 'build' : 'repair';
@@ -269,12 +275,12 @@ function repair(w: World, units: SimUnit[], target: EntityId, queue: boolean): C
   return OK;
 }
 
-function build(w: World, units: SimUnit[], type: BuildingType, tx: number, ty: number, queue: boolean): CommandResult {
+function build(w: World, side: Side, units: SimUnit[], type: BuildingType, tx: number, ty: number, queue: boolean): CommandResult {
   const workers = workersOf(units);
   if (!workers.length) return fail('needWorker', 'Select a Hauler or a Toy Dozer to build.');
-  const why = buildProblem(w, type);
+  const why = buildProblem(w, type, side);
   if (why) return fail(why.code, why.message);
-  const check = checkPlacement(w, type, tx, ty);
+  const check = checkPlacement(w, type, tx, ty, side);
   if (!check.ok) return fail(check.code!, check.message!);
   const def = BUILDING_DEFS[type];
   const reachable = workers.some((u) => {
@@ -282,25 +288,25 @@ function build(w: World, units: SimUnit[], type: BuildingType, tx: number, ty: n
     return start >= 0 && w.nav.nearestInComponent(u.profile, w.nav.component(u.profile, start), tx + def.size / 2, ty + def.size / 2, def.size + 2) >= 0;
   });
   if (!reachable) return fail('unreachable', `${workers[0].def.plural} cannot reach that spot.`);
-  w.state.economy.plastic -= def.cost.plastic;
-  w.state.economy.power -= def.cost.power;
-  const b = w.createBuilding(type, 'player', tx, ty, false, null);
-  w.emit({ type: 'buildingPlaced', id: b.id, building: type, faction: 'player', x: b.x, y: b.y });
+  side.economy.plastic -= def.cost.plastic;
+  side.economy.power -= def.cost.power;
+  const b = w.createBuilding(type, side.id, tx, ty, false, null);
+  w.emit({ type: 'buildingPlaced', id: b.id, building: type, faction: side.id, x: b.x, y: b.y });
   for (const u of workers) giveOrder(w, u, { kind: 'build', target: b.id, x: b.x, y: b.y, shared: -1 }, queue);
   return { ok: true, entity: b.id };
 }
 
-function clear(w: World, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
+function clear(w: World, side: Side, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
   const dozers = units.filter((u) => u.def.digSpeed);
   if (!dozers.length) return fail('needWorker', 'Only a Toy Dozer can clear dirt.');
   const t = w.buildings.get(target);
-  if (!t || t.dead || !isDirt(t) || !buildingExplored(w, t)) return fail('invalidTarget', 'There is no dirt to clear there.');
+  if (!t || t.dead || !isDirt(t) || !buildingExplored(side, t)) return fail('invalidTarget', 'There is no dirt to clear there.');
   for (const u of dozers) giveOrder(w, u, { kind: 'clear', target, x: t.x, y: t.y, shared: -1 }, queue);
   return OK;
 }
 
-function placePad(w: World, units: SimUnit[], x: number, y: number, queue: boolean): CommandResult {
-  const layers = units.filter((u) => u.charges);
+function placePad(w: World, side: Side, units: SimUnit[], x: number, y: number, queue: boolean): CommandResult {
+  const layers = units.filter((u) => u.def.pads);
   if (!layers.length) return fail('needWorker', 'Only a Sticker-Layer carries sticker pads.');
   if (!Number.isFinite(x) || !Number.isFinite(y)) return fail('outOfBounds', 'That spot is off the map.');
   // Pads already promised count as used.
@@ -308,10 +314,10 @@ function placePad(w: World, units: SimUnit[], x: number, y: number, queue: boole
   const loaded = layers.filter((u) => free(u) > 0);
   if (!loaded.length) return fail('noCharges', 'Out of sticker pads. New ones are printed over time.');
   const k = w.nav.tileAt(x, y);
-  if (w.state.fog[k] === FOG_HIDDEN) return fail('notExplored', 'Scout that area first.');
+  if (side.fog[k] === FOG_HIDDEN) return fail('notExplored', 'Scout that area first.');
   if (w.nav.solid[k]) return fail('blockedByTerrain', 'A sticker pad needs open ground.');
   if (w.nav.flooded[k]) return fail('flooded', 'That ground is under water.');
-  const u = loaded.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a));
+  const u = loaded.reduce((a, b) => (hypot(b.x - x, b.y - y) < hypot(a.x - x, a.y - y) ? b : a));
   const spot = w.nav.nearestInComponent(u.profile, w.nav.component(u.profile, Math.max(0, w.nav.startNode(u.profile, u.x, u.y, 6))), x, y, 3);
   if (spot < 0) return fail('unreachable', 'There is no way to get there.');
   const px = w.nav.nodeX(u.profile, spot), py = w.nav.nodeY(u.profile, spot);
@@ -320,9 +326,36 @@ function placePad(w: World, units: SimUnit[], x: number, y: number, queue: boole
   return OK;
 }
 
+function placeMine(w: World, side: Side, units: SimUnit[], x: number, y: number, queue: boolean): CommandResult {
+  const layers = units.filter((u) => u.def.mines);
+  if (!layers.length) return fail('needWorker', 'Only Sweepers and Lieutenant Mold carry mines.');
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return fail('outOfBounds', 'That spot is off the map.');
+  const free = (u: SimUnit) => u.charges!.left - (queue ? u.orders.filter((o) => o.kind === 'mine').length : 0);
+  const loaded = layers.filter((u) => free(u) > 0);
+  if (!loaded.length) return fail('noCharges', 'Out of mines. New ones are assembled over time.');
+  const k = w.nav.tileAt(x, y);
+  if (side.fog[k] === FOG_HIDDEN) return fail('notExplored', 'Scout that area first.');
+  if (w.nav.solid[k]) return fail('blockedByTerrain', 'A mine needs open ground.');
+  if (w.nav.flooded[k]) return fail('flooded', 'That ground is under water.');
+  for (const m of w.mines.values()) if (m.faction === side.id && hypot(m.x - x, m.y - y) < MINE_GAP) return fail('blockedByUnit', 'Too close to another mine.');
+  const u = loaded.reduce((a, b) => (hypot(b.x - x, b.y - y) + b.orders.length * 6 < hypot(a.x - x, a.y - y) + a.orders.length * 6 ? b : a));
+  const spot = w.nav.nearestInComponent(u.profile, w.nav.component(u.profile, Math.max(0, w.nav.startNode(u.profile, u.x, u.y, 6))), x, y, 2);
+  if (spot < 0) return fail('unreachable', 'There is no way to get there.');
+  const exact = w.nav.circleFree(x, y, u.radius + 0.02);
+  giveOrder(w, u, { kind: 'mine', x: exact ? x : w.nav.nodeX(u.profile, spot), y: exact ? y : w.nav.nodeY(u.profile, spot), shared: -1 }, queue);
+  return OK;
+}
+
+function sweep(w: World, units: SimUnit[], x: number, y: number, queue: boolean): CommandResult {
+  const crew = units.filter((u) => u.def.mines);
+  if (!crew.length) return fail('needWorker', 'Only Sweepers and Lieutenant Mold can take mines apart.');
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return fail('outOfBounds', 'That spot is off the map.');
+  return moveGroup(w, crew, 'sweep', x, y, queue);
+}
+
 // --- placement and requirements ----------------------------------------------------
 
-export function checkPlacement(w: World, type: BuildingType, tx: number, ty: number): PlacementCheck {
+export function checkPlacement(w: World, type: BuildingType, tx: number, ty: number, side: Side = w.player): PlacementCheck {
   const def = BUILDING_DEFS[type];
   const size = def.size;
   const tiles = new Array<boolean>(size * size).fill(true);
@@ -346,7 +379,7 @@ export function checkPlacement(w: World, type: BuildingType, tx: number, ty: num
         continue;
       }
       const t = y * W + x;
-      if (w.state.fog[t] === FOG_HIDDEN) {
+      if (side.fog[t] === FOG_HIDDEN) {
         // Do not leak what lies in unexplored ground.
         problem(k, 8, 'notExplored', 'Scout that area first.');
         continue;
@@ -360,15 +393,16 @@ export function checkPlacement(w: World, type: BuildingType, tx: number, ty: num
     }
   }
   for (const n of w.nodes.values()) {
-    if (rectDistance(n.x, n.y, tx, ty, size) >= n.radius + 0.5 || w.fogAt(n.x, n.y) === FOG_HIDDEN) continue;
+    if (rectDistance(n.x, n.y, tx, ty, size) >= n.radius + 0.5 || w.fogAt(side, n.x, n.y) === FOG_HIDDEN) continue;
     for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) if (rectDistance(n.x, n.y, tx + i, ty + j, 1) < n.radius + 0.5) problem(j * size + i, 6, 'tooCloseToNode', 'Too close to a resource pile.');
   }
   for (const u of w.unitList) {
     if (u.dead || u.air) continue;
-    const foreign = u.faction === 'ants' ? u.spotted : u.stranded || !!u.convoy;
+    const enemy = foes(side.id, u);
+    const foreign = enemy ? spottedBy(side.id, u) : u.stranded || !!u.convoy;
     if (!foreign || rectDistance(u.x, u.y, tx, ty, size) >= u.radius) continue;
     const i = Math.max(0, Math.min(size - 1, Math.floor(u.x - tx))), j = Math.max(0, Math.min(size - 1, Math.floor(u.y - ty)));
-    problem(j * size + i, 2, 'blockedByUnit', u.faction === 'ants' ? 'Ants are in the way.' : 'A unit is in the way.');
+    problem(j * size + i, 2, 'blockedByUnit', u.faction === 'ants' ? 'Ants are in the way.' : enemy ? 'Enemy soldiers are in the way.' : 'A unit is in the way.');
   }
   return rank ? { ok: false, code, message, tiles } : { ok: true, tiles };
 }
@@ -378,136 +412,137 @@ interface Problem {
   message: string;
 }
 
-function missingRequirement(w: World, requires: readonly PlayerBuildingType[]): Problem | null {
+function missingRequirement(w: World, side: Side, requires: readonly PlayerBuildingType[]): Problem | null {
   for (const r of requires) {
-    if (w.buildingList.some((b) => !b.dead && b.complete && b.type === r && b.faction === 'player')) continue;
+    if (w.buildingList.some((b) => !b.dead && b.complete && b.type === r && b.faction === side.id)) continue;
     return { code: 'missingRequirement', message: `Requires ${article(BUILDING_DEFS[r].name)}.` };
   }
   return null;
 }
 
-/** Does the player own a finished building with this improvement? */
-export function hasUpgrade(w: World, id: UpgradeId): boolean {
-  return w.buildingList.some((b) => !b.dead && b.faction === 'player' && b.complete && b.upgrades.includes(id));
+/** Does this army own a finished building with this improvement? */
+export function hasUpgrade(w: World, side: Side, id: UpgradeId): boolean {
+  return w.buildingList.some((b) => !b.dead && b.faction === side.id && b.complete && b.upgrades.includes(id));
 }
 
-function missingUpgrade(w: World, id: UpgradeId | undefined): Problem | null {
-  if (!id || hasUpgrade(w, id)) return null;
+function missingUpgrade(w: World, side: Side, id: UpgradeId | undefined): Problem | null {
+  if (!id || hasUpgrade(w, side, id)) return null;
   const def = UPGRADE_DEFS[id];
   return { code: 'missingRequirement', message: `Requires the ${def.name} on a ${BUILDING_DEFS[def.building].name}.` };
 }
 
-function missingFunds(w: World, cost: { plastic: number; power: number }): Problem | null {
-  const e = w.state.economy;
+function missingFunds(side: Side, cost: { plastic: number; power: number }): Problem | null {
+  const e = side.economy;
   if (e.plastic < cost.plastic) return { code: 'noPlastic', message: `Not enough plastic: need ${Math.ceil(cost.plastic - e.plastic)} more.` };
   if (e.power < cost.power) return { code: 'noPower', message: `Not enough power: need ${Math.ceil(cost.power - e.power)} more.` };
   return null;
 }
 
-export function buildProblem(w: World, type: BuildingType): Problem | null {
+export function buildProblem(w: World, type: BuildingType, side: Side = w.player): Problem | null {
   const def = BUILDING_DEFS[type];
-  if (!def.constructible || !w.mission.rules.buildings.includes(type as PlayerBuildingType)) return { code: 'notAllowed', message: `The ${def.name} is not available in this mission.` };
-  return missingRequirement(w, def.requires) ?? missingUpgrade(w, def.requiresUpgrade) ?? missingFunds(w, def.cost);
+  if (!def.constructible || !side.buildings.includes(type as PlayerBuildingType)) return { code: 'notAllowed', message: `The ${def.name} is not available in this mission.` };
+  return missingRequirement(w, side, def.requires) ?? missingUpgrade(w, side, def.requiresUpgrade) ?? missingFunds(side, def.cost);
 }
 
-export function upgradeProblem(w: World, building: EntityId, id: UpgradeId): Problem | null {
+export function upgradeProblem(w: World, building: EntityId, id: UpgradeId, side: Side = w.player): Problem | null {
   const b = w.buildings.get(building);
-  if (!b || b.dead || b.faction !== 'player') return { code: 'invalidTarget', message: 'That building is gone.' };
+  if (!b || b.dead || b.faction !== side.id) return { code: 'invalidTarget', message: 'That building is gone.' };
   const def = UPGRADE_DEFS[id];
   if (def.building !== b.type) return { code: 'notAllowed', message: `The ${def.name} does not fit on this building.` };
-  if (!w.mission.rules.upgrades?.includes(id)) return { code: 'notAllowed', message: `The ${def.name} is not available in this mission.` };
+  if (!side.upgrades.includes(id)) return { code: 'notAllowed', message: `The ${def.name} is not available in this mission.` };
   if (b.upgrades.includes(id)) return { code: 'notAllowed', message: `The ${def.name} is already fitted.` };
   const other = def.excludes?.find((x) => b.upgrades.includes(x) || b.upgrading?.id === x);
   if (other) return { code: 'notAllowed', message: `This one was refitted as ${/^[AEIOU]/.test(UPGRADE_DEFS[other].name) ? 'an' : 'a'} ${UPGRADE_DEFS[other].name}.` };
   if (!b.complete) return { code: 'incomplete', message: `The ${buildingName(b)} is still under construction.` };
   if (b.upgrading) return { code: 'notReady', message: 'Another upgrade is being fitted.' };
   if (b.flooded) return { code: 'flooded', message: `The ${buildingName(b)} is under water.` };
-  return missingRequirement(w, def.requires) ?? missingUpgrade(w, def.requiresUpgrade) ?? missingFunds(w, def.cost);
+  return missingRequirement(w, side, def.requires) ?? missingUpgrade(w, side, def.requiresUpgrade) ?? missingFunds(side, def.cost);
 }
 
-export function supportProblem(w: World, id: SupportId): Problem | null {
+export function supportProblem(w: World, id: SupportId, side: Side = w.player): Problem | null {
   const def = SUPPORT_DEFS[id];
-  if (!w.mission.rules.support?.includes(id)) return { code: 'notAllowed', message: `The ${def.name} is not available in this mission.` };
-  const missing = missingUpgrade(w, def.requiresUpgrade);
+  if (!side.calls.includes(id)) return { code: 'notAllowed', message: `The ${def.name} is not available in this mission.` };
+  const missing = missingUpgrade(w, side, def.requiresUpgrade);
   if (missing) return missing;
-  const wait = Math.ceil(w.state.support[id]);
+  const wait = Math.ceil(side.support[id]);
   if (wait > 0) return { code: 'notReady', message: `Ready again in ${wait} seconds.` };
-  return missingFunds(w, def.cost);
+  return missingFunds(side, def.cost);
 }
 
-export function trainProblem(w: World, building: EntityId, unit: UnitType): Problem | null {
+export function trainProblem(w: World, building: EntityId, unit: UnitType, side: Side = w.player): Problem | null {
   const b = w.buildings.get(building);
-  if (!b || b.dead || b.faction !== 'player') return { code: 'invalidTarget', message: 'That building is gone.' };
+  if (!b || b.dead || b.faction !== side.id) return { code: 'invalidTarget', message: 'That building is gone.' };
   const def = UNIT_DEFS[unit];
   if (!(b.def.trains as readonly UnitType[]).includes(unit)) return { code: 'notAllowed', message: `The ${b.def.name} cannot train ${def.plural}.` };
-  if (!w.mission.rules.units.includes(unit as PlayerUnitType)) return { code: 'notAllowed', message: `${def.plural} are not available in this mission.` };
+  if (!side.units.includes(unit as PlayerUnitType)) return { code: 'notAllowed', message: `${def.plural} are not available in this mission.` };
   if (!b.complete) return { code: 'incomplete', message: `The ${b.def.name} is still under construction.` };
   if (b.flooded) return { code: 'flooded', message: `The ${b.def.name} is under water.` };
-  const missing = missingRequirement(w, def.requires) ?? missingUpgrade(w, def.requiresUpgrade);
+  const missing = missingRequirement(w, side, def.requires) ?? missingUpgrade(w, side, def.requiresUpgrade);
   if (missing) return missing;
+  if (def.hero && (w.unitList.some((u) => !u.dead && u.type === unit && u.faction === side.id) || w.buildingList.some((o) => !o.dead && o.faction === side.id && o.queue.some((q) => q.unit === unit)))) return { code: 'notAllowed', message: `${unitName(unit, side.id)} is already with us.` };
   if (b.queue.length >= MAX_QUEUE) return { code: 'queueFull', message: 'The training queue is full.' };
-  const cap = w.state.economy.unitCap;
-  if (livingPlayerUnits(w) + queuedUnits(w) >= cap) return { code: 'unitCap', message: `Unit limit reached (${cap}).` };
-  return missingFunds(w, def.cost);
+  const cap = side.economy.unitCap;
+  if (livingUnits(w, side) + queuedUnits(w, side) >= cap) return { code: 'unitCap', message: `Unit limit reached (${cap}).` };
+  return missingFunds(side, def.cost);
 }
 
 // --- production ----------------------------------------------------------------------
 
-function train(w: World, building: EntityId, unit: UnitType): CommandResult {
-  const why = trainProblem(w, building, unit);
+function train(w: World, side: Side, building: EntityId, unit: UnitType): CommandResult {
+  const why = trainProblem(w, building, unit, side);
   if (why) return fail(why.code, why.message);
   const b = w.buildings.get(building)!;
   const cost = UNIT_DEFS[unit].cost;
-  w.state.economy.plastic -= cost.plastic;
-  w.state.economy.power -= cost.power;
+  side.economy.plastic -= cost.plastic;
+  side.economy.power -= cost.power;
   b.queue.push({ unit, progress: 0, blocked: false });
   return OK;
 }
 
-function ownBuilding(w: World, id: EntityId): SimBuilding | null {
+function ownBuilding(w: World, side: Side, id: EntityId): SimBuilding | null {
   const b = w.buildings.get(id);
-  return b && !b.dead && b.faction === 'player' ? b : null;
+  return b && !b.dead && b.faction === side.id ? b : null;
 }
 
-function refund(w: World, cost: { plastic: number; power: number }, share: number): void {
-  w.state.economy.plastic += Math.floor(cost.plastic * share);
-  w.state.economy.power += Math.floor(cost.power * share);
+function refund(side: Side, cost: { plastic: number; power: number }, share: number): void {
+  side.economy.plastic += Math.floor(cost.plastic * share);
+  side.economy.power += Math.floor(cost.power * share);
 }
 
-function cancelTrain(w: World, building: EntityId, index: number): CommandResult {
-  const b = ownBuilding(w, building);
+function cancelTrain(w: World, side: Side, building: EntityId, index: number): CommandResult {
+  const b = ownBuilding(w, side, building);
   const item = b?.queue[index];
   if (!b || !item) return fail('invalidTarget', 'Nothing to cancel there.');
   b.queue.splice(index, 1);
-  refund(w, UNIT_DEFS[item.unit].cost, 1);
+  refund(side, UNIT_DEFS[item.unit].cost, 1);
   return OK;
 }
 
-function upgrade(w: World, building: EntityId, id: UpgradeId): CommandResult {
-  const why = upgradeProblem(w, building, id);
+function upgrade(w: World, side: Side, building: EntityId, id: UpgradeId): CommandResult {
+  const why = upgradeProblem(w, building, id, side);
   if (why) return fail(why.code, why.message);
   const b = w.buildings.get(building)!;
   const { cost } = UPGRADE_DEFS[id];
-  w.state.economy.plastic -= cost.plastic;
-  w.state.economy.power -= cost.power;
+  side.economy.plastic -= cost.plastic;
+  side.economy.power -= cost.power;
   b.upgrading = { id, progress: 0 };
-  w.emit({ type: 'upgradeStarted', id: b.id, upgrade: id, x: b.x, y: b.y });
+  w.emit({ type: 'upgradeStarted', id: b.id, faction: b.faction, upgrade: id, x: b.x, y: b.y });
   return OK;
 }
 
-function cancelUpgrade(w: World, building: EntityId): CommandResult {
-  const b = ownBuilding(w, building);
+function cancelUpgrade(w: World, side: Side, building: EntityId): CommandResult {
+  const b = ownBuilding(w, side, building);
   if (!b?.upgrading) return fail('invalidTarget', 'Nothing to cancel there.');
-  refund(w, UPGRADE_DEFS[b.upgrading.id].cost, 1);
+  refund(side, UPGRADE_DEFS[b.upgrading.id].cost, 1);
   b.upgrading = null;
   return OK;
 }
 
-function callSupport(w: World, id: SupportId, x: number, y: number): CommandResult {
-  const why = supportProblem(w, id);
+function callSupport(w: World, side: Side, id: SupportId, x: number, y: number): CommandResult {
+  const why = supportProblem(w, id, side);
   if (why) return fail(why.code, why.message);
   const def = SUPPORT_DEFS[id];
-  const post = w.buildingList.find((b) => !b.dead && b.faction === 'player' && b.complete && b.upgrades.includes(def.requiresUpgrade))!;
+  const post = w.buildingList.find((b) => !b.dead && b.faction === side.id && b.complete && b.upgrades.includes(def.requiresUpgrade))!;
   if (!def.targeted) {
     // Lands in the yard, on the south side where units come out.
     x = post.x;
@@ -515,16 +550,16 @@ function callSupport(w: World, id: SupportId, x: number, y: number): CommandResu
   } else if (!Number.isFinite(x) || !Number.isFinite(y)) return fail('outOfBounds', 'That spot is off the map.');
   x = Math.max(1, Math.min(w.nav.w - 1, x));
   y = Math.max(1, Math.min(w.nav.h - 1, y));
-  w.state.economy.plastic -= def.cost.plastic;
-  w.state.economy.power -= def.cost.power;
-  w.state.support[id] = def.cooldown;
-  w.deliveries.push({ support: id, x, y, tick: w.tick + seconds(def.delay) });
-  w.emit({ type: 'supportCalled', support: id, x, y, eta: def.delay });
+  side.economy.plastic -= def.cost.plastic;
+  side.economy.power -= def.cost.power;
+  side.support[id] = def.cooldown;
+  w.deliveries.push({ support: id, x, y, tick: w.tick + seconds(def.delay), side: side.id });
+  w.emit({ type: 'supportCalled', support: id, faction: side.id, x, y, eta: def.delay });
   return OK;
 }
 
-function setRally(w: World, building: EntityId, x: number, y: number, target: EntityId | null): CommandResult {
-  const b = ownBuilding(w, building);
+function setRally(w: World, side: Side, building: EntityId, x: number, y: number, target: EntityId | null): CommandResult {
+  const b = ownBuilding(w, side, building);
   if (!b) return fail('invalidTarget', 'That building is gone.');
   if (!b.def.trains.length) return fail('invalidTarget', `The ${b.def.name} does not train units.`);
   const n = target !== null ? w.nodes.get(target) : undefined;
@@ -537,14 +572,14 @@ function setRally(w: World, building: EntityId, x: number, y: number, target: En
   return OK;
 }
 
-function demolish(w: World, building: EntityId): CommandResult {
-  const b = ownBuilding(w, building);
+function demolish(w: World, side: Side, building: EntityId): CommandResult {
+  const b = ownBuilding(w, side, building);
   if (!b) return fail('invalidTarget', 'That building is gone.');
-  for (const item of b.queue) refund(w, UNIT_DEFS[item.unit].cost, 1);
+  for (const item of b.queue) refund(side, UNIT_DEFS[item.unit].cost, 1);
   b.queue.length = 0;
-  if (b.upgrading) refund(w, UPGRADE_DEFS[b.upgrading.id].cost, 1);
+  if (b.upgrading) refund(side, UPGRADE_DEFS[b.upgrading.id].cost, 1);
   b.upgrading = null;
-  refund(w, b.def.cost, b.complete ? 0.5 : 1);
+  refund(side, b.def.cost, b.complete ? 0.5 : 1);
   w.dismantle(b);
   return OK;
 }

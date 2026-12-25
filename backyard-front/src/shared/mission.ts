@@ -10,8 +10,10 @@ import type {
   SimState,
   SupportId,
   UnitType,
+  SideId,
   UpgradeId,
   Vec2,
+  ZoneOwner,
 } from './types';
 import type { Command, CommandResult, PlacementCheck } from './commands';
 import type { GameEvent, SimEvent } from './events';
@@ -39,10 +41,12 @@ export interface UnitSpawn {
   vulnerable?: boolean;
   /** Move along a fixed path; see ConvoyDef. */
   convoy?: ConvoyDef;
-  /** Ants only: stay near the spawn point and defend it. */
+  /** Ants and Tan soldiers: stay near the spawn point and defend it. */
   guard?: { radius: number };
-  /** Ants and allies: loop through these points until something is spotted. */
+  /** Ants, allies and the Tan army: loop through these points until something is spotted. */
   patrol?: Vec2[];
+  /** Tan army only: advance through these points, fighting whatever is met. */
+  march?: Vec2[];
   /** Allies only: go home after this many seconds on the map. */
   leaveAfter?: number;
   /** Ant Queen: her aura ends, and she goes below, once the player owns this zone. */
@@ -88,7 +92,7 @@ export interface ZoneDef {
   capturable?: boolean;
   /** Seconds for one side to take it from neutral. Default 8. */
   captureTime?: number;
-  owner?: 'player' | 'ants' | 'neutral';
+  owner?: ZoneOwner;
   /** Drawn on the ground and minimap. Default true. */
   visible?: boolean;
 }
@@ -152,6 +156,38 @@ export interface AntColonyDef {
   garrison?: AntMix;
   /** Each Spore Cap grows a Hollow Ant every so many seconds, up to `max` at a time. */
   sprouts?: { every: number; max: number };
+}
+
+/** The Tan army: what it starts with, what it may use, and who gives its orders. */
+export interface TanDef {
+  plastic: number;
+  power: number;
+  /** Default: the same as the player's. */
+  rules?: Partial<Pick<MissionRules, 'buildings' | 'units' | 'upgrades' | 'support' | 'unitCap'>>;
+  /** Leave out when a person or the script gives the orders. */
+  commander?: CommanderDef;
+}
+
+export type CommanderLevel = 'easy' | 'normal' | 'hard';
+
+export interface CommanderDef {
+  /** Omit to follow the chosen difficulty. */
+  level?: CommanderLevel;
+  /**
+   * 'full' runs a whole base: gathers, builds, trains, defends, attacks.
+   * 'garrison' only trains, repairs and holds its ground, with sorties.
+   */
+  style?: 'full' | 'garrison';
+  /** No attack before this time, in seconds. */
+  firstAttack?: number;
+  /** Seconds between attacks. */
+  interval?: number;
+  /** Fighters in the first attack, and how many more each time. */
+  size?: number;
+  growth?: number;
+  maxSize?: number;
+  /** What it likes to train; default is a sensible mix of what is allowed. */
+  mix?: PlayerUnitType[];
 }
 
 /** A machine on a fixed path that flattens everything under it. */
@@ -248,8 +284,8 @@ export type FailDef = { reason: string } & (
 export type TriggerCondition =
   | { kind: 'time'; at: number }
   | { kind: 'objective'; id: string; delay?: number }
-  | { kind: 'zoneEntered'; zone: string; by?: 'player' | 'ally' | 'ants'; tag?: string }
-  | { kind: 'zoneOwner'; zone: string; owner: 'player' | 'ants' | 'neutral' }
+  | { kind: 'zoneEntered'; zone: string; by?: 'player' | 'ally' | 'tan' | 'ants'; tag?: string }
+  | { kind: 'zoneOwner'; zone: string; owner: ZoneOwner }
   | { kind: 'destroyed'; tag: string }
   | { kind: 'waveDefeated'; wave: string }
   | { kind: 'rescued'; tag: string }
@@ -343,6 +379,8 @@ export interface MissionDef {
     nodes: NodeSpawn[];
   };
   zones: ZoneDef[];
+  /** The rival toy army, if it takes part. */
+  tan?: TanDef;
   ants: AntColonyDef;
   objectives: ObjectiveDef[];
   fail: FailDef[];
@@ -384,7 +422,7 @@ export interface Simulation {
   readonly terrain: TerrainGrid;
   readonly script: ScriptApi;
   /** Validates and applies immediately. Deterministic for equal call order. */
-  issue(command: Command): CommandResult;
+  issue(command: Command, side?: SideId): CommandResult;
   /** Pure check used by the placement ghost. */
   checkPlacement(building: BuildingType, tx: number, ty: number): PlacementCheck;
   /** Why the player cannot build/train this right now, or null if they can. */

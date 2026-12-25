@@ -18,8 +18,14 @@ export interface Vec2 {
   y: number;
 }
 
-/** 'ally' units are friendly but not under player control (convoys, relief). */
-export type Faction = 'player' | 'ally' | 'ants' | 'neutral';
+/**
+ * 'ally' units are friendly but not under player control (convoys, relief).
+ * 'tan' is the rival toy army: a full side with its own base and economy.
+ */
+export type Faction = 'player' | 'ally' | 'tan' | 'ants' | 'neutral';
+/** The two armies that own bases, spend plastic and give commands. */
+export type SideId = 'player' | 'tan';
+export type ZoneOwner = SideId | 'ants' | 'neutral';
 
 export type PlayerUnitType =
   | 'worker'
@@ -37,7 +43,16 @@ export type PlayerUnitType =
   | 'helicopter'
   | 'stickerLayer'
   | 'popbot'
-  | 'mortar';
+  | 'mortar'
+  | 'marksman'
+  | 'gunner'
+  | 'rocketeer'
+  | 'thumper'
+  | 'sweeper'
+  // Heroes: one of each at a time.
+  | 'sprue'
+  | 'dash'
+  | 'mold';
 export type AntUnitType =
   | 'antWorker'
   | 'antScout'
@@ -97,7 +112,8 @@ export type UnitActivity =
   | 'repairing'
   | 'healing'
   | 'clearing' // digging away a mound or filling in a tunnel
-  | 'laying' // putting down a sticker pad
+  | 'laying' // putting down a sticker pad or a mine
+  | 'sweeping' // taking an enemy mine apart
   | 'digging' // Tunneler going underground
   | 'retreating' // badly damaged helicopter falling back
   | 'stranded'; // neutral unit waiting to be found
@@ -117,6 +133,8 @@ export type OrderKind =
   | 'convoy'
   | 'clear'
   | 'pad'
+  | 'mine'
+  | 'sweep'
   | 'burst'
   | 'retreat'
   | 'leave';
@@ -157,7 +175,7 @@ export interface UnitState {
   lastAttackTick: number;
   /** Script tag from the mission definition (e.g. 'convoy', 'squad-a'). */
   tag: string | null;
-  /** Sticker pads left on a Sticker-Layer; null for everything else. */
+  /** Sticker pads left on a Sticker-Layer, or mines left on whoever lays them; null for everything else. */
   charges: { left: number; max: number } | null;
   /** Spitter that can also hit flying targets. */
   skyward: boolean;
@@ -231,6 +249,7 @@ export type EntityState = UnitState | BuildingState | NodeState;
 /** Adhesive pad on the ground. Every ant that steps on it uses up some glue. */
 export interface PadState {
   id: EntityId;
+  faction: Faction;
   x: number;
   y: number;
   radius: number;
@@ -239,6 +258,18 @@ export interface PadState {
   max: number;
   /** Seconds until it dries out by itself. */
   expires: number;
+}
+
+/** Snap-cap mine. Goes off under the first enemy that walks or rolls over it. */
+export interface MineState {
+  id: EntityId;
+  faction: SideId;
+  x: number;
+  y: number;
+  /** A moment after it was laid. */
+  armed: boolean;
+  /** Found by the other army. Its own side always knows. */
+  known: boolean;
 }
 
 /** Soil that is moving because something digs its way up. */
@@ -290,8 +321,11 @@ export interface ZoneState {
   radius: number;
   /** Capturable zones change owner when one side alone stands inside. */
   capturable: boolean;
-  owner: 'player' | 'ants' | 'neutral';
-  /** Capture meter, -1 (fully ants) .. 0 (neutral) .. +1 (fully player). */
+  owner: ZoneOwner;
+  /**
+   * Capture meter, -1 (fully the enemy's) .. 0 (neutral) .. +1 (fully player).
+   * The enemy is the Tan army where there is one, and the ants everywhere else.
+   */
   control: number;
   contested: boolean;
   /** Whether the renderer should draw it and the minimap should mark it. */
@@ -328,6 +362,14 @@ export interface MissionStats {
   buildingsLost: number;
 }
 
+/** Books, sight and rules of one toy army. */
+export interface SideView {
+  readonly economy: PlayerEconomy;
+  readonly stats: MissionStats;
+  readonly support: Readonly<Record<SupportId, number>>;
+  readonly fog: Uint8Array;
+}
+
 export const FOG_HIDDEN = 0;
 export const FOG_EXPLORED = 1;
 export const FOG_VISIBLE = 2;
@@ -345,6 +387,7 @@ export interface SimState {
   readonly stats: MissionStats;
   readonly waves: readonly UpcomingWave[];
   readonly pads: ReadonlyMap<EntityId, PadState>;
+  readonly mines: ReadonlyMap<EntityId, MineState>;
   readonly digs: readonly DigState[];
   /** Seconds until each support call is ready again (0 = ready). */
   readonly support: Readonly<Record<SupportId, number>>;
@@ -359,4 +402,6 @@ export interface SimState {
   /** 1 on tiles the mower has been over. */
   readonly mown: Uint8Array;
   readonly mownVersion: number;
+  /** The Tan army's side of things, where there is one. For result screens and tests, not for the HUD. */
+  readonly rival: SideView | null;
 }

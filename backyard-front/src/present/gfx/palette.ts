@@ -5,6 +5,7 @@ import type { Style } from './geo';
 export const FACTION_TINT: Record<Faction, [number, number, number]> = {
   player: hex('#7f9c38'),
   ally: hex('#d9b877'),
+  tan: hex('#c98a4b'),
   neutral: hex('#a5a9a2'),
   ants: [1, 1, 1],
 };

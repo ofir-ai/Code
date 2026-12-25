@@ -2,6 +2,7 @@ import type {
   AntBuildingType,
   AntUnitType,
   BuildingType,
+  Faction,
   NodeType,
   PlayerBuildingType,
   PlayerUnitType,
@@ -96,6 +97,14 @@ export interface UnitDef {
   digSpeed?: number;
   /** Sticker pads carried and how they behave. Times in seconds. */
   pads?: { max: number; refill: number; radius: number; life: number; catches: number; slow: number };
+  /** Mines carried. They are laid one at a time and hidden from the other army. Times in seconds. */
+  mines?: { max: number; refill: number };
+  /** Finds hidden mines within this many tiles. */
+  detects?: number;
+  /** One of a kind: only one on the field, and it gets its breath back out of a fight. */
+  hero?: { regen: number };
+  /** Soldiers of the same army this close hit harder. Several leaders do not add up. */
+  rally?: { radius: number; damage: number };
   /** Strengthens friends around it. */
   aura?: { radius: number; damageTaken: number; damageDealt: number; regen: number };
   /** Gets up again when it falls in the dark, at most `times` times. */
@@ -287,6 +296,62 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     weapon: { shot: 'foam', damage: 44, cooldown: 3.4, range: 12, minRange: 4.5, splash: 2.2, projectileSpeed: 8, vsBuilding: 2, indirect: true, slow: 1.2, cleans: true },
     vehicle: true, trainedAt: 'workshop', requires: ['power'], requiresUpgrade: 'gearworks', hotkey: 'C',
   },
+  marksman: {
+    name: 'Longshot', plural: 'Longshots', role: 'Sniper: single targets from afar',
+    description: 'Lies flat behind a drinking-straw rifle. Drops a soldier or a Biter with one or two shots from far away, but reloads slowly and folds when anything gets close.',
+    cost: { plastic: 100, power: 10 }, buildTime: 14, hp: 55, armor: 0, speed: 2.4, radius: 0.36, vision: 12,
+    weapon: { shot: 'snipe', damage: 62, cooldown: 3, range: 12, targets: 'both', vsAir: 0.6, vsHeavy: 0.8, vsBuilding: 0.2 },
+    vehicle: false, trainedAt: 'barracks', requires: ['depot'], requiresUpgrade: 'locker', hotkey: 'G',
+  },
+  gunner: {
+    name: 'Rattler', plural: 'Rattlers', role: 'Machine gunner: holds the line',
+    description: 'Drags a clattering drum gun on two legs. Mows down infantry and swarms, hardly scratches armour, and walks slowly.',
+    cost: { plastic: 120, power: 0 }, buildTime: 13, hp: 105, armor: 0, speed: 2.1, radius: 0.4, vision: 9,
+    weapon: { shot: 'mg', damage: 5, cooldown: 0.18, range: 7.2, vsHeavy: 0.6, vsBuilding: 0.5 },
+    vehicle: false, trainedAt: 'barracks', requires: ['depot'], requiresUpgrade: 'locker', hotkey: 'V',
+  },
+  rocketeer: {
+    name: 'Corker', plural: 'Corkers', role: 'Bazooka: cracks armour',
+    description: 'Fires a champagne cork from a cardboard tube. Made for tanks, Crushers and helicopters. Wasted on single soldiers.',
+    cost: { plastic: 110, power: 15 }, buildTime: 14, hp: 75, armor: 0, speed: 2.3, radius: 0.38, vision: 9,
+    weapon: { shot: 'rocket', damage: 46, cooldown: 2.6, range: 8, projectileSpeed: 14, splash: 0.6, targets: 'both', vsAir: 1.4, vsHeavy: 1.7, vsLight: 0.45, vsBuilding: 1.5 },
+    vehicle: false, trainedAt: 'barracks', requires: ['power'], requiresUpgrade: 'locker', hotkey: 'C',
+  },
+  thumper: {
+    name: 'Thumper', plural: 'Thumpers', role: 'Mortar soldier: long-range shelling',
+    description: 'Drops marbles into a tube and lets them rain down far away. Outranges every nest and tower, but cannot hit anything close by.',
+    cost: { plastic: 130, power: 20 }, buildTime: 16, hp: 60, armor: 0, speed: 1.9, radius: 0.4, vision: 9,
+    weapon: { shot: 'lob', damage: 34, cooldown: 3.6, range: 13, minRange: 5, splash: 1.9, projectileSpeed: 8.5, vsBuilding: 1.8, indirect: true },
+    vehicle: false, trainedAt: 'barracks', requires: ['power'], requiresUpgrade: 'locker', hotkey: 'Z',
+  },
+  sweeper: {
+    name: 'Sweeper', plural: 'Sweepers', role: 'Lays and clears mines',
+    description: 'Walks ahead with a bottle-cap detector, finds hidden snap-cap mines and takes them apart. Carries four mines to lay. Unarmed.',
+    cost: { plastic: 90, power: 0 }, buildTime: 11, hp: 85, armor: 0, speed: 2.6, radius: 0.36, vision: 8,
+    weapon: null, mines: { max: 4, refill: 22 }, detects: 7,
+    vehicle: false, trainedAt: 'barracks', requires: [], hotkey: 'X',
+  },
+  sprue: {
+    name: 'Sergeant Sprue', plural: 'Sergeant Sprue', role: 'Hero: leads from the front',
+    description: 'Tough as an uncut sprue. A fast, hard-hitting rifle, and every soldier near the Sergeant hits a quarter harder. Recovers out of a fight. Only one on the field.',
+    cost: { plastic: 260, power: 0 }, buildTime: 30, hp: 520, armor: 2, speed: 2.9, radius: 0.42, vision: 10,
+    weapon: { shot: 'rifle', damage: 21, cooldown: 0.5, range: 7, targets: 'both', vsAir: 0.6 }, hero: { regen: 5 }, rally: { radius: 6.5, damage: 1.25 },
+    vehicle: false, trainedAt: 'hq', requires: ['barracks'], hotkey: 'Z',
+  },
+  dash: {
+    name: 'Corporal Dash', plural: 'Corporal Dash', role: 'Hero: scout and sharpshooter',
+    description: 'Runs faster than a Skater can follow, sees almost as far as a Lookout Tower, spots hidden mines and rarely misses. Only one on the field.',
+    cost: { plastic: 240, power: 30 }, buildTime: 30, hp: 330, armor: 1, speed: 4.2, radius: 0.4, vision: 15,
+    weapon: { shot: 'snipe', damage: 84, cooldown: 2.3, range: 12, targets: 'both', vsAir: 0.8, vsHeavy: 0.9, vsBuilding: 0.25 }, hero: { regen: 5 }, detects: 6,
+    vehicle: false, trainedAt: 'hq', requires: ['barracks'], hotkey: 'X',
+  },
+  mold: {
+    name: 'Lieutenant Mold', plural: 'Lieutenant Mold', role: 'Hero: demolition',
+    description: 'Never without a bundle of corks. Heavy rockets for vehicles and walls, three mines in the backpack and a nose for those of others. Only one on the field.',
+    cost: { plastic: 260, power: 40 }, buildTime: 30, hp: 450, armor: 2, speed: 2.6, radius: 0.42, vision: 10,
+    weapon: { shot: 'rocket', damage: 60, cooldown: 2, range: 8.5, projectileSpeed: 14, splash: 1.4, targets: 'both', vsAir: 1.2, vsHeavy: 1.5, vsLight: 0.8, vsBuilding: 2.2 }, hero: { regen: 5 }, mines: { max: 3, refill: 30 }, detects: 6,
+    vehicle: false, trainedAt: 'hq', requires: ['barracks'], hotkey: 'C',
+  },
   antWorker: {
     name: 'Forager', plural: 'Foragers', role: 'Gathers food',
     description: 'Hauls crumbs back to the nest. Every load feeds the next raid.',
@@ -356,7 +421,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
   hq: {
     name: 'Command Post', role: 'Headquarters', description: 'Trains Haulers, assembles Scrap Haulers and Toy Dozers, and accepts cargo. Lose every Command Post and the mission is over.',
     cost: { plastic: 300, power: 0 }, buildTime: 35, hp: 2400, armor: 2, size: 4, vision: 11,
-    weapon: null, dropOff: true, trains: ['worker', 'scrapHauler', 'dozer'], requires: [], hotkey: 'H', constructible: true,
+    weapon: null, dropOff: true, trains: ['worker', 'scrapHauler', 'dozer', 'sprue', 'dash', 'mold'], requires: [], hotkey: 'H', constructible: true,
   },
   depot: {
     name: 'Depot', role: 'Drop-off point', description: 'Haulers and Scrap Haulers unload here. Place it next to broken toys to shorten the trip.',
@@ -366,7 +431,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
   barracks: {
     name: 'Barracks', role: 'Trains infantry', description: 'Trains Troopers, Skaters and Patchers. A Specialist Locker adds Lobbers and Sprayers.',
     cost: { plastic: 150, power: 0 }, buildTime: 20, hp: 950, armor: 1, size: 3, vision: 8,
-    weapon: null, dropOff: false, trains: ['trooper', 'scout', 'medic', 'lobber', 'sprayer'], requires: ['hq'], hotkey: 'B', constructible: true,
+    weapon: null, dropOff: false, trains: ['trooper', 'scout', 'medic', 'lobber', 'sprayer', 'marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper'], requires: ['hq'], hotkey: 'B', constructible: true,
   },
   power: {
     name: 'Battery Station', role: 'Generates power', description: 'Produces power over time for advanced units and structures.',
@@ -512,7 +577,9 @@ export const PLAYER_BUILD_MENU: PlayerBuildingType[] = [
 /** Everything that belongs to the army, armed or not. */
 export const COMBAT_UNITS: PlayerUnitType[] = [
   'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank', 'buggy', 'halftrack', 'helicopter', 'stickerLayer', 'popbot', 'mortar',
+  'marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper', 'sprue', 'dash', 'mold',
 ];
+export const HEROES: PlayerUnitType[] = ['sprue', 'dash', 'mold'];
 export const ANT_UNITS: AntUnitType[] = [
   'antWorker', 'antScout', 'antSoldier', 'antSpitter', 'antMajor', 'antTunneler', 'antGuard', 'antWinged', 'antQueen', 'antHollow',
 ];
@@ -520,6 +587,16 @@ export const ANT_BUILDINGS: AntBuildingType[] = ['nest', 'burrow', 'mound', 'tun
 export const UPGRADES = Object.keys(UPGRADE_DEFS) as UpgradeId[];
 export const SUPPORTS = Object.keys(SUPPORT_DEFS) as SupportId[];
 export const MAX_QUEUE = 6;
+/** What a snap-cap mine does. `reach` is how close a foot or a wheel has to come. */
+export const MINE = {
+  reach: 0.8,
+  /** Seconds from laying it until it is live. */
+  arm: 1.5,
+  /** Seconds a Sweeper needs to lay one, and to take one apart. */
+  lay: 1.4,
+  sweep: 1.8,
+  weapon: { shot: 'mine', damage: 115, cooldown: 1, range: 1, splash: 1.9, vsHeavy: 1.2, indirect: true, cleans: true } satisfies WeaponDef as WeaponDef,
+} as const;
 /** No more ants than this ever climb out of one Tunnel Exit. */
 export const TUNNEL_GROUP = 7;
 export const COVER_DAMAGE_MULTIPLIER = 0.6;
@@ -530,6 +607,11 @@ export const HEADLIGHT_RADIUS = 9;
 
 export const isAntUnit = (t: UnitType): t is AntUnitType => (ANT_UNITS as UnitType[]).includes(t);
 export const isAntBuilding = (t: BuildingType): t is AntBuildingType => (ANT_BUILDINGS as BuildingType[]).includes(t);
+
+/** The Tan army has its own three heroes in the same three moulds. */
+const TAN_HEROES: Partial<Record<UnitType, string>> = { sprue: 'Sergeant Rust', dash: 'Corporal Burr', mold: 'Lieutenant Flash' };
+/** What a unit is called, depending on whose it is. */
+export const unitName = (type: UnitType, faction: Faction): string => (faction === 'tan' ? TAN_HEROES[type] : undefined) ?? UNIT_DEFS[type].name;
 
 /** What a building is called right now, including refits. */
 export function buildingName(b: { type: BuildingType; upgrades?: readonly UpgradeId[] }): string {

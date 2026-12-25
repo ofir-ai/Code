@@ -1,8 +1,9 @@
+import { atan2, cos, hypot, sin } from '../shared/dmath';
 import { TUNNEL_GROUP, UNIT_DEFS } from '../shared/catalog';
 import type { AntMix, WaveDef } from '../shared/mission';
-import type { AntUnitType, DigState, Vec2 } from '../shared/types';
+import type { AntUnitType, DigState, Vec2, ZoneOwner } from '../shared/types';
 import { rouse } from './ants';
-import { isArmed, isPlayerSide, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
+import { isArmed, isArmy, isToySide, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
 import { assignSlots } from './formation';
 import { halt } from './movement';
 import type { SimHazard } from './hazards';
@@ -180,7 +181,8 @@ export class Colony {
   // --- waves -------------------------------------------------------------------
 
   private schedule(d: WaveDef, launch: number, round: number): void {
-    const growth = (d.repeat?.growth ?? 1) ** round;
+    let growth = 1;
+    for (let k = 0; k < round; k++) growth *= d.repeat?.growth ?? 1;
     const units: AntMix = {};
     for (const t of SPAWN_ORDER) if (d.units[t]) units[t] = Math.max(1, Math.round(d.units[t]! * growth));
     this.pending.push({
@@ -270,10 +272,10 @@ export class Colony {
     const r = UNIT_DEFS[type].radius;
     if (UNIT_DEFS[type].air) {
       const p = w.airSpot(x, y, r);
-      return w.createUnit(type, 'ants', p.x, p.y, source, { facing: Math.atan2(p.y - y, p.x - x) });
+      return w.createUnit(type, 'ants', p.x, p.y, source, { facing: atan2(p.y - y, p.x - x) });
     }
     const spot = w.freeSpot(x, y, r + 0.03, profile, [], 0, 16) ?? w.freeSpot(x, y, r * 0.6, profile, [], 0, 4) ?? this.anyOpenSpot(x, y, profile) ?? { x, y };
-    return w.createUnit(type, 'ants', spot.x, spot.y, source, { facing: Math.atan2(spot.y - y, spot.x - x) });
+    return w.createUnit(type, 'ants', spot.x, spot.y, source, { facing: atan2(spot.y - y, spot.x - x) });
   }
 
   private anyOpenSpot(x: number, y: number, profile: SimUnit['profile']): Vec2 | null {
@@ -318,8 +320,8 @@ export class Colony {
     let best = exits[0], bestS = Infinity;
     for (const p of exits) {
       let s = 0;
-      for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction) && isArmed(u) && Math.hypot(u.x - p.x, u.y - p.y) < 9) s++;
-      for (const b of w.buildingList) if (!b.dead && b.weapon && isPlayerSide(b.faction) && Math.hypot(b.x - p.x, b.y - p.y) < 9) s += 3;
+      for (const u of w.unitList) if (!u.dead && isToySide(u.faction) && isArmed(u) && hypot(u.x - p.x, u.y - p.y) < 9) s++;
+      for (const b of w.buildingList) if (!b.dead && b.weapon && isToySide(b.faction) && hypot(b.x - p.x, b.y - p.y) < 9) s += 3;
       if (s < bestS) {
         bestS = s;
         best = p;
@@ -336,7 +338,7 @@ export class Colony {
     for (let ty = cj - 4; ty <= cj + 4; ty++) {
       for (let tx = ci - 4; tx <= ci + 4; tx++) {
         if (tx < 2 || ty < 2 || tx + 3 >= nav.w || ty + 3 >= nav.h) continue;
-        const d = Math.hypot(tx + 1 - p.x, ty + 1 - p.y);
+        const d = hypot(tx + 1 - p.x, ty + 1 - p.y);
         if (d >= bestD) continue;
         const k = ty * nav.w + tx;
         if ([k, k + 1, k + nav.w, k + nav.w + 1].some((t) => nav.solid[t] || nav.flooded[t])) continue;
@@ -468,7 +470,7 @@ export class Colony {
   }
 
   private zoneAt(p: Vec2): { owner: string } | null {
-    for (const z of this.w.zones.values()) if (z.capturable && Math.hypot(z.x - p.x, z.y - p.y) <= z.radius) return z;
+    for (const z of this.w.zones.values()) if (z.capturable && hypot(z.x - p.x, z.y - p.y) <= z.radius) return z;
     return null;
   }
 
@@ -490,7 +492,7 @@ export class Colony {
       return goal;
     }
     const t = w.target(g.targetId);
-    if (t && (isPlayerSide(t.faction) || (t.kind === 'unit' && t.vulnerable))) {
+    if (t && (isToySide(t.faction) || (t.kind === 'unit' && t.vulnerable))) {
       goal.target = t;
       return goal;
     }
@@ -514,11 +516,11 @@ export class Colony {
     const { w } = this;
     const lead = w.unitList.find((u) => !u.dead && u.ant?.group === g);
     const x = lead ? lead.x : 0, y = lead ? lead.y : 0;
-    const ok = (t: Target) => !t.dead && (isPlayerSide(t.faction) || (t.kind === 'unit' && t.vulnerable)) && !g.givenUp.includes(t.id);
+    const ok = (t: Target) => !t.dead && (isToySide(t.faction) || (t.kind === 'unit' && t.vulnerable)) && !g.givenUp.includes(t.id);
     const closest = (list: readonly Target[]): Target | null => {
       let best: Target | null = null, bestD = Infinity;
       for (const t of list) {
-        const d = Math.hypot(t.x - x, t.y - y);
+        const d = hypot(t.x - x, t.y - y);
         if (ok(t) && d < bestD) {
           bestD = d;
           best = t;
@@ -527,7 +529,7 @@ export class Colony {
       return best;
     };
     if (g.target === 'hq') {
-      const hq = closest(w.buildingList.filter((b) => b.type === 'hq' && b.faction === 'player'));
+      const hq = closest(w.buildingList.filter((b) => b.type === 'hq' && isArmy(b.faction)));
       if (hq) return hq;
     } else if (g.target === 'gatherers') {
       const prey = this.exposedGatherer(x, y, g);
@@ -551,9 +553,9 @@ export class Colony {
     const { w } = this;
     let best: SimUnit | null = null, bestS = Infinity;
     for (const u of w.unitList) {
-      if (u.dead || u.faction !== 'player' || !u.def.gatherPerSecond || g.givenUp.includes(u.id)) continue;
-      let s = Math.hypot(u.x - x, u.y - y) * 0.25;
-      for (const v of w.unitList) if (!v.dead && isPlayerSide(v.faction) && isArmed(v) && Math.hypot(v.x - u.x, v.y - u.y) < 8) s += 1;
+      if (u.dead || !isArmy(u.faction) || !u.def.gatherPerSecond || g.givenUp.includes(u.id)) continue;
+      let s = hypot(u.x - x, u.y - y) * 0.25;
+      for (const v of w.unitList) if (!v.dead && isToySide(v.faction) && isArmed(v) && hypot(v.x - u.x, v.y - u.y) < 8) s += 1;
       if (s < bestS) {
         bestS = s;
         best = u;
@@ -590,7 +592,7 @@ export class Colony {
     if (!target) return;
     let source: SimBuilding | null = null, bestD = Infinity;
     for (const n of this.nests.values()) {
-      const d = Math.hypot(n.b.x - target.x, n.b.y - target.y);
+      const d = hypot(n.b.x - target.x, n.b.y - target.y);
       if (d < bestD) {
         bestD = d;
         source = n.b;
@@ -609,36 +611,36 @@ export class Colony {
   /** Bigger footprint, bigger raids. */
   private expansion(): number {
     const { w } = this;
-    const hqs = w.buildingList.filter((b) => b.type === 'hq' && b.faction === 'player');
+    const hqs = w.buildingList.filter((b) => b.type === 'hq' && isArmy(b.faction));
     let k = 1;
     for (const b of w.buildingList) {
-      if (b.faction !== 'player' || b.type === 'barricade' || b.type === 'hq') continue;
-      if (!hqs.some((h) => Math.hypot(h.x - b.x, h.y - b.y) < 15)) k += 0.08;
+      if (!isArmy(b.faction) || b.type === 'barricade' || b.type === 'hq') continue;
+      if (!hqs.some((h) => hypot(h.x - b.x, h.y - b.y) < 15)) k += 0.08;
     }
-    for (const z of w.zones.values()) if (z.capturable && z.owner === 'player') k += 0.12;
+    for (const z of w.zones.values()) if (z.capturable && isToyOwner(z.owner)) k += 0.12;
     return Math.min(1.7, k);
   }
 
   private raidTarget(): RaidTarget | null {
     const { w } = this;
     this.reports = this.reports.filter((r) => w.tick - r.tick < seconds(150));
-    const hqs = w.buildingList.filter((b) => b.type === 'hq' && b.faction === 'player');
-    const away = (x: number, y: number) => Math.min(2.5, hqs.reduce((d, h) => Math.min(d, Math.hypot(h.x - x, h.y - y)), 40) / 14);
+    const hqs = w.buildingList.filter((b) => b.type === 'hq' && isArmy(b.faction));
+    const away = (x: number, y: number) => Math.min(2.5, hqs.reduce((d, h) => Math.min(d, hypot(h.x - x, h.y - y)), 40) / 14);
     let best: RaidTarget | null = null, bestS = -Infinity;
     const consider = (x: number, y: number, value: number, id: number) => {
       let guard = 0;
-      for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction) && isArmed(u) && Math.hypot(u.x - x, u.y - y) < 10) guard += u.type === 'tank' ? 4 : u.type === 'halftrack' ? 3 : 1;
-      for (const b of w.buildingList) if (b.weapon && b.complete && isPlayerSide(b.faction) && Math.hypot(b.x - x, b.y - y) < 10) guard += 3;
+      for (const u of w.unitList) if (!u.dead && isToySide(u.faction) && isArmed(u) && hypot(u.x - x, u.y - y) < 10) guard += u.type === 'tank' ? 4 : u.type === 'halftrack' ? 3 : 1;
+      for (const b of w.buildingList) if (b.weapon && b.complete && isToySide(b.faction) && hypot(b.x - x, b.y - y) < 10) guard += 3;
       let s = value + away(x, y) * 1.5 - guard * 0.35 + w.rng.range(0, 1.6);
-      for (const r of this.reports) if (Math.hypot(r.x - x, r.y - y) < 13) s += 4;
+      for (const r of this.reports) if (hypot(r.x - x, r.y - y) < 13) s += 4;
       if (s > bestS) {
         bestS = s;
         best = { x, y, id };
       }
     };
-    for (const b of w.buildingList) if (!b.dead && isPlayerSide(b.faction) && b.type !== 'barricade') consider(b.x, b.y, TARGET_VALUE[b.type] ?? 1, b.id);
-    for (const u of w.unitList) if (!u.dead && u.def.gatherPerSecond && u.faction === 'player' && u.activity === 'gathering') consider(u.x, u.y, 2.5, u.id);
-    for (const z of w.zones.values()) if (z.capturable && z.owner !== 'ants') consider(z.x, z.y, z.owner === 'player' ? 4 : 2, 0);
+    for (const b of w.buildingList) if (!b.dead && isToySide(b.faction) && b.type !== 'barricade') consider(b.x, b.y, TARGET_VALUE[b.type] ?? 1, b.id);
+    for (const u of w.unitList) if (!u.dead && u.def.gatherPerSecond && isArmy(u.faction) && u.activity === 'gathering') consider(u.x, u.y, 2.5, u.id);
+    for (const z of w.zones.values()) if (z.capturable && z.owner !== 'ants') consider(z.x, z.y, isToyOwner(z.owner) ? 4 : 2, 0);
     if (this.reports.length && !best) best = { x: this.reports[0].x, y: this.reports[0].y, id: 0 };
     this.reports.length = 0;
     return best;
@@ -672,8 +674,8 @@ export class Colony {
     const door = type === 'antGuard';
     a.leash = b.size / 2 + (door ? 2.5 : 6);
     const ang = door ? this.towardPlayer(b) + this.w.rng.range(-0.7, 0.7) : this.w.rng.range(0, Math.PI * 2);
-    a.homeX = b.x + Math.cos(ang) * (b.size / 2 + (door ? 1.3 : 2));
-    a.homeY = b.y + Math.sin(ang) * (b.size / 2 + (door ? 1.3 : 2));
+    a.homeX = b.x + cos(ang) * (b.size / 2 + (door ? 1.3 : 2));
+    a.homeY = b.y + sin(ang) * (b.size / 2 + (door ? 1.3 : 2));
     if (door) u.facing = u.prevFacing = u.aim = ang;
     if (!this.w.nav.circleFree(a.homeX, a.homeY, u.radius)) {
       a.homeX = u.x;
@@ -684,13 +686,13 @@ export class Colony {
   private towardPlayer(b: SimBuilding): number {
     let x = this.w.nav.w / 2, y = this.w.nav.h / 2, bestD = Infinity;
     for (const o of this.w.buildingList) {
-      const d = Math.hypot(o.x - b.x, o.y - b.y);
-      if (o.dead || o.faction !== 'player' || d >= bestD) continue;
+      const d = hypot(o.x - b.x, o.y - b.y);
+      if (o.dead || !isArmy(o.faction) || d >= bestD) continue;
       bestD = d;
       x = o.x;
       y = o.y;
     }
-    return Math.atan2(y - b.y, x - b.x);
+    return atan2(y - b.y, x - b.x);
   }
 
   private addForager(b: SimBuilding): void {
@@ -739,7 +741,7 @@ export class Colony {
     if (!route.length) return;
     let home: SimBuilding | null = null, bestD = Infinity;
     for (const n of this.nests.values()) {
-      const d = Math.hypot(n.b.x - route[0].x, n.b.y - route[0].y);
+      const d = hypot(n.b.x - route[0].x, n.b.y - route[0].y);
       if (d < bestD) {
         bestD = d;
         home = n.b;
@@ -757,6 +759,8 @@ export class Colony {
     halt(u);
   }
 }
+
+const isToyOwner = (o: ZoneOwner): boolean => o === 'player' || o === 'tan';
 
 function isPoint(t: AntGroup['target']): t is Vec2 {
   return typeof t === 'object' && 'x' in t;

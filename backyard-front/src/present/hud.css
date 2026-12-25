@@ -245,6 +245,7 @@
 .h-zone small { font-size: 0.93em; font-weight: 500; color: #d6dcc0; line-height: 1.15; }
 .h-zone small:empty { display: none; }
 .h-zone[data-owner='player'] { box-shadow: inset 0 -0.18em 0 #a6e05a; }
+.h-zone[data-owner='tan'] { box-shadow: inset 0 -0.18em 0 #ffa04a; }
 .h-zone[data-owner='ants'] { box-shadow: inset 0 -0.18em 0 #ff5b42; }
 .h-zone[data-owner='goal'] { box-shadow: inset 0 -0.18em 0 #ffb82e; }
 .h-outcome { position: absolute; left: 0; right: 0; top: 30%; padding: 1em 2em 1.2em; display: grid; justify-items: center; gap: 0.15em; background: rgba(29, 36, 20, 0.88); animation: open 0.35s cubic-bezier(0.2, 1.2, 0.4, 1); }

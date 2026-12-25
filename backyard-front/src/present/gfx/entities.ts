@@ -9,6 +9,7 @@ import { fogAt } from './fog';
 import type { Lamp } from './lamps';
 import { Instance, ModelBatch, composeMatrix } from './material';
 import { TOWER_DECK, stickerPad, towerLink } from './models-defences';
+import { mineModel } from './models-soldiers';
 import { FACTION_TINT } from './palette';
 import type { ViewRect } from './scenery';
 import type { WorldUniforms } from './world';
@@ -27,6 +28,13 @@ const MUZZLE: Partial<Record<UnitType | BuildingType, [number, number]>> = {
   halftrack: [0.44, 1.29],
   helicopter: [0.8, 0.24],
   mortar: [0.42, 1.42],
+  marksman: [1.45, 0.86],
+  gunner: [1.1, 0.78],
+  rocketeer: [0.72, 1.18],
+  thumper: [0.62, 0.95],
+  sprue: [1.27, 1.32],
+  dash: [1.35, 1.24],
+  mold: [1.12, 1.02],
   tower: [0.78, TOWER_DECK],
   bunker: [1.04, 0.84],
 };
@@ -37,6 +45,7 @@ const REFIT_MUZZLE: Partial<Record<UpgradeId, [number, number]>> = { arcCoil: [0
 export const UNIT_HEIGHT: Record<UnitType, number> = {
   worker: 1.65, trooper: 1.6, scout: 1.6, medic: 1.65, lobber: 1.9, sprayer: 1.65, tank: 1.7, truck: 1.5,
   scrapHauler: 1.7, dozer: 1.75, buggy: 1.75, halftrack: 1.6, helicopter: 1.5, stickerLayer: 1.4, popbot: 1.0, mortar: 1.65,
+  marksman: 1.4, gunner: 1.6, rocketeer: 1.65, thumper: 1.5, sweeper: 1.65, sprue: 2.1, dash: 1.95, mold: 2.05,
   antWorker: 0.75, antScout: 0.9, antSoldier: 0.95, antSpitter: 1.0, antMajor: 1.6, antTunneler: 1.0, antGuard: 1.55, antWinged: 0.9, antQueen: 2.0, antHollow: 1.15,
 };
 
@@ -106,6 +115,7 @@ interface Memory {
 const TOY_CHUNKS: Record<Faction, readonly (readonly [number, number, number])[]> = {
   player: [[0.2, 0.32, 0.045], [0.13, 0.21, 0.03], [0.28, 0.4, 0.08]],
   ally: [[0.69, 0.48, 0.18], [0.5, 0.34, 0.12]],
+  tan: [[0.58, 0.27, 0.075], [0.4, 0.18, 0.05], [0.68, 0.36, 0.13]],
   neutral: [[0.38, 0.4, 0.36]],
   ants: [[0.16, 0.03, 0.015], [0.07, 0.015, 0.01]],
 };
@@ -126,7 +136,7 @@ const RUBBLE: Partial<Record<BuildingType, readonly (readonly [number, number, n
   heartcap: [[0.15, 0.02, 0.035], [0.62, 0.52, 0.36], [1.2, 0.16, 0.07]],
 };
 
-const ACTIVE_WORK = new Set(['gathering', 'building', 'repairing', 'healing', 'clearing', 'laying']);
+const ACTIVE_WORK = new Set(['gathering', 'building', 'repairing', 'healing', 'clearing', 'laying', 'sweeping']);
 const SOIL: readonly (readonly [number, number, number])[] = [[0.25, 0.115, 0.04], [0.33, 0.17, 0.07], [0.15, 0.07, 0.03]];
 /** Seconds a shot-down flyer takes to reach the ground. */
 const FALL_TIME = 0.75;
@@ -289,6 +299,7 @@ export class EntityView {
         this.effects.dust(e.x, e.y, 12, 0.6);
         break;
       case 'upgradeCompleted': {
+        if (e.faction !== 'player' && !seen(e.x, e.y)) break;
         const size = state.buildings.get(e.id)?.size ?? 2;
         this.effects.dust(e.x, e.y, 10, 0.45, undefined, 2.2);
         this.effects.ring(e.x, this.ground(e.x, e.y) + 1.6, e.y, size * 1.0, [1.3, 0.95, 0.25], 0.6);
@@ -307,6 +318,15 @@ export class EntityView {
         break;
       case 'padSpent':
         this.effects.shatter(e.x, this.ground(e.x, e.y) + 0.1, e.y, 5, [[0.9, 0.66, 0.07], [0.8, 0.76, 0.66]], 0.14, 1.6);
+        break;
+      case 'minePlaced':
+        if (e.faction === 'player') this.effects.dust(e.x, e.y, 5, 0.25);
+        break;
+      case 'mineFound':
+        if (e.faction !== 'player') this.effects.ring(e.x, this.ground(e.x, e.y) + 0.2, e.y, 1.6, [1.8, 0.4, 0.2], 0.5);
+        break;
+      case 'mineCleared':
+        if (e.faction === 'player' ? seen(e.x, e.y) : true) this.effects.shatter(e.x, this.ground(e.x, e.y) + 0.15, e.y, 5, TOY_CHUNKS[e.faction], 0.12, 1.8);
         break;
       case 'soilDisturbed':
         this.effects.dust(e.x, e.y, 6, 0.4);
@@ -363,7 +383,7 @@ export class EntityView {
         if (seen(e.x, e.y)) this.effects.impact(e.shot, e.x, e.y, e.splash);
         break;
       case 'resourceDelivered':
-        this.effects.shatter(e.x, this.ground(e.x, e.y) + 0.7, e.y, 3, e.resource === 'power' ? [[0.55, 0.17, 0.04]] : [[0.58, 0.04, 0.02], [0.8, 0.45, 0.02], [0.03, 0.21, 0.52]], 0.16, 1.6);
+        if (seen(e.x, e.y)) this.effects.shatter(e.x, this.ground(e.x, e.y) + 0.7, e.y, 3, e.resource === 'power' ? [[0.55, 0.17, 0.04]] : [[0.58, 0.04, 0.02], [0.8, 0.45, 0.02], [0.03, 0.21, 0.52]], 0.16, 1.6);
         break;
     }
   }
@@ -415,6 +435,7 @@ export class EntityView {
     this.drawMemories(inView);
     for (const n of state.nodes.values()) this.drawNode(n, inView);
     this.drawPads(inView);
+    this.drawMines(inView, emit);
     this.drawDigs(inView, emit);
 
     let k = 0;
@@ -636,7 +657,9 @@ export class EntityView {
     } else if (u.activity === 'clearing') {
       this.effects.shatter(fx, h + 0.3, fy, 3, SOIL, 0.17, 2.6);
       this.effects.dust(fx, fy, 2, 0.4);
-    } else if (u.activity === 'laying') this.effects.emit({ x: x - Math.cos(u.facing) * 0.9, y: this.ground(x, y) + 0.25, z: y - Math.sin(u.facing) * 0.9, vy: 0.4, life: 0.4, size: 0.16, color: [1.0, 0.8, 0.2], shape: 4, add: 0.5 });
+    } else if (u.activity === 'laying' && !UNIT_DEFS[u.type].vehicle) this.effects.dust(fx, fy, 2, 0.22);
+    else if (u.activity === 'sweeping') this.effects.sparks(fx, h + 0.15, fy, 3, [1.4, 0.9, 0.3], 1.2);
+    else if (u.activity === 'laying') this.effects.emit({ x: x - Math.cos(u.facing) * 0.9, y: this.ground(x, y) + 0.25, z: y - Math.sin(u.facing) * 0.9, vy: 0.4, life: 0.4, size: 0.16, color: [1.0, 0.8, 0.2], shape: 4, add: 0.5 });
     else if (u.activity === 'gathering') this.effects.shatter(fx, h + 0.5, fy, 1, [[0.58, 0.04, 0.02], [0.8, 0.45, 0.02], [0.03, 0.21, 0.52]].slice(Math.floor(Math.random() * 3)) as [number, number, number][], 0.09, 1.8);
     else if (u.activity === 'healing') {
       const t = u.target !== null ? this.visuals.get(u.target) : undefined;
@@ -744,6 +767,24 @@ export class EntityView {
       const s = p.radius * (0.72 + 0.28 * worn);
       const batch = this.batch('fx:pad', () => new ModelBatch(cachedModel('fx:pad', stickerPad), this.world, { capacity: 8, castShadow: false }));
       batch.push(composeMatrix(m, p.x, this.ground(p.x, p.y) + 0.03, p.y, 0, 0, 0, s, 1, s), inst);
+    }
+  }
+
+  /** Own mines and those of others that a Sweeper has found. */
+  private drawMines(inView: (x: number, y: number, r: number) => boolean, emit: boolean): void {
+    const { inst, m } = this;
+    for (const p of this.session.state.mines.values()) {
+      if ((p.faction !== 'player' && !p.known) || !inView(p.x, p.y, 1)) continue;
+      const tint = FACTION_TINT[p.faction];
+      inst.reset();
+      inst.r = tint[0];
+      inst.g = tint[1];
+      inst.b = tint[2];
+      inst.opacity = p.armed ? 1 : 0.6;
+      if (p.faction !== 'player') inst.flash = 0.25 + 0.25 * Math.sin(this.time * 6 + p.id);
+      const batch = this.batch('fx:mine', () => new ModelBatch(cachedModel('fx:mine', mineModel), this.world, { capacity: 8 }));
+      batch.push(composeMatrix(m, p.x, this.ground(p.x, p.y) + 0.01, p.y, p.id * 1.3), inst);
+      if (emit && p.armed && Math.sin(this.time * 2.4 + p.id) > 0.93) this.effects.emit({ x: p.x, y: this.ground(p.x, p.y) + 0.26, z: p.y, life: 0.3, size: 0.22, color: [2, 0.35, 0.2], add: 1 });
     }
   }
 
@@ -927,7 +968,7 @@ export class EntityView {
     for (const b of this.session.state.buildings.values()) {
       if (b.type === 'sporecap' && this.memories.has(b.id)) out.push({ x: b.x, y: b.y, radius: 6, color: '#58a840', strength: 0.4 + 0.35 * (this.blooms.get(b.id) ?? 0) });
       if (b.type === 'heartcap' && this.memories.has(b.id)) out.push({ x: b.x, y: b.y, radius: 9, color: '#e0432e', strength: 0.45 + 0.4 * heartbeat(this.time, 1 + (1 - b.hp / b.maxHp) * 0.8) });
-      if (!b.complete || b.faction === 'ants') continue;
+      if (!b.complete || b.faction === 'ants' || (b.faction === 'tan' && this.buildingFog(b) !== FOG_VISIBLE)) continue;
       switch (b.type) {
         case 'lightpost':
           out.push({ x: b.x, y: b.y, radius: 13, color: '#ffe2a6', strength: 0.95 });

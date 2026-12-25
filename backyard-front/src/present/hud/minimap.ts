@@ -1,7 +1,10 @@
 import { UNIT_DEFS, isAntBuilding } from '../../shared/catalog';
 import { SURFACES, SURFACE_DEFS, type Surface, type TerrainGrid } from '../../shared/terrain';
-import { FOG_VISIBLE, type BuildingType, type SimState, type UnitState } from '../../shared/types';
+import { FOG_VISIBLE, type BuildingType, type Faction, type SimState, type UnitState } from '../../shared/types';
 import type { Point } from '../input/selection';
+
+/** The other toy army. */
+const TAN = '#ffa04a';
 
 /** Fits a map into a square panel and converts both ways. */
 export class MinimapTransform {
@@ -41,7 +44,7 @@ export interface MinimapInput {
   corners: readonly Point[];
   selected(id: number): boolean;
   unitVisible(u: UnitState): boolean;
-  remembered: Iterable<{ type: BuildingType; x: number; y: number; size: number }>;
+  remembered: Iterable<{ type: BuildingType; faction: Faction; x: number; y: number; size: number }>;
   markers: readonly Point[];
 }
 
@@ -187,7 +190,7 @@ export class Minimap {
 
     for (const z of state.zones.values()) {
       if (!z.visible) continue;
-      g.strokeStyle = !z.capturable ? '#ffb82e' : z.owner === 'player' ? '#a6e05a' : z.owner === 'ants' ? '#ff5b42' : '#f1e9d2';
+      g.strokeStyle = !z.capturable ? '#ffb82e' : z.owner === 'player' ? '#a6e05a' : z.owner === 'neutral' ? '#f1e9d2' : '#ff5b42';
       g.lineWidth = Math.max(1.2, S / 150);
       g.setLineDash(z.capturable ? [] : [3, 3]);
       g.beginPath();
@@ -220,14 +223,21 @@ export class Minimap {
       g.fillRect(t.ox + x * k - s / 2, t.oy + y * k - s / 2, s, s);
     };
     for (const z of state.hazards) this.lane(g, z);
-    for (const m of input.remembered) square(m.x, m.y, m.size, isAntBuilding(m.type) ? '#e8432c' : '#d8d4c4');
+    for (const m of input.remembered) square(m.x, m.y, m.size, isAntBuilding(m.type) ? '#e8432c' : m.faction === 'tan' ? TAN : '#d8d4c4');
     for (const b of state.buildings.values())
       if (b.faction === 'player' || b.faction === 'ally') square(b.x, b.y, b.size, input.selected(b.id) ? '#ffffff' : b.faction === 'player' ? '#a6e05a' : '#f0d18a');
     for (const u of state.units.values()) {
       if (!input.unitVisible(u)) continue;
-      g.fillStyle = input.selected(u.id) ? '#ffffff' : u.faction === 'player' ? '#c4f27a' : u.faction === 'ants' ? '#ff5b42' : u.faction === 'ally' ? '#f0d18a' : '#d8d4c4';
+      g.fillStyle = input.selected(u.id) ? '#ffffff' : u.faction === 'player' ? '#c4f27a' : u.faction === 'ants' ? '#ff5b42' : u.faction === 'tan' ? TAN : u.faction === 'ally' ? '#f0d18a' : '#d8d4c4';
       const s = UNIT_DEFS[u.type].radius >= 0.6 ? dot * 1.5 : dot;
       g.fillRect(t.ox + u.x * k - s / 2, t.oy + u.y * k - s / 2, s, s);
+    }
+    for (const m of state.mines.values()) {
+      if (m.faction !== 'player' && !m.known) continue;
+      g.fillStyle = m.faction === 'player' ? '#a6e05a' : '#ff5b42';
+      g.beginPath();
+      g.arc(t.ox + m.x * k, t.oy + m.y * k, Math.max(1.1, dot * 0.42), 0, 7);
+      g.fill();
     }
     const on = 0.5 + 0.5 * Math.sin(this.blink * 5);
     for (const z of state.hazards) {

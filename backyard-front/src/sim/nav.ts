@@ -1,3 +1,4 @@
+import { hypot } from '../shared/dmath';
 import type { TerrainGrid } from '../shared/terrain';
 
 /**
@@ -281,7 +282,7 @@ export class Nav {
   /** Straight walk without touching solids or terrain slower than maxCost. */
   clearLine(profile: Profile, ax: number, ay: number, bx: number, by: number, r: number, maxCost: number): boolean {
     const dx = bx - ax, dy = by - ay;
-    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.35));
+    const steps = Math.max(1, Math.ceil(hypot(dx, dy) / 0.35));
     const cost = this.cost[profile];
     for (let s = 1; s <= steps; s++) {
       const x = ax + (dx * s) / steps, y = ay + (dy * s) / steps;
@@ -305,7 +306,7 @@ export class Nav {
           if (i < 1 || j < 1 || i >= this.w - 1 || j >= this.h - 1) continue;
           const n = j * this.w + i;
           if (!cost[n] || this.solidNode(profile, n)) continue;
-          const d = Math.hypot(this.nodeX(profile, n) - x, this.nodeY(profile, n) - y);
+          const d = hypot(this.nodeX(profile, n) - x, this.nodeY(profile, n) - y);
           if (d < bestD) {
             bestD = d;
             best = n;
@@ -379,7 +380,7 @@ export class Nav {
           if (i < 1 || i >= this.w - 1) continue;
           const n = j * this.w + i;
           if (labels[n] !== comp || this.solidNode(profile, n)) continue;
-          const d = Math.hypot(this.nodeX(profile, n) - x, this.nodeY(profile, n) - y);
+          const d = hypot(this.nodeX(profile, n) - x, this.nodeY(profile, n) - y);
           if (d < bestD) {
             bestD = d;
             best = n;
@@ -571,7 +572,7 @@ export class Nav {
     }
     // Squeezed against a corner: line up with the own node first.
     const ox = this.nodeX(profile, start), oy = this.nodeY(profile, start);
-    if (trail.length === 1 || Math.hypot(ox - x, oy - y) > 0.12) {
+    if (trail.length === 1 || hypot(ox - x, oy - y) > 0.12) {
       out.x = ox;
       out.y = oy;
     } else {

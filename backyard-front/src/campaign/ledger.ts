@@ -1,3 +1,4 @@
+import { hypot, sq } from '../shared/dmath';
 import type { SimEvent } from '../shared/events';
 import type { MissionDef } from '../shared/mission';
 import type { BuildingState, EntityId, SimState, UnitState, UpgradeId } from '../shared/types';
@@ -81,6 +82,7 @@ export class Ledger {
           this.fitted.delete(e.id);
           break;
         case 'upgradeCompleted': {
+          if (e.faction !== 'player') break;
           let set = this.fitted.get(e.id);
           if (!set) this.fitted.set(e.id, (set = new Set()));
           set.add(e.upgrade);
@@ -132,7 +134,7 @@ export class Ledger {
       const tag = this.state.units.get(e.worker)?.tag;
       if (tag) this.crumbs.set(tag, (this.crumbs.get(tag) ?? 0) + e.amount);
     }
-    if ((depot && depot.faction === 'ants') || e.resource === 'food') return;
+    if ((depot && (depot.faction === 'ants' || depot.faction === 'tan')) || e.faction === 'tan' || e.resource === 'food') return;
     this.deliveries.push({ resource: e.resource, amount: e.amount, x: depot?.x ?? e.x, y: depot?.y ?? e.y, tag: depot?.tag ?? null });
   }
 
@@ -146,7 +148,7 @@ export class Ledger {
     let sum = 0;
     for (const d of this.deliveries) {
       if (d.resource !== resource) continue;
-      if (zone ? Math.hypot(d.x - zone.x, d.y - zone.y) <= zone.radius : d.tag === place) sum += d.amount;
+      if (zone ? hypot(d.x - zone.x, d.y - zone.y) <= zone.radius : d.tag === place) sum += d.amount;
     }
     return sum;
   }
@@ -170,7 +172,7 @@ export class Ledger {
 
   inZone(p: { x: number; y: number }, zoneId: string): boolean {
     const z = this.zoneCentres.get(zoneId);
-    return !!z && (p.x - z.x) ** 2 + (p.y - z.y) ** 2 <= z.radius ** 2;
+    return !!z && sq(p.x - z.x) + sq(p.y - z.y) <= sq(z.radius);
   }
 
   zone(id: string): { x: number; y: number; radius: number } | undefined {

@@ -171,5 +171,5 @@ export function allCombatUnits(state: SimState): EntityId[] {
   return out;
 }
 
-export const isEnemy = (e: { faction: string }): boolean => e.faction === 'ants';
+export const isEnemy = (e: { faction: string }): boolean => e.faction === 'ants' || e.faction === 'tan';
 export const isAnt = (u: UnitState): boolean => isAntUnit(u.type);

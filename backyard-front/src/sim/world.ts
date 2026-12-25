@@ -1,3 +1,4 @@
+import { cos, hypot, sin } from '../shared/dmath';
 import { BUILDING_DEFS, NODE_DEFS, SUPPORTS, UNIT_DEFS, UPGRADE_DEFS, buildingWeapon, isAntBuilding, isAntUnit } from '../shared/catalog';
 import type { SimEvent } from '../shared/events';
 import type { BuildingSpawn, Difficulty, MissionDef, NodeSpawn, SimOptions, UnitSpawn, ZoneDef } from '../shared/mission';
@@ -10,11 +11,16 @@ import {
   type BuildingType,
   type DigState,
   type EntityId,
+  type MineState,
   type Faction,
   type MissionStats,
   type NodeState,
   type PadState,
+  type PlayerBuildingType,
   type PlayerEconomy,
+  type PlayerUnitType,
+  type SideId,
+  type SideView,
   type SupportId,
   type UnitState,
   type UnitType,
@@ -23,7 +29,7 @@ import {
   type BuildingState,
   type ZoneState,
 } from '../shared/types';
-import { isPlayerSide, type AntBrain, type Order, type Projectile, type SimBuilding, type SimNode, type SimPad, type SimUnit, type Target } from './entities';
+import { isPlayerSide, sideOf, type AntBrain, type Order, type Projectile, type SimBuilding, type SimMine, type SimNode, type SimPad, type SimUnit, type Target } from './entities';
 import { createHazard, type SimHazard } from './hazards';
 import { isDark } from './light';
 import { ANT_LARGE, ANT_SMALL, LARGE, Nav, SMALL, type Profile } from './nav';
@@ -44,6 +50,7 @@ export interface MutableState {
   readonly stats: MissionStats;
   waves: UpcomingWave[];
   readonly pads: Map<EntityId, PadState>;
+  readonly mines: Map<EntityId, MineState>;
   digs: DigState[];
   readonly support: Record<SupportId, number>;
   readonly fog: Uint8Array;
@@ -53,6 +60,21 @@ export interface MutableState {
   ambient: AmbientState;
   readonly mown: Uint8Array;
   mownVersion: number;
+  readonly rival: SideView | null;
+}
+
+/** One toy army: its books, what it sees and what it may use. */
+export interface Side extends SideView {
+  readonly id: SideId;
+  readonly economy: PlayerEconomy;
+  readonly stats: MissionStats;
+  readonly support: Record<SupportId, number>;
+  readonly fog: Uint8Array;
+  fogVersion: number;
+  readonly buildings: readonly PlayerBuildingType[];
+  readonly units: readonly PlayerUnitType[];
+  readonly upgrades: readonly UpgradeId[];
+  readonly calls: readonly SupportId[];
 }
 
 /** All mutable game data plus the few operations every system shares. */
@@ -68,12 +90,17 @@ export class World {
   readonly zones = new Map<string, ZoneState>();
   readonly zoneDefs = new Map<string, ZoneDef>();
   readonly pads = new Map<EntityId, SimPad>();
+  readonly mines = new Map<EntityId, SimMine>();
   readonly state: MutableState;
   /** Same content as `units`, for fast iteration in insertion order. */
   unitList: SimUnit[] = [];
   buildingList: SimBuilding[] = [];
   projectiles: Projectile[] = [];
-  reveals: { x: number; y: number; radius: number; until: number; light?: boolean }[] = [];
+  reveals: { x: number; y: number; radius: number; until: number; light?: boolean; side: SideId }[] = [];
+  readonly player: Side;
+  /** The rival army, in missions that have one. */
+  readonly tan: Side | null;
+  readonly sides: readonly Side[];
   /** Lamps that stand on the map. */
   readonly lamps: readonly { x: number; y: number }[];
   /** Solid earth around: nobody sees or shoots through it. */
@@ -81,9 +108,10 @@ export class World {
   /** Ants still asleep, at most. */
   sleepers = 0;
   /** Support calls on their way. */
-  deliveries: { support: SupportId; x: number; y: number; tick: number }[] = [];
+  deliveries: { support: SupportId; x: number; y: number; tick: number; side: SideId }[] = [];
   readonly antHp: number;
   readonly antDamage: number;
+  readonly tanDamage: number;
   private events: SimEvent[] = [];
   private nextId = 1;
   private readonly cols: number;
@@ -97,12 +125,15 @@ export class World {
   private anyDead = false;
   private batches = 0;
   private spitters = 0;
+  /** Somebody who rallies others is on the field. */
+  leaders = false;
 
   constructor(mission: MissionDef, options: SimOptions) {
     this.mission = mission;
     this.difficulty = options.difficulty;
     this.antHp = options.difficulty === 'easy' ? 0.8 : options.difficulty === 'hard' ? 1.15 : 1;
     this.antDamage = options.difficulty === 'easy' ? 0.7 : options.difficulty === 'hard' ? 1.2 : 1;
+    this.tanDamage = options.difficulty === 'easy' ? 0.8 : options.difficulty === 'hard' ? 1.1 : 1;
     this.terrain = rasterizeMap(mission.map);
     this.nav = new Nav(this.terrain);
     this.walled = this.terrain.surface.includes(TERRAIN_EARTH);
@@ -111,6 +142,11 @@ export class World {
     this.cols = Math.ceil(this.terrain.width / CELL);
     this.rows = Math.ceil(this.terrain.height / CELL);
     for (let i = 0; i < this.cols * this.rows; i++) this.cells.push([]);
+    const { rules, start, tan } = mission;
+    this.player = this.createSide('player', start.plastic, start.power, rules);
+    this.tan = tan ? this.createSide('tan', tan.plastic, tan.power, { ...rules, ...tan.rules }) : null;
+    this.sides = this.tan ? [this.player, this.tan] : [this.player];
+    const { player } = this;
     this.state = {
       tick: 0,
       time: 0,
@@ -118,28 +154,45 @@ export class World {
       buildings: this.buildings,
       nodes: this.nodes,
       zones: this.zones,
-      economy: {
-        plastic: mission.start.plastic,
-        power: mission.start.power,
-        plasticDelivered: 0,
-        powerDelivered: 0,
-        powerRate: 0,
-        unitCount: 0,
-        unitCap: mission.rules.unitCap,
-      },
-      stats: { unitsTrained: 0, unitsLost: 0, antsKilled: 0, buildingsBuilt: 0, buildingsLost: 0 },
+      economy: player.economy,
+      stats: player.stats,
       waves: [],
       pads: this.pads,
+      mines: this.mines,
       digs: [],
-      support: Object.fromEntries(SUPPORTS.map((s) => [s, 0])) as Record<SupportId, number>,
-      fog: new Uint8Array(this.terrain.width * this.terrain.height),
-      fogVersion: 0,
+      support: player.support,
+      fog: player.fog,
+      get fogVersion() {
+        return player.fogVersion;
+      },
+      rival: this.tan,
       waterLevel: -Infinity,
       hazards: (mission.hazards ?? []).map(createHazard),
       ambient: { lighting: mission.rules.lighting, seconds: 0, vision: mission.rules.visionScale ?? 1 },
       mown: new Uint8Array(this.terrain.width * this.terrain.height),
       mownVersion: 0,
     };
+  }
+
+  private createSide(id: SideId, plastic: number, power: number, rules: Pick<MissionDef['rules'], 'buildings' | 'units' | 'upgrades' | 'support' | 'unitCap'>): Side {
+    return {
+      id,
+      economy: { plastic, power, plasticDelivered: 0, powerDelivered: 0, powerRate: 0, unitCount: 0, unitCap: rules.unitCap },
+      stats: { unitsTrained: 0, unitsLost: 0, antsKilled: 0, buildingsBuilt: 0, buildingsLost: 0 },
+      support: Object.fromEntries(SUPPORTS.map((s) => [s, 0])) as Record<SupportId, number>,
+      fog: new Uint8Array(this.terrain.width * this.terrain.height),
+      fogVersion: 0,
+      buildings: rules.buildings,
+      units: rules.units,
+      upgrades: rules.upgrades ?? [],
+      calls: rules.support ?? [],
+    };
+  }
+
+  /** The army this faction belongs to; null for ants and neutrals. */
+  side(f: Faction): Side | null {
+    const s = sideOf(f);
+    return s === 'player' ? this.player : s === 'tan' ? this.tan : null;
   }
 
   get tick(): number {
@@ -213,8 +266,9 @@ export class World {
     return out;
   }
 
-  fogAt(x: number, y: number): number {
-    return this.state.fog[this.nav.tileAt(x, y)];
+  /** What an army knows about the ground at this point. */
+  fogAt(side: Side, x: number, y: number): number {
+    return side.fog[this.nav.tileAt(x, y)];
   }
 
   profileFor(type: UnitType, faction: Faction): Profile {
@@ -225,12 +279,12 @@ export class World {
   /** Room in the air: only other flyers matter. */
   airSpot(x: number, y: number, radius: number): { x: number; y: number } {
     const inside = (px: number, py: number) => px > 1 && py > 1 && px < this.nav.w - 1 && py < this.nav.h - 1;
-    const free = (px: number, py: number) => inside(px, py) && !this.unitList.some((u) => !u.dead && u.air && Math.hypot(u.x - px, u.y - py) < (u.radius + radius) * 0.95);
+    const free = (px: number, py: number) => inside(px, py) && !this.unitList.some((u) => !u.dead && u.air && hypot(u.x - px, u.y - py) < (u.radius + radius) * 0.95);
     if (free(x, y)) return { x, y };
     for (let ring = 1; ring <= 12; ring++) {
       for (let k = 0; k < ring * 6; k++) {
         const a = (k / (ring * 6)) * Math.PI * 2 + ring;
-        const px = x + Math.cos(a) * ring * radius * 2, py = y + Math.sin(a) * ring * radius * 2;
+        const px = x + cos(a) * ring * radius * 2, py = y + sin(a) * ring * radius * 2;
         if (free(px, py)) return { x: px, y: py };
       }
     }
@@ -248,8 +302,8 @@ export class World {
     const ok = (px: number, py: number): boolean => {
       if (!nav.circleFree(px, py, radius)) return false;
       if (nav.component(profile, nav.nodeAt(profile, px, py)) !== comp) return false;
-      for (const u of this.unitList) if (!u.dead && !u.air && Math.hypot(u.x - px, u.y - py) < (u.radius + radius) * 0.95) return false;
-      for (const a of avoid) if (Math.hypot(a.x - px, a.y - py) < (a.radius + radius) * 0.95) return false;
+      for (const u of this.unitList) if (!u.dead && !u.air && hypot(u.x - px, u.y - py) < (u.radius + radius) * 0.95) return false;
+      for (const a of avoid) if (hypot(a.x - px, a.y - py) < (a.radius + radius) * 0.95) return false;
       return true;
     };
     if (ok(x, y)) return { x, y };
@@ -259,7 +313,7 @@ export class World {
       let best: { x: number; y: number } | null = null;
       for (let k = 0; k < count && !best; k++) {
         const a = (k / count) * Math.PI * 2 + ring * 0.7;
-        const px = x + Math.cos(a) * ring * step, py = y + Math.sin(a) * ring * step;
+        const px = x + cos(a) * ring * step, py = y + sin(a) * ring * step;
         if (ok(px, py)) best = { x: px, y: py };
       }
       if (best) return best;
@@ -280,20 +334,22 @@ export class World {
       kind: 'unit', id, type, faction, x, y, prevX: x, prevY: y, facing, prevFacing: facing, aim: facing,
       hp: Math.max(1, Math.round(maxHp * (opts.hpFraction ?? 1))), maxHp, activity: 'idle', orders: [], target: null, carrying: null,
       inCover: false, concealed: false, lastHitTick: -9999, lastAttackTick: -9999, tag: opts.tag ?? null,
-      charges: def.pads ? { left: def.pads.max, max: def.pads.max } : null, skyward, windup: 0, empowered: false, slowed: false, asleep: false, fallen: 0,
+      charges: def.pads || def.mines ? { left: (def.pads ?? def.mines!).max, max: (def.pads ?? def.mines!).max } : null, skyward, windup: 0, empowered: false, slowed: false, asleep: false, fallen: 0,
       def, radius: def.radius, profile: this.profileFor(type, faction), air: !!def.air, dead: false, source, stranded: false, vulnerable: false,
       vx: 0, vy: 0, moving: false, goalX: x, goalY: y, goalField: -1, goalKind: 0, goalId: 0, speedScale: 1, ownPath: false,
       wpX: x, wpY: y, wpFinal: false, wpTick: 0, pathDist: 0, pathState: 'ok', breach: 0,
       checkX: x, checkY: y, checkTick: 0, stuck: 0, ghostUntil: -1, ejectX: 0, ejectY: 0, ejecting: false, lookAt: NaN, anchored: false,
-      cooldown: 0, attacker: 0, attackerTick: -9999, engaged: false, anchorX: x, anchorY: y, batch: 0, spotted: false, scanTick: 0, healTarget: 0,
-      slowUntil: 0, windupStart: -1, deflectTick: -99, fallingBack: false, refill: 0, wakeTick: -1, wakeBy: 0, risesLeft: def.rises?.times ?? 0, riseTick: 0, aura: def.aura ? { zone: null } : null, leaveTick: 0, homeX: x, homeY: y, beat: [],
+      cooldown: 0, attacker: 0, attackerTick: -9999, engaged: false, anchorX: x, anchorY: y, batch: 0, spotted: false, spottedByTan: false, scanTick: 0, healTarget: 0,
+      slowUntil: 0, windupStart: -1, deflectTick: -99, fallingBack: false, refill: 0, wakeTick: -1, wakeBy: 0, risesLeft: def.rises?.times ?? 0, riseTick: 0, aura: def.aura ? { zone: null } : null, leaveTick: 0, homeX: x, homeY: y, beat: [], posted: false, rallied: false,
       cargoAcc: 0, slotNode: 0, slot: -1, lastNode: 0, lastResource: null, lastNodeX: x, lastNodeY: y, workTimer: 0, spotX: 0, spotY: 0, spotFor: 0, depotId: 0,
       convoy: null, ant: null,
     };
     if (faction === 'ants' || (faction === 'neutral' && isAntUnit(type))) u.ant = this.newBrain(x, y);
     this.units.set(id, u);
     this.unitList.push(u);
-    u.spotted = this.state.fog[this.nav.tileAt(x, y)] === FOG_VISIBLE;
+    const k = this.nav.tileAt(x, y);
+    u.spotted = this.player.fog[k] === FOG_VISIBLE;
+    u.spottedByTan = this.tan?.fog[k] === FOG_VISIBLE;
     this.emit({ type: 'unitSpawned', id, unit: type, faction, source });
     return u;
   }
@@ -323,6 +379,11 @@ export class World {
           u.homeY = s.y;
           if (s.patrol) u.beat = s.patrol;
           if (s.leaveAfter) u.leaveTick = this.tick + seconds(s.leaveAfter);
+        }
+        if (faction === 'tan') {
+          if (s.patrol) u.beat = [{ x: s.x, y: s.y }, ...s.patrol];
+          if (s.march) u.orders = s.march.map((p) => ({ kind: 'attackMove', x: p.x, y: p.y, shared: -1 }));
+          u.posted = !!(s.patrol || s.march || s.guard || s.tag);
         }
         if (s.convoy && s.convoy.path.length) {
           u.convoy = { def: s.convoy, leg: 0, halted: false, arrived: false, lastEvent: -9999, clearSince: 0, announced: false };
@@ -397,7 +458,7 @@ export class World {
       for (let j = Math.floor(s.y - r); j <= Math.floor(s.y + r); j++) {
         for (let i = Math.floor(s.x - r); i <= Math.floor(s.x + r); i++) {
           if (i < 1 || j < 1 || i >= this.terrain.width - 1 || j >= this.terrain.height - 1) continue;
-          if (Math.hypot(i + 0.5 - s.x, j + 0.5 - s.y) < r - 0.1) tiles.push(j * this.terrain.width + i);
+          if (hypot(i + 0.5 - s.x, j + 0.5 - s.y) < r - 0.1) tiles.push(j * this.terrain.width + i);
         }
       }
     }
@@ -419,7 +480,7 @@ export class World {
     this.zoneDefs.set(z.id, z);
     this.zones.set(z.id, {
       id: z.id, label: z.label, x: z.x, y: z.y, radius: z.radius, capturable: !!z.capturable, owner,
-      control: owner === 'player' ? 1 : owner === 'ants' ? -1 : 0, contested: false, visible: z.visible ?? true,
+      control: owner === 'player' ? 1 : owner === 'neutral' ? 0 : -1, contested: false, visible: z.visible ?? true,
     });
   }
 
@@ -450,8 +511,8 @@ export class World {
     u.dead = true;
     u.hp = 0;
     this.anyDead = true;
-    if (u.faction === 'player') this.state.stats.unitsLost++;
-    if (u.faction === 'ants') this.state.stats.antsKilled++;
+    if (u.faction === 'player' || u.faction === 'tan') this.side(u.faction)!.stats.unitsLost++;
+    if (u.faction === 'ants') for (const s of this.sides) s.stats.antsKilled++;
     this.emit({ type: 'unitDied', id: u.id, unit: u.type, faction: u.faction, x: u.x, y: u.y, facing: u.facing, tag: u.tag });
     if (u.ant?.group) u.ant.group.alive--;
   }
@@ -481,17 +542,18 @@ export class World {
     b.dead = true;
     b.hp = 0;
     this.anyDead = true;
-    if (b.faction === 'player') {
-      this.state.stats.buildingsLost++;
+    const side = b.faction === 'ally' ? null : this.side(b.faction);
+    if (side) {
+      side.stats.buildingsLost++;
       for (const item of b.queue) {
-        this.state.economy.plastic += UNIT_DEFS[item.unit].cost.plastic;
-        this.state.economy.power += UNIT_DEFS[item.unit].cost.power;
+        side.economy.plastic += UNIT_DEFS[item.unit].cost.plastic;
+        side.economy.power += UNIT_DEFS[item.unit].cost.power;
       }
       b.queue.length = 0;
       if (b.upgrading) {
         const { cost } = UPGRADE_DEFS[b.upgrading.id];
-        this.state.economy.plastic += cost.plastic;
-        this.state.economy.power += cost.power;
+        side.economy.plastic += cost.plastic;
+        side.economy.power += cost.power;
         b.upgrading = null;
       }
     }
@@ -528,7 +590,7 @@ export class World {
     if (!isPlayerSide(t.faction) && !guest) return;
     const now = this.tick;
     this.alerts = this.alerts.filter((a) => now - a.tick < seconds(9));
-    for (const a of this.alerts) if (Math.hypot(a.x - t.x, a.y - t.y) < 13) return;
+    for (const a of this.alerts) if (hypot(a.x - t.x, a.y - t.y) < 13) return;
     this.alerts.push({ x: t.x, y: t.y, tick: now });
     const what = t.faction !== 'player' ? 'ally' : t.kind === 'building' ? 'building' : t.def.gatherPerSecond ? 'worker' : 'unit';
     this.emit({ type: 'underAttack', id: t.id, what, x: t.x, y: t.y });

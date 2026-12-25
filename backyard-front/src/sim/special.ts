@@ -1,7 +1,8 @@
+import { cos, hypot, sin } from '../shared/dmath';
 import { SUPPORTS, SUPPORT_DEFS } from '../shared/catalog';
 import { TICK_SECONDS, type Faction } from '../shared/types';
-import { applyDamage, fireInPassing, slowDown } from './combat';
-import { isPlayerSide, isUp, type SimUnit } from './entities';
+import { applyDamage, foes, fireInPassing, hostile, slowDown, spottedBy } from './combat';
+import { isPlayerSide, isUp, sameSide, type SimUnit } from './entities';
 import { settleSpot } from './formation';
 import { goPoint, halt } from './movement';
 import { seconds, type World } from './world';
@@ -18,27 +19,31 @@ export const isFighter = (u: SimUnit): boolean => !u.def.civilian && !u.air;
 export function updateZones(w: World): void {
   if (w.tick % 2) return;
   const dt = TICK_SECONDS * 2;
+  // Where the Tan army takes part, zones are between the two armies and the ants only get in the way.
+  const enemy = w.tan ? 'tan' : 'ants';
   for (const z of w.zones.values()) {
-    let player = 0, ants = 0;
+    let player = 0, theirs = 0, ants = 0;
     for (const u of w.near(z.x, z.y, z.radius, near)) {
       if (u.stranded || !isFighter(u) || !isUp(u)) continue;
       if (u.faction === 'ants') ants++;
+      else if (u.faction === 'tan') theirs++;
       else if (isPlayerSide(u.faction)) player++;
     }
-    z.contested = player > 0 && ants > 0;
+    if (!w.tan) theirs = ants;
+    z.contested = w.tan ? (player > 0 ? 1 : 0) + (theirs > 0 ? 1 : 0) + (ants > 0 ? 1 : 0) > 1 : player > 0 && ants > 0;
     if (!z.capturable || z.contested) continue;
     const step = dt / Math.max(0.5, w.zoneDefs.get(z.id)?.captureTime ?? 8);
     if (player) z.control = Math.min(1, z.control + step);
-    else if (ants) z.control = Math.max(-1, z.control - step);
+    else if (theirs) z.control = Math.max(-1, z.control - step);
     else {
       // Left alone, the meter slides back to whoever holds the place.
-      const rest = z.owner === 'player' ? 1 : z.owner === 'ants' ? -1 : 0;
+      const rest = z.owner === 'player' ? 1 : z.owner === enemy ? -1 : 0;
       z.control += Math.max(-step * 0.5, Math.min(step * 0.5, rest - z.control));
     }
     let owner = z.owner;
     if (z.control >= 1) owner = 'player';
-    else if (z.control <= -1) owner = 'ants';
-    else if ((z.owner === 'player' && z.control <= 0) || (z.owner === 'ants' && z.control >= 0)) owner = 'neutral';
+    else if (z.control <= -1) owner = enemy;
+    else if ((z.owner === 'player' && z.control <= 0) || (z.owner === enemy && z.control >= 0)) owner = 'neutral';
     if (owner !== z.owner) {
       z.owner = owner;
       w.emit({ type: 'zoneCaptured', zone: z.id, owner });
@@ -108,7 +113,7 @@ export function convoyTick(w: World, u: SimUnit): void {
   if ((w.tick + u.id) % 5 === 0) checkEscort(w, u);
   const last = c.leg >= path.length - 1;
   const p = path[Math.min(c.leg, path.length - 1)];
-  const d = Math.hypot(p.x - u.x, p.y - u.y);
+  const d = hypot(p.x - u.x, p.y - u.y);
   if (last && (d < 0.7 || (d < 7 && behindArrived(w, u)) || (d < 2.5 && u.stuck >= 2))) {
     c.arrived = true;
     u.orders = [];
@@ -130,14 +135,14 @@ export function convoyTick(w: World, u: SimUnit): void {
   goPoint(w, u, spot.x, spot.y);
   u.activity = 'moving';
   // A waypoint inside an obstacle must not hold up the whole column.
-  if (!last && (Math.hypot(spot.x - u.x, spot.y - u.y) < 0.8 || (u.stuck >= 3 && d < 4))) c.leg++;
+  if (!last && (hypot(spot.x - u.x, spot.y - u.y) < 0.8 || (u.stuck >= 3 && d < 4))) c.leg++;
 }
 
 function checkEscort(w: World, u: SimUnit): void {
   const c = u.convoy!;
   const escort = c.def.escortRadius ?? 7, danger = c.def.haltRadius ?? 5;
   let reason: 'noEscort' | 'enemies' | null = null;
-  if (danger > 0 && w.near(u.x, u.y, danger, near).some((v) => v.faction === 'ants' && v.spotted && isUp(v))) reason = 'enemies';
+  if (danger > 0 && w.near(u.x, u.y, danger, near).some((v) => hostile(u, v) && spottedBy(u.faction, v) && isUp(v))) reason = 'enemies';
   else if (escort > 0 && !w.near(u.x, u.y, escort, near).some((v) => v.faction === 'player' && isFighter(v) && !v.stranded)) reason = 'noEscort';
   if (reason) {
     c.clearSince = w.tick;
@@ -163,11 +168,11 @@ function roadBlocked(w: World, u: SimUnit): boolean {
   for (const v of w.near(u.x, u.y, u.radius + 2.2, near)) {
     if (v === u || v.air) continue;
     const dx = v.x - u.x, dy = v.y - u.y;
-    const ahead = dx * Math.cos(u.facing) + dy * Math.sin(u.facing);
-    const side = Math.abs(-dx * Math.sin(u.facing) + dy * Math.cos(u.facing));
+    const ahead = dx * cos(u.facing) + dy * sin(u.facing);
+    const side = Math.abs(-dx * sin(u.facing) + dy * cos(u.facing));
     if (ahead <= 0 || side > u.radius + v.radius) continue;
-    const gap = Math.hypot(dx, dy) - u.radius - v.radius;
-    if (v.faction === 'ants' && gap < 0.35) return true;
+    const gap = hypot(dx, dy) - u.radius - v.radius;
+    if (hostile(u, v) && gap < 0.35) return true;
     if (v.convoy && gap < 0.7 && aheadOf(v, u)) return true;
   }
   return false;
@@ -178,13 +183,13 @@ function aheadOf(v: SimUnit, u: SimUnit): boolean {
   if (a.arrived !== b.arrived) return a.arrived;
   if (a.leg !== b.leg) return a.leg > b.leg;
   const p = b.def.path[Math.min(b.leg, b.def.path.length - 1)];
-  const dv = Math.hypot(p.x - v.x, p.y - v.y), du = Math.hypot(p.x - u.x, p.y - u.y);
+  const dv = hypot(p.x - v.x, p.y - v.y), du = hypot(p.x - u.x, p.y - u.y);
   return dv < du || (dv === du && v.id < u.id);
 }
 
 /** The end of the road is taken by a truck that got there first: park behind it. */
 function behindArrived(w: World, u: SimUnit): boolean {
-  return w.near(u.x, u.y, u.radius + 2.2, near).some((v) => v !== u && v.convoy?.arrived && Math.hypot(v.x - u.x, v.y - u.y) < u.radius + v.radius + 0.9);
+  return w.near(u.x, u.y, u.radius + 2.2, near).some((v) => v !== u && v.convoy?.arrived && hypot(v.x - u.x, v.y - u.y) < u.radius + v.radius + 0.9);
 }
 
 // --- sticker pads ------------------------------------------------------------------------
@@ -194,7 +199,7 @@ const PAD_TICKS = 2;
 export function layPad(w: World, u: SimUnit, x: number, y: number): void {
   const def = u.def.pads!;
   const id = w.newId();
-  w.pads.set(id, { id, x, y, radius: def.radius, left: def.catches, max: def.catches, expires: def.life, slow: def.slow, caught: new Set(), until: w.tick + seconds(def.life) });
+  w.pads.set(id, { id, faction: u.faction, x, y, radius: def.radius, left: def.catches, max: def.catches, expires: def.life, slow: def.slow, caught: new Set(), until: w.tick + seconds(def.life) });
   w.emit({ type: 'padPlaced', id, x, y });
 }
 
@@ -204,7 +209,7 @@ export function updatePads(w: World): void {
   for (const p of w.pads.values()) {
     p.expires = Math.max(0, (p.until - w.tick) * TICK_SECONDS);
     for (const v of w.near(p.x, p.y, p.radius, near)) {
-      if (v.faction !== 'ants' || v.air || p.caught.has(v.id) || p.left <= 0) continue;
+      if (!foes(p.faction, v) || v.air || p.caught.has(v.id) || p.left <= 0) continue;
       p.caught.add(v.id);
       p.left--;
       slowDown(w, v, p.slow);
@@ -223,6 +228,7 @@ const court: SimUnit[] = [];
 /** Every defender near her is tougher and meaner, until the player owns the entrance. */
 export function updateAuras(w: World): void {
   if (w.tick % AURA_TICKS) return;
+  updateRally(w);
   let any = false;
   for (const u of w.unitList) {
     if (u.dead || !u.aura) continue;
@@ -246,17 +252,30 @@ export function updateAuras(w: World): void {
   }
 }
 
+/** Soldiers close to their Sergeant hit harder. */
+function updateRally(w: World): void {
+  const had = w.leaders;
+  w.leaders = w.unitList.some((u) => !u.dead && u.def.rally && !u.stranded);
+  if (!w.leaders && !had) return;
+  for (const u of w.unitList) u.rallied = false;
+  for (const q of w.unitList) {
+    if (q.dead || !q.def.rally || q.stranded) continue;
+    for (const v of w.near(q.x, q.y, q.def.rally.radius, court)) if (v !== q && sameSide(q, v) && !v.def.vehicle) v.rallied = true;
+  }
+}
+
 // --- support calls -----------------------------------------------------------------------------
 
 export function updateSupport(w: World): void {
-  for (const id of SUPPORTS) if (w.state.support[id] > 0) w.state.support[id] = Math.max(0, w.state.support[id] - TICK_SECONDS);
+  for (const { support } of w.sides) for (const id of SUPPORTS) if (support[id] > 0) support[id] = Math.max(0, support[id] - TICK_SECONDS);
   if (!w.deliveries.length) return;
   for (const d of w.deliveries) {
     if (d.tick > w.tick) continue;
     const def = SUPPORT_DEFS[d.support];
-    w.state.economy.plastic += def.plastic ?? 0;
-    if (def.reveal) w.reveals.push({ x: d.x, y: d.y, radius: def.reveal.radius, until: w.tick + seconds(def.reveal.seconds), light: true });
-    w.emit({ type: 'supportArrived', support: d.support, x: d.x, y: d.y });
+    const side = w.side(d.side)!;
+    side.economy.plastic += def.plastic ?? 0;
+    if (def.reveal) w.reveals.push({ x: d.x, y: d.y, radius: def.reveal.radius, until: w.tick + seconds(def.reveal.seconds), light: true, side: d.side });
+    w.emit({ type: 'supportArrived', support: d.support, faction: d.side, x: d.x, y: d.y });
   }
   w.deliveries = w.deliveries.filter((d) => d.tick > w.tick);
 }

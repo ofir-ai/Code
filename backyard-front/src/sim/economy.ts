@@ -1,8 +1,9 @@
+import { atan2, cos, hypot, root, sin } from '../shared/dmath';
 import { MAX_QUEUE, UNIT_DEFS, UPGRADE_DEFS, buildingWeapon } from '../shared/catalog';
 import { FOG_HIDDEN, TICK_SECONDS, type UnitType } from '../shared/types';
-import { edgeDistance, isArmed, rectDistance, type NodeSlot, type SimBuilding, type SimNode, type SimUnit } from './entities';
+import { edgeDistance, isArmed, rectDistance, sameSide, sideOf, type NodeSlot, type SimBuilding, type SimNode, type SimUnit } from './entities';
 import { buildingField, goBuilding, goNode, goPoint, goUnit, halt } from './movement';
-import type { World } from './world';
+import type { Side, World } from './world';
 
 export const NODE_SEARCH = 18;
 const REPAIR_COST = 0.3;
@@ -19,7 +20,7 @@ function layoutSlots(w: World, n: SimNode): void {
     const a = (k / count) * Math.PI * 2 + 0.4;
     s.usable = false;
     for (const extra of n.type === 'crumbs' ? [-0.3, 0.3] : [0.45, 0.75, 1.05]) {
-      const x = n.x + Math.cos(a) * (n.radius + extra), y = n.y + Math.sin(a) * (n.radius + extra);
+      const x = n.x + cos(a) * (n.radius + extra), y = n.y + sin(a) * (n.radius + extra);
       if (!w.nav.circleFree(x, y, 0.36)) continue;
       s.x = x;
       s.y = y;
@@ -41,7 +42,7 @@ function layoutBays(w: World, n: SimNode): void {
     for (const turn of [0, 0.35, -0.35]) {
       const a = (k / count) * Math.PI * 2 + 0.7 + turn;
       for (const extra of [0.95, 1.3, 1.7]) {
-        const x = n.x + Math.cos(a) * (n.radius + extra), y = n.y + Math.sin(a) * (n.radius + extra);
+        const x = n.x + cos(a) * (n.radius + extra), y = n.y + sin(a) * (n.radius + extra);
         if (!w.nav.circleFree(x, y, 0.84)) continue;
         s.x = x;
         s.y = y;
@@ -86,7 +87,7 @@ function reserveSlot(w: World, u: SimUnit, n: SimNode): boolean {
       s.holder = 0;
     }
     if (w.nav.component(u.profile, w.nav.nodeAt(u.profile, s.x, s.y)) !== comp) return;
-    const d = Math.hypot(s.x - u.x, s.y - u.y);
+    const d = hypot(s.x - u.x, s.y - u.y);
     if (d < bestD) {
       bestD = d;
       best = k;
@@ -120,11 +121,12 @@ export function freeSlots(w: World, u: SimUnit, n: SimNode): number {
 
 export function findNode(w: World, u: SimUnit, resource: string, x: number, y: number, radius: number, needFree: boolean, except = 0): SimNode | null {
   let best: SimNode | null = null, bestD = radius;
+  const side = u.faction === 'ally' ? null : w.side(u.faction);
   for (const n of w.nodes.values()) {
     if (n.id === except || n.resource !== resource || n.amount <= 0 || n.flooded) continue;
-    const d = Math.hypot(n.x - x, n.y - y);
+    const d = hypot(n.x - x, n.y - y);
     if (d >= bestD) continue;
-    if (u.faction === 'player' && w.fogAt(n.x, n.y) === FOG_HIDDEN) continue;
+    if (side && w.fogAt(side, n.x, n.y) === FOG_HIDDEN) continue;
     if (needFree && freeSlots(w, u, n) === 0) continue;
     if (!nodeReachable(w, u, n)) continue;
     best = n;
@@ -140,8 +142,7 @@ export type WorkResult = 'working' | 'done' | 'noNode' | 'noDepot';
 
 function usableDepot(u: SimUnit, b: SimBuilding): boolean {
   if (b.dead || !b.complete || b.flooded || !b.def.dropOff) return false;
-  if (u.faction === 'ants' || u.faction === 'neutral') return b.faction === u.faction;
-  return b.faction === 'player' || b.faction === 'ally';
+  return sideOf(u.faction) ? sameSide(u, b) : b.faction === u.faction;
 }
 
 /** Drop-off with the shortest walk; straight-line distance only while paths are being computed. */
@@ -188,13 +189,13 @@ export function deliver(w: World, u: SimUnit, only = 0): WorkResult {
     return 'working';
   }
   halt(u);
-  u.lookAt = Math.atan2(depot.y - u.y, depot.x - u.x);
+  u.lookAt = atan2(depot.y - u.y, depot.x - u.x);
   u.workTimer += TICK_SECONDS;
   if (u.workTimer < (u.def.vehicle ? 0.9 : 0.35)) return 'working';
   u.workTimer = 0;
   u.carrying = null;
-  if (u.faction !== 'ants') {
-    const e = w.state.economy;
+  const e = w.side(u.faction)?.economy;
+  if (e) {
     if (cargo.resource === 'plastic') {
       e.plastic += cargo.amount;
       e.plasticDelivered += cargo.amount;
@@ -203,7 +204,7 @@ export function deliver(w: World, u: SimUnit, only = 0): WorkResult {
       e.powerDelivered += cargo.amount;
     }
   }
-  w.emit({ type: 'resourceDelivered', worker: u.id, depot: depot.id, resource: cargo.resource, amount: cargo.amount, x: u.x, y: u.y });
+  w.emit({ type: 'resourceDelivered', worker: u.id, faction: u.faction, depot: depot.id, resource: cargo.resource, amount: cargo.amount, x: u.x, y: u.y });
   return 'done';
 }
 
@@ -216,7 +217,7 @@ export function harvest(w: World, u: SimUnit, n: SimNode): WorkResult {
   }
   if (!reserveSlot(w, u, n)) {
     // Queue up nearby until a place opens.
-    const d = Math.hypot(n.x - u.x, n.y - u.y);
+    const d = hypot(n.x - u.x, n.y - u.y);
     if (d > n.radius + 3 + (u.radius > 0.5 ? 1.5 : 0)) {
       goNode(w, u, n);
       u.activity = 'moving';
@@ -224,15 +225,15 @@ export function harvest(w: World, u: SimUnit, n: SimNode): WorkResult {
     } else {
       halt(u);
       u.activity = 'idle';
-      u.lookAt = Math.atan2(n.y - u.y, n.x - u.x);
+      u.lookAt = atan2(n.y - u.y, n.x - u.x);
     }
     return 'working';
   }
   const slot = seats(w, u, n)[u.slot];
-  const d = Math.hypot(slot.x - u.x, slot.y - u.y);
-  const atPile = Math.hypot(n.x - u.x, n.y - u.y) < n.radius + (u.radius > 0.5 ? 2 : 1.25);
+  const d = hypot(slot.x - u.x, slot.y - u.y);
+  const atPile = hypot(n.x - u.x, n.y - u.y) < n.radius + (u.radius > 0.5 ? 2 : 1.25);
   if (d > 0.3 && !(atPile && (u.activity === 'gathering' || u.stuck > 0))) {
-    if (Math.hypot(n.x - u.x, n.y - u.y) > n.radius + 5) goNode(w, u, n);
+    if (hypot(n.x - u.x, n.y - u.y) > n.radius + 5) goNode(w, u, n);
     else goPoint(w, u, slot.x, slot.y);
     u.activity = 'moving';
     if (u.pathState === 'unreachable') return 'noNode';
@@ -241,7 +242,7 @@ export function harvest(w: World, u: SimUnit, n: SimNode): WorkResult {
   halt(u);
   u.anchored = true;
   u.activity = 'gathering';
-  u.lookAt = Math.atan2(n.y - u.y, n.x - u.x);
+  u.lookAt = atan2(n.y - u.y, n.x - u.x);
   u.cargoAcc += (u.def.gatherPerSecond ?? 0) * TICK_SECONDS;
   while (u.cargoAcc >= 1 && n.amount > 0) {
     u.cargoAcc -= 1;
@@ -279,8 +280,8 @@ function workSpot(w: World, u: SimUnit, b: SimBuilding): boolean {
       const y = side === 0 ? b.ty - pad : side === 1 ? b.ty + t : side === 2 ? b.ty + b.size + pad : b.ty + t;
       if (!w.nav.circleFree(x, y, u.radius)) continue;
       if (w.nav.component(u.profile, w.nav.nodeAt(u.profile, x, y)) !== comp) continue;
-      let d = Math.hypot(x - u.x, y - u.y);
-      for (const v of w.unitList) if (v !== u && !v.dead && v.spotFor === b.id && Math.hypot(v.spotX - x, v.spotY - y) < 0.8) d += 50;
+      let d = hypot(x - u.x, y - u.y);
+      for (const v of w.unitList) if (v !== u && !v.dead && v.spotFor === b.id && hypot(v.spotX - x, v.spotY - y) < 0.8) d += 50;
       if (d < best) {
         best = d;
         u.spotX = x;
@@ -300,7 +301,7 @@ export function reachBuilding(w: World, u: SimUnit, b: SimBuilding): boolean | '
     goBuilding(w, u, b);
     return u.pathState === 'unreachable' ? 'unreachable' : false;
   }
-  const d = Math.hypot(u.spotX - u.x, u.spotY - u.y);
+  const d = hypot(u.spotX - u.x, u.spotY - u.y);
   if (d < 0.25 || (close && (u.stuck > 0 || u.activity === 'building' || u.activity === 'repairing' || u.activity === 'clearing'))) return true;
   goPoint(w, u, u.spotX, u.spotY);
   return u.pathState === 'unreachable' ? 'unreachable' : false;
@@ -317,7 +318,7 @@ export function constructTick(w: World, u: SimUnit, b: SimBuilding): 'working' |
   halt(u);
   u.anchored = true;
   u.activity = 'building';
-  u.lookAt = Math.atan2(b.y - u.y, b.x - u.x);
+  u.lookAt = atan2(b.y - u.y, b.x - u.x);
   if (!b.flooded) b.builders += u.def.buildSpeed ?? 0;
   return 'working';
 }
@@ -334,7 +335,7 @@ export function clearTick(w: World, u: SimUnit, b: SimBuilding): 'working' | 'do
   u.anchored = true;
   u.activity = 'clearing';
   u.target = b.id;
-  u.lookAt = Math.atan2(b.y - u.y, b.x - u.x);
+  u.lookAt = atan2(b.y - u.y, b.x - u.x);
   b.hp -= (u.def.digSpeed ?? 0) * TICK_SECONDS;
   b.lastHitTick = w.tick;
   if (b.hp > 0) return 'working';
@@ -361,11 +362,11 @@ export function repairTick(w: World, u: SimUnit, t: SimUnit | SimBuilding): 'wor
   halt(u);
   u.anchored = true;
   u.activity = 'repairing';
-  u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+  u.lookAt = atan2(t.y - u.y, t.x - u.x);
   const rate = t.kind === 'building' ? Math.max(12, t.maxHp / Math.max(12, t.def.buildTime * 1.6)) : 14;
   const heal = Math.min(rate * TICK_SECONDS, t.maxHp - t.hp);
   const price = (heal / t.maxHp) * t.def.cost.plastic * REPAIR_COST;
-  const e = w.state.economy;
+  const e = w.side(u.faction)!.economy;
   u.workTimer += price;
   if (u.workTimer >= 1) {
     if (e.plastic < 1) return 'noPlastic';
@@ -379,49 +380,50 @@ export function repairTick(w: World, u: SimUnit, t: SimUnit | SimBuilding): 'wor
 
 // --- buildings ------------------------------------------------------------------
 
-export function queuedUnits(w: World): number {
+export function queuedUnits(w: World, side: Side): number {
   let n = 0;
-  for (const b of w.buildingList) if (!b.dead && b.faction === 'player') n += b.queue.length;
+  for (const b of w.buildingList) if (!b.dead && b.faction === side.id) n += b.queue.length;
   return n;
 }
 
-export function livingPlayerUnits(w: World): number {
+export function livingUnits(w: World, side: Side): number {
   let n = 0;
-  for (const u of w.unitList) if (!u.dead && u.faction === 'player') n++;
+  for (const u of w.unitList) if (!u.dead && u.faction === side.id) n++;
   return n;
 }
 
 export function updateBuilding(w: World, b: SimBuilding): void {
+  const side = b.faction === 'ally' ? null : w.side(b.faction);
   if (!b.complete) {
     const n = b.builders;
     b.buildersLast = n;
     b.builders = 0;
     if (n > 0) {
       // Every extra pair of hands helps a little less.
-      const rate = n ** 0.7 / Math.max(0.5, b.def.buildTime);
+      const rate = root(n, 0.7) / Math.max(0.5, b.def.buildTime);
       const step = Math.min(1 - b.progress, rate * TICK_SECONDS);
       b.progress += step;
       b.hp = Math.min(b.maxHp, b.hp + step * b.maxHp * 0.9);
       if (b.progress >= 0.99999) {
         b.progress = 1;
         b.complete = true;
-        if (b.faction === 'player') w.state.stats.buildingsBuilt++;
+        if (side) side.stats.buildingsBuilt++;
         w.emit({ type: 'buildingCompleted', id: b.id, building: b.type, faction: b.faction, x: b.x, y: b.y });
       }
     }
     return;
   }
   b.builders = 0;
-  if (b.faction === 'player' && b.def.powerPerMinute && !b.flooded) {
+  if (side && b.def.powerPerMinute && !b.flooded) {
     b.powerAcc += (b.def.powerPerMinute / 60) * TICK_SECONDS;
     if (b.powerAcc >= 1) {
       const whole = Math.floor(b.powerAcc);
       b.powerAcc -= whole;
-      w.state.economy.power += whole;
+      side.economy.power += whole;
     }
   }
   if (b.upgrading) fitUpgrade(w, b);
-  if (b.queue.length) produce(w, b);
+  if (b.queue.length && side) produce(w, b, side);
 }
 
 /** The building keeps working while the improvement is bolted on. */
@@ -437,16 +439,16 @@ function fitUpgrade(w: World, b: SimBuilding): void {
   b.hp += def.hp ?? 0;
   b.weapon = buildingWeapon(b);
   b.target = null;
-  w.emit({ type: 'upgradeCompleted', id: b.id, upgrade: job.id, x: b.x, y: b.y });
+  w.emit({ type: 'upgradeCompleted', id: b.id, faction: b.faction, upgrade: job.id, x: b.x, y: b.y });
 }
 
-function produce(w: World, b: SimBuilding): void {
+function produce(w: World, b: SimBuilding, side: Side): void {
   const item = b.queue[0];
   if (b.flooded) {
     item.blocked = true;
     return;
   }
-  if (livingPlayerUnits(w) >= w.state.economy.unitCap) {
+  if (livingUnits(w, side) >= side.economy.unitCap) {
     item.blocked = true;
     return;
   }
@@ -462,9 +464,9 @@ function produce(w: World, b: SimBuilding): void {
     return;
   }
   b.queue.shift();
-  const u = w.createUnit(item.unit, b.faction, exit.x, exit.y, 'trained', { facing: Math.atan2(exit.y - b.y, exit.x - b.x) });
-  w.state.stats.unitsTrained++;
-  w.emit({ type: 'unitTrained', id: u.id, unit: u.type, building: b.id, x: u.x, y: u.y });
+  const u = w.createUnit(item.unit, b.faction, exit.x, exit.y, 'trained', { facing: atan2(exit.y - b.y, exit.x - b.x) });
+  side.stats.unitsTrained++;
+  w.emit({ type: 'unitTrained', id: u.id, unit: u.type, faction: u.faction, building: b.id, x: u.x, y: u.y });
   sendToRally(w, b, u);
 }
 
@@ -490,12 +492,12 @@ function findExit(w: World, b: SimBuilding, type: UnitType): { x: number; y: num
         if (!nav.circleFree(x, y, r + 0.02)) continue;
         const comp = nav.component(profile, nav.nodeAt(profile, x, y));
         if (!comp) continue;
-        let s = Math.hypot(x - aim.x, y - aim.y) + ring * 2;
+        let s = hypot(x - aim.x, y - aim.y) + ring * 2;
         if (rallyComp >= 0 ? comp !== rallyComp : nav.componentSize(profile, comp) < 60) s += 200;
         if (s >= bestS) continue;
         let clear = true;
         for (const v of w.unitList) {
-          if (!v.dead && !v.air && Math.hypot(v.x - x, v.y - y) < (v.radius + r) * 0.85) {
+          if (!v.dead && !v.air && hypot(v.x - x, v.y - y) < (v.radius + r) * 0.85) {
             clear = false;
             break;
           }
@@ -531,8 +533,8 @@ function sendToRally(w: World, b: SimBuilding, u: SimUnit): void {
     u.orders = [{ kind: 'move', x: p.x, y: p.y, shared: -1 }];
     return;
   }
-  const a = Math.atan2(u.y - b.y, u.x - b.x);
-  const spot = w.freeSpot(u.x + Math.cos(a) * 1.6, u.y + Math.sin(a) * 1.6, u.radius, u.profile, [], 0, 6);
+  const a = atan2(u.y - b.y, u.x - b.x);
+  const spot = w.freeSpot(u.x + cos(a) * 1.6, u.y + sin(a) * 1.6, u.radius, u.profile, [], 0, 6);
   if (spot) u.orders = [{ kind: 'move', x: spot.x, y: spot.y, shared: -1 }];
 }
 
@@ -542,9 +544,11 @@ export function queueFull(b: SimBuilding): boolean {
 
 /** Bookkeeping the HUD reads. */
 export function updateCounters(w: World): void {
-  const e = w.state.economy;
-  let rate = 0;
-  for (const b of w.buildingList) if (!b.dead && b.faction === 'player' && b.complete && !b.flooded) rate += b.def.powerPerMinute ?? 0;
-  e.powerRate = rate;
-  e.unitCount = livingPlayerUnits(w) + queuedUnits(w);
+  for (const side of w.sides) {
+    const e = side.economy;
+    let rate = 0;
+    for (const b of w.buildingList) if (!b.dead && b.faction === side.id && b.complete && !b.flooded) rate += b.def.powerPerMinute ?? 0;
+    e.powerRate = rate;
+    e.unitCount = livingUnits(w, side) + queuedUnits(w, side);
+  }
 }
