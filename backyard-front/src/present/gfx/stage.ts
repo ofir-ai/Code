@@ -133,6 +133,7 @@ export class Stage {
   private quality: 'low' | 'high';
   private readonly sunDir = new THREE.Vector3();
   private readonly lightBasis = new THREE.Matrix4();
+  private readonly lightToWorld = new THREE.Matrix4();
   private readonly tmp = new THREE.Vector3();
   private lost = false;
   private current: Look = look('noon');
@@ -237,7 +238,8 @@ export class Stage {
     w.uMist.value.set(p.n.mist, p.n.mistHeight, p.n.mistLight);
     const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), this.sunDir).normalize();
     const up = new THREE.Vector3().crossVectors(this.sunDir, right);
-    this.lightBasis.makeBasis(right, up, this.sunDir).invert();
+    this.lightToWorld.makeBasis(right, up, this.sunDir);
+    this.lightBasis.copy(this.lightToWorld).invert();
   }
 
   setQuality(q: 'low' | 'high'): void {
@@ -274,7 +276,7 @@ export class Stage {
     const v = this.tmp.set(cx, cy, cz).applyMatrix4(this.lightBasis);
     v.x = Math.round(v.x / texel) * texel;
     v.y = Math.round(v.y / texel) * texel;
-    v.applyMatrix4(new THREE.Matrix4().copy(this.lightBasis).invert());
+    v.applyMatrix4(this.lightToWorld);
     this.sun.target.position.copy(v);
     this.sun.position.copy(v).addScaledVector(this.sunDir, 70);
     const cam = this.sun.shadow.camera;

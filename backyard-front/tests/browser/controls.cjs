@@ -128,6 +128,8 @@ async function part1() {
   const node = await h.state((s) => { const n = [...s.state.nodes.values()].find((n) => n.type === 'toyTruck'); return { x: n.x, y: n.y }; });
   const stock = await h.res('plastic');
   await h.click(node.x, node.y, 'right');
+  // Unit activity is assigned by the 20 Hz simulation. Two display frames can be shorter than one tick.
+  await page.waitForFunction(t => window.__bf.session.state.tick > t, await h.state(s => s.state.tick));
   ok('Right click on a broken toy starts gathering', (await h.units('worker')).some((u) => u.activity === 'gathering' || u.activity === 'moving'));
   await h.until('Haulers deliver and keep going (at least 4 loads)', (s) => s.state.economy.plasticDelivered >= 40, 90);
   ok('HUD plastic total rises', (await h.res('plastic')) > stock, `${stock} -> ${await h.res('plastic')}`);

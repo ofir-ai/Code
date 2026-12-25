@@ -561,7 +561,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       handlers.settingsChanged(s());
     };
     const row = (label: string, control: Node, note?: string) => h('div.setting', null, h('span.setting-label', null, label, note ? h('small', null, note) : null), control);
-    const slider = (key: 'cameraSpeed', label: string, min: number, max: number, step: number) => {
+    const slider = (key: 'cameraSpeed' | 'masterVolume' | 'musicVolume' | 'voiceVolume' | 'effectVolume' | 'ambientVolume', label: string, min = 0, max = 1, step = 0.01) => {
       const format = (v: number) => `${Math.round(v * 100)}%`;
       const out = h('output', null, format(s()[key]));
       const input = h('input', {
@@ -574,7 +574,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       });
       return row(label, h('span.slider', null, input, out));
     };
-    const choice = <K extends 'quality' | 'healthBars' | 'edgeScroll' | 'showTips'>(key: K, label: string, options: [Settings[K], string][], note?: string) => {
+    const choice = <K extends 'quality' | 'healthBars' | 'edgeScroll' | 'showTips' | 'muted'>(key: K, label: string, options: [Settings[K], string][], note?: string) => {
       const buttons = options.map(([value, text]) =>
         h('button', { type: 'button', class: 'seg', 'aria-pressed': String(s()[key] === value), onclick: () => {
           apply({ [key]: value } as Partial<Settings>);
@@ -595,11 +595,18 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
         h('header.sheet-head', null, h('h2', null, 'Settings'), h('p', null, 'Saved as you change them')),
         h('div.settings-body', null,
           h('section.settings-difficulty', null, h('h3', null, 'Difficulty'), h('div.difficulties', { role: 'group', 'aria-label': 'Difficulty' }, cards), h('p.fine', null, 'Takes effect the next time a mission starts. Medals count the same on every level.')),
-          h('section', null, h('h3', null, 'Camera'), slider('cameraSpeed', 'Camera speed', 0.5, 2, 0.1), choice('edgeScroll', 'Move at screen edge', [[true, 'On'], [false, 'Off']])),
-          h('section', null, h('h3', null, 'Display'),
+          h('section', null, h('h3', null, 'Camera'), slider('cameraSpeed', 'Camera speed', 0.5, 2, 0.1), choice('edgeScroll', 'Move at screen edge', [[true, 'On'], [false, 'Off']]),
+            h('h3', null, 'Display'),
             choice('healthBars', 'Health bars', [['damaged', 'Hurt or selected'], ['always', 'Always']]),
             choice('showTips', 'Tutorial tips', [[true, 'On'], [false, 'Off']]),
-            choice('quality', 'Graphics', [['high', 'High'], ['low', 'Low']], 'Choose Low if the picture stutters.'))),
+            choice('quality', 'Graphics', [['high', 'High'], ['low', 'Low']], 'Choose Low if the picture stutters.')),
+          h('section', null, h('h3', null, 'Audio'),
+            choice('muted', 'Sound', [[false, 'On'], [true, 'Off']]),
+            slider('masterVolume', 'Master volume'),
+            slider('musicVolume', 'Music'),
+            slider('voiceVolume', 'Voices'),
+            slider('effectVolume', 'Sound effects'),
+            slider('ambientVolume', 'Ambience'))),
         h('div.actions', null, button('back', 'Back', back, 'primary')),
       ],
       { label: 'Settings', onEscape: back },

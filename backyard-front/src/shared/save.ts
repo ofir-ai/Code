@@ -13,6 +13,12 @@ export interface MissionRecord {
 }
 
 export interface Settings {
+  muted: boolean;
+  masterVolume: number;
+  musicVolume: number;
+  voiceVolume: number;
+  effectVolume: number;
+  ambientVolume: number;
   difficulty: Difficulty;
   edgeScroll: boolean;
   /** Tiles per second multiplier, 0.5..2 */
@@ -33,6 +39,12 @@ export interface SaveData {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  muted: false,
+  masterVolume: 0.8,
+  musicVolume: 0.56,
+  voiceVolume: 0.9,
+  effectVolume: 0.8,
+  ambientVolume: 0.55,
   difficulty: 'normal',
   edgeScroll: true,
   cameraSpeed: 1,

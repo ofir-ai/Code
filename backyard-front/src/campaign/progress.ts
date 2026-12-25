@@ -43,6 +43,10 @@ function readSettings(raw: unknown): Settings {
   if (isFiniteNumber(raw.cameraSpeed)) s.cameraSpeed = Math.max(0.5, Math.min(2, raw.cameraSpeed));
   if (typeof raw.edgeScroll === 'boolean') s.edgeScroll = raw.edgeScroll;
   if (typeof raw.showTips === 'boolean') s.showTips = raw.showTips;
+  if (typeof raw.muted === 'boolean') s.muted = raw.muted;
+  for (const key of ['masterVolume', 'musicVolume', 'voiceVolume', 'effectVolume', 'ambientVolume'] as const) {
+    if (isFiniteNumber(raw[key])) s[key] = Math.max(0, Math.min(1, raw[key]));
+  }
   s.quality = oneOf(raw.quality, ['low', 'high'], s.quality);
   s.healthBars = oneOf(raw.healthBars, ['always', 'damaged'], s.healthBars);
   return s;

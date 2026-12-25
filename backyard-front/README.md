@@ -18,6 +18,8 @@ The game opens at `http://localhost:4173`. Stop it with Ctrl+C. If the port is b
 
 Progress is saved in the browser you play in. The two options keep separate saves, so stick to one. Battles between two players need option B.
 
+Click once or press a key to enable audio. Under **Settings → Audio**, you can mute the game or balance music, English voices, sound effects and ambience. The mix is saved in your browser. The score changes with combat and lighting, and softens while the radio is speaking.
+
 ## Two players
 
 One computer runs the game for both. On that computer:
@@ -68,7 +70,7 @@ The build is written to `release/index.html`. For development with live reload, 
 | Dismantle a structure | Delete, twice |
 | Cancel, deselect, pause | Esc |
 
-The full list is in the game under **How to play**. The first missions introduce the controls one at a time. The game has no sound.
+The full list is in the game under **How to play**. The first missions introduce the controls one at a time.
 
 ## Ways to play
 
@@ -153,6 +155,7 @@ The full list is in the game under **How to play**. The first missions introduce
 | --- | --- |
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit tests, map validation, and scripted playthroughs of all 25 missions |
+| `node tests/browser/audio.cjs` | Offline Web Audio check for playback, mute, persistence, combat, vehicles and radio warnings |
 | `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2, of the late-game kit in mission 20 and of mines, vacuum and specialists in missions 22 to 25, in Chromium, offline; also loads all 25 missions |
 | `node tests/browser/campaign.cjs` | Wins all 25 missions in the production build through the menus, reopening the browser after each |
 | `node tests/browser/battle.cjs` | A battle outside the campaign, and saving and loading in the middle of a mission |

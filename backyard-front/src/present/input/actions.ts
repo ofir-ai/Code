@@ -1,5 +1,5 @@
 import { BUILDING_DEFS, SUPPORT_DEFS, UNIT_DEFS, type Cost } from '../../shared/catalog';
-import type { Command, CommandResult } from '../../shared/commands';
+import type { Command, CommandResult, FailCode } from '../../shared/commands';
 import type { GameSession, UiEvent } from '../../shared/mission';
 import type { EntityId, MineState, PlayerBuildingType, UnitState } from '../../shared/types';
 import type { CardAction, CardPage } from './card';
@@ -18,6 +18,9 @@ export type Mode =
 
 /** What the view does in response to player actions. */
 export interface Feedback {
+  selected?(id: EntityId): void;
+  order?(type: Command['type'], id?: EntityId): void;
+  refused?(code?: FailCode, cost?: Cost): void;
   marker(x: number, y: number, kind: MarkerKind | 'fail'): void;
   flash(id: EntityId): void;
   toast(message: string, tone?: 'error' | 'info'): void;
@@ -47,7 +50,9 @@ export class Actions {
 
   private issue(c: Command, at?: { x: number; y: number }): CommandResult {
     const r = this.session.issue(c);
+    if (r.ok) this.fx.order?.(c.type, 'units' in c ? c.units[0] : undefined);
     if (!r.ok) {
+      this.fx.refused?.(r.code);
       this.fx.toast(r.message);
       if (at) this.fx.marker(at.x, at.y, 'fail');
     }
@@ -56,6 +61,7 @@ export class Actions {
 
   /** A disabled button was pressed: say why. */
   refuse(reason: string | null, cost: Cost | null = null): void {
+    this.fx.refused?.(undefined, cost ?? undefined);
     if (reason) this.fx.toast(reason);
     if (cost) this.fx.short(cost);
   }
@@ -79,6 +85,7 @@ export class Actions {
     this.mode = { kind: 'normal' };
     this.demolishArmed = 0;
     if (!ids.length) return;
+    this.fx.selected?.(ids[0]);
     const { state } = this.session;
     const u = state.units.get(ids[0]);
     if (u?.faction === 'player') this.fx.ui('unitSelected');
@@ -122,6 +129,7 @@ export class Actions {
     const units = this.units;
     const ids = units.map((u) => u.id);
     if (order === 'clear' && !isDirt(target)) {
+      this.fx.refused?.();
       this.fx.toast('Click a Dirt Mound or a Tunnel Exit.');
       this.fx.marker(x, y, 'fail');
       return;
@@ -272,11 +280,13 @@ export class Actions {
       placed++;
     }
     if (!placed) {
+      this.fx.refused?.(undefined, BUILDING_DEFS[building].cost);
       this.fx.toast(problem ?? 'It cannot go there.');
       this.fx.marker(x, y, 'fail');
       return false;
     }
     this.fx.marker(x, y, 'build');
+    this.fx.order?.('build', workers[0]);
     this.fx.acknowledge(workers, 'build');
     if (!keep || sim.buildBlocker(building)) {
       this.mode = { kind: 'normal' };

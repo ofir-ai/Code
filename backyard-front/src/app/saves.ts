@@ -123,8 +123,18 @@ export function createSaveStore(storage: KeyValueStorage | null = browserStorage
       const { id, auto, savedAt, play, difficulty, time } = game;
       const info: SaveInfo = { id, auto, savedAt, play, difficulty, time };
       try {
-        storage.setItem(PREFIX + id, JSON.stringify(game));
-        storage.setItem(INDEX, JSON.stringify([info, ...list().filter((i) => i.id !== id)]));
+        const key = PREFIX + id;
+        const previous = storage.getItem(key);
+        const index = JSON.stringify([info, ...list().filter((i) => i.id !== id)]);
+        storage.setItem(key, JSON.stringify(game));
+        try {
+          storage.setItem(INDEX, index);
+        } catch {
+          // The game fit but its index did not. Keep the last successful save.
+          if (previous === null) storage.removeItem(key);
+          else storage.setItem(key, previous);
+          return false;
+        }
         return true;
       } catch {
         return false; // full or blocked

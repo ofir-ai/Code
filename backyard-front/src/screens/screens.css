@@ -272,7 +272,13 @@
 .complete-text > div p + p { margin-top: 0.7em; }
 
 /* Settings */
-.sheet-settings { width: 68em; }
+.sheet-settings { width: 68em; overflow: auto; }
+.sheet-settings .settings-body { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sheet-settings .slider input { width: min(13em, 17vw); }
+@media (max-width: 880px) {
+  .sheet-settings .settings-body { grid-template-columns: minmax(0, 1fr); }
+  .sheet-settings .slider input { width: 36vw; }
+}
 .settings-body { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5em 2.6em; }
 .settings-body section { display: grid; align-content: start; gap: 0.55em; }
 .settings-difficulty { grid-column: 1 / -1; }

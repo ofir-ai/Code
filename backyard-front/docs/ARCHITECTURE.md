@@ -19,11 +19,18 @@ The production build is one `release/index.html` with everything inlined.
 | --- | --- | --- |
 | `src/shared` | lead | Contracts: types, commands, events, mission format, terrain rasteriser, balance catalog, save format, UI interfaces |
 | `src/app` | lead | State machine, frame loop, session glue |
+| `src/audio` | presentation | Web Audio mixer, music, speech, effects and camera-relative sound |
 | `src/styles` | lead | Fonts and theme tokens |
 | `src/sim`, `tests/sim` | agent 1 | Deterministic 20 Hz simulation, no DOM, no three.js |
 | `src/present`, `tests/present` | agent 2 | Renderer, models, camera, input, HUD, minimap, fog |
 | `src/campaign`, `src/screens`, `tests/campaign` | agent 3 | Missions, battlefields, objectives, triggers, progress, menus, playthrough bots |
 | `src/net`, `relay.mjs`, `tests/net` | lead | Two players: lockstep over a small WebSocket relay |
+
+## Audio
+
+`installAudio` opens one audio context on the first user gesture. `FieldAudio` receives the same events as the view and reads the camera and visible actors. It never draws from the simulation's random number generator. Audio timing uses the audio context clock so game speed does not alter pitch. A short scan picks the strongest source for each continuous sound. Incoming radio calls take priority over routine acknowledgements and temporarily lower music and ambience.
+
+The four scores are individual Ogg Vorbis loops. `assets/cues.ogg` contains the shorter clips and loops. Each entry in `cues.json` is a start time and a duration in seconds. Keep the silence between clips outside those intervals. The production build embeds all five audio files.
 
 ## Mechanics worth knowing before you change something
 

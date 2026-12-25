@@ -43,7 +43,7 @@ class Runtime implements MissionRuntime {
   private updates = 0;
 
   constructor(
-    private readonly mission: MissionDef,
+    mission: MissionDef,
     private readonly sim: Simulation,
   ) {
     this.ledger = new Ledger(mission, sim.state);

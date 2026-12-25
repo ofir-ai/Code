@@ -69,6 +69,17 @@ describe('campaign progress', () => {
     expect(p.data.missions[1]).toMatchObject({ medals: 3, bestTime: 390 });
   });
 
+  it('loads old volume defaults and keeps saved audio levels in range', () => {
+    const storage = new FakeStorage();
+    storage.setItem(SAVE_KEY, JSON.stringify({ version: 1, settings: { difficulty: 'easy' } }));
+    const a = createProgressStore(storage);
+    expect(a.data.settings).toMatchObject({ ...DEFAULT_SETTINGS, difficulty: 'easy' });
+    a.updateSettings({ muted: true, masterVolume: 3, musicVolume: -1, voiceVolume: 0.31, ambientVolume: 0, effectVolume: 0.8 });
+    expect(createProgressStore(storage).data.settings).toMatchObject({
+      muted: true, masterVolume: 1, musicVolume: 0, voiceVolume: 0.31, ambientVolume: 0, effectVolume: 0.8,
+    });
+  });
+
   it('survives a reload', () => {
     const storage = new FakeStorage();
     const a = createProgressStore(storage);

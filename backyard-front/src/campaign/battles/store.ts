@@ -1,5 +1,5 @@
 import type { CommanderLevel } from '../../shared/mission';
-import type { BattleSetup, BattleStore } from '../../shared/play';
+import type { BattleStore } from '../../shared/play';
 import { browserStorage, type KeyValueStorage } from '../progress';
 import { FIELDS } from './fields';
 import { readSetup } from './index';

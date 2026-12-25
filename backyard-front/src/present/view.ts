@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FieldAudio } from '../audio/field';
 import { BUILDING_DEFS, LIGHT_RADIUS, MINE, NODE_DEFS, SUPPORT_DEFS, UNIT_DEFS, buildingWeapon } from '../shared/catalog';
 import type { GameEvent } from '../shared/events';
 import type { GameSession } from '../shared/mission';
@@ -78,6 +79,7 @@ export class BattleView implements GameView {
   private readonly selection = new Selection();
   private readonly actions: Actions;
   private readonly controls: Controls;
+  private readonly audio: FieldAudio;
   private readonly hud: Hud;
   private readonly markers: Marker[] = [];
   private readonly acks = new Map<EntityId, { kind: MarkerKind; t: number }>();
@@ -98,7 +100,7 @@ export class BattleView implements GameView {
   private readonly p1: Point = { x: 0, y: 0 };
   private disposed = false;
 
-  constructor(private readonly host: HTMLElement, readonly session: GameSession, private readonly options: GameViewOptions) {
+  constructor(private readonly host: HTMLElement, readonly session: GameSession, options: GameViewOptions) {
     const { mission, terrain } = session;
     this.settings = { ...options.settings };
     const quality = this.settings.quality;
@@ -128,7 +130,11 @@ export class BattleView implements GameView {
 
     this.rig = new CameraRig(this.stage.camera, terrain, this.ground, mission.start.camera);
 
+    this.audio = new FieldAudio(session, this.rig);
     const feedback: Feedback = {
+      selected: id => this.audio.select(id),
+      order: (type, id) => this.audio.order(type, id),
+      refused: (code, cost) => this.audio.refuse(code, cost),
       marker: (x, y, kind) => this.markers.push({ x, y, kind, t: 0 }),
       flash: (id) => this.entities.flashes.set(id, 0.6),
       toast: (message, tone) => this.hud.toast(message, tone),
@@ -389,6 +395,7 @@ export class BattleView implements GameView {
     this.controls.update(dt);
     this.rig.update(dt);
     this.updateRect();
+    if (!covered && !over) this.audio.frame(events);
 
     const live = paused ? 0 : dt;
     this.world.uTime.value += live;

@@ -257,7 +257,7 @@
 .h-outcome span { font: 500 1.2em var(--font-body); text-align: center; max-width: 44em; }
 @keyframes open { from { transform: scaleY(0.2); opacity: 0; } }
 
-/* Trouble cues: the game has no sound, so the edge of the screen speaks up. */
+/* Edge warnings stay visible when audio is muted. */
 .h-danger { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 7em rgba(214, 52, 34, 0.75); }
 .h-danger.go { animation: danger 1.1s ease-out; }
 .h-danger.strong { box-shadow: inset 0 0 0 0.35em rgba(232, 67, 44, 0.9), inset 0 0 10em rgba(214, 52, 34, 0.95); }

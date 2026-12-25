@@ -14,6 +14,7 @@ import { TICK_SECONDS, type MissionStats } from '../shared/types';
 import type { GameView, GameViewOptions, MenuBackdrop, Screens } from '../shared/ui';
 import { AUTOSAVE, Playback, capture, createSaveStore, missionOf } from './saves';
 import { createSession } from './session';
+import { installAudio, mixer } from '../audio/mixer';
 
 /** Seconds between the outcome and the result screen, so the ending is seen. */
 const OUTCOME_DELAY = 2.6;
@@ -70,6 +71,7 @@ export class App {
     const overlay = document.createElement('div');
     overlay.id = 'screens';
     root.append(this.stage, overlay);
+    installAudio(root, this.progress.data.settings, () => !!this.session);
     this.screens = createScreens(overlay, MISSIONS, { progress: this.progress, battles: this.battles, saves: this.saves }, {
       openMission: (id) => this.openBriefing(id),
       startMission: (id) => this.startMission(id),
@@ -100,7 +102,10 @@ export class App {
         this.leave();
         this.screens.showMainMenu();
       },
-      settingsChanged: (s: Settings) => this.view?.applySettings(s),
+      settingsChanged: (s: Settings) => {
+        mixer?.apply(s);
+        this.view?.applySettings(s);
+      },
       saveGame: (over) => this.saveGame(over ?? `g${Date.now().toString(36)}`),
       loadGame: (id) => this.loadGame(id),
     });
@@ -153,7 +158,7 @@ export class App {
   }
 
   private begin(play: Play, session: RecordedSession, resume?: GameViewOptions['resume']): void {
-    this.endMission();
+    this.endMission(false);
     this.hideBackdrop();
     this.play = play;
     this.session = session;
@@ -209,7 +214,11 @@ export class App {
       seat,
       send: (m) => this.link?.send(m),
       onSplit: () => this.foeOut('split'),
-      onRefused: (r) => session.runtime.outcome === 'playing' && this.view?.toast(r.message),
+      onRefused: (r) => {
+        if (session.runtime.outcome !== 'playing') return;
+        this.view?.toast(r.message);
+        mixer?.play('cancel');
+      },
     });
     const link = this.link;
     this.link = null; // it outlives the change of scene
@@ -301,6 +310,7 @@ export class App {
     // Nobody can stop the clock of a battle between two people.
     if (this.match) this.menu = paused;
     else this.paused = paused;
+    mixer?.pause(paused);
     if (paused) this.screens.showPause(this.session.mission, this.session.runtime.objectives);
     else this.screens.hide();
   }
@@ -311,7 +321,9 @@ export class App {
     this.endMission();
   }
 
-  private endMission(): void {
+  private endMission(returnToMenu = true): void {
+    mixer?.pause(false);
+    mixer?.clearField();
     this.view?.dispose();
     this.view = null;
     this.session = null;
@@ -328,7 +340,10 @@ export class App {
     this.outcomeTimer = 0;
     this.resultShown = false;
     this.final = null;
-    this.showBackdrop();
+    if (returnToMenu) {
+      this.showBackdrop();
+      mixer?.music('home');
+    }
   }
 
   private showBackdrop(): void {
@@ -388,6 +403,11 @@ export class App {
   private finish(outcome: 'victory' | 'defeat', reason: string): void {
     const session = this.session!;
     this.resultShown = true;
+    mixer?.pause(false);
+    mixer?.clearField();
+    mixer?.music(null);
+    mixer?.play(outcome === 'victory' ? 'win' : 'loss', 0.57, 0, 1, 0, 'music');
+    mixer?.say(outcome === 'victory' ? 'won' : 'lost', 5);
     this.screens.setBanner(null);
     const { mission, runtime } = session;
     const { time, stats, rival } = this.final!;

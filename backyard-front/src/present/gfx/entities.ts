@@ -15,6 +15,8 @@ import { FACTION_TINT } from './palette';
 import type { ViewRect } from './scenery';
 import type { WorldUniforms } from './world';
 
+const LINKS = [[1, 0, 0], [0, 1, Math.PI / 2], [-1, 0, Math.PI], [0, -1, -Math.PI / 2]] as const;
+
 /** Forward offset and height of each weapon's muzzle on the model. */
 const MUZZLE: Partial<Record<UnitType | BuildingType, [number, number]>> = {
   worker: [0.5, 0.7],
@@ -173,6 +175,8 @@ export class EntityView {
   private readonly inst = new Instance();
   private readonly m = new THREE.Matrix4();
   private frame = 0;
+  private wallFrame = -1;
+  private readonly wallTiles = new Set<number>();
   private time = 0;
   private emitClock = 0;
 
@@ -215,16 +219,23 @@ export class EntityView {
     return b.faction === 'player' || b.faction === 'ally' || this.memories.has(b.id) || this.buildingFog(b) === FOG_VISIBLE;
   }
 
-  /** Barricades line up with their neighbours. */
-  private barricadeRot(b: BuildingState): number {
-    let ns = 0;
-    let ew = 0;
-    for (const o of this.session.state.buildings.values()) {
-      if ((o.type !== 'barricade' && o.type !== 'tower') || o === b) continue;
-      const dx = Math.abs(o.tx - b.tx);
-      const dy = Math.abs(o.ty - b.ty);
-      if (dx + dy === 1) dx ? ew++ : ns++;
+  /** Index only when a visible fence needs it. The extra column prevents row wrap. */
+  private wallAt(tx: number, ty: number): boolean {
+    const stride = this.session.terrain.width + 1;
+    if (this.wallFrame !== this.frame) {
+      this.wallFrame = this.frame;
+      this.wallTiles.clear();
+      for (const b of this.session.state.buildings.values()) {
+        if (b.type === 'barricade' || b.type === 'tower') this.wallTiles.add(b.tx + b.ty * stride);
+      }
     }
+    return this.wallTiles.has(tx + ty * stride);
+  }
+
+  /** Barricades line up with their neighbours. */
+  private barricadeRot({ tx, ty }: BuildingState): number {
+    const ns = Number(this.wallAt(tx, ty - 1)) + Number(this.wallAt(tx, ty + 1));
+    const ew = Number(this.wallAt(tx - 1, ty)) + Number(this.wallAt(tx + 1, ty));
     return ns > ew ? Math.PI / 2 : 0;
   }
 
@@ -671,7 +682,6 @@ export class EntityView {
       else this.memories.set(b.id, { type: b.type, faction: b.faction, x: b.x, y: b.y, damage, tx: b.tx, ty: b.ty, size: b.size, open: 0 });
     }
     if (!inView(b.x, b.y, b.size + 4)) return;
-    void dt;
     const hurt = b.complete ? 1 - b.hp / b.maxHp : 0;
     const h = this.floorOf(b);
     const rot = b.type === 'barricade' ? this.barricadeRot(b) : 0;
@@ -737,11 +747,11 @@ export class EntityView {
   /** Rails from a tower to every wall piece or tower next to it. */
   private linkTower(b: BuildingState, h: number, hurt: number): void {
     const { inst, m } = this;
-    for (const o of this.session.state.buildings.values()) {
-      if ((o.type !== 'barricade' && o.type !== 'tower') || Math.abs(o.tx - b.tx) + Math.abs(o.ty - b.ty) !== 1) continue;
+    for (const [dx, dy, angle] of LINKS) {
+      if (!this.wallAt(b.tx + dx, b.ty + dy)) continue;
       this.styleBuilding('tower', b.faction, hurt);
       inst.build = b.complete ? 1 : 0.06 + 0.94 * b.progress;
-      this.batch('b:link', () => new ModelBatch(cachedModel('b:link', towerLink), this.world, { capacity: 8 })).push(composeMatrix(m, b.x, h, b.y, Math.atan2(o.ty - b.ty, o.tx - b.tx)), inst);
+      this.batch('b:link', () => new ModelBatch(cachedModel('b:link', towerLink), this.world, { capacity: 8 })).push(composeMatrix(m, b.x, h, b.y, angle), inst);
     }
   }
 

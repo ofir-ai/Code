@@ -123,6 +123,24 @@ describe('saved games', () => {
     expect(store.list()).toHaveLength(2);
   });
 
+  it('roll back both new and overwritten saves if only the index exceeds quota', () => {
+    const storage = new FakeStorage();
+    const store = createSaveStore(storage);
+    const session = createSession(MISSIONS[0]);
+    const save = (id: string, at: number) => store.write(capture(id, { kind: 'campaign', mission: 1 }, session, view, at));
+    expect(save('a', 1)).toBe(true);
+    const write = storage.setItem.bind(storage);
+    storage.setItem = (key, value) => {
+      if (key === 'backyard-front.games.v1') throw new Error('quota');
+      write(key, value);
+    };
+    expect(save('a', 2)).toBe(false);
+    expect(store.read('a')?.savedAt).toBe(1);
+    expect(save('b', 3)).toBe(false);
+    expect(store.read('b')).toBeNull();
+    expect(store.list().map(s => s.id)).toEqual(['a']);
+  });
+
   it('survive nonsense in the storage and no storage at all', () => {
     const storage = new FakeStorage();
     storage.items.set('backyard-front.games.v1', '[{"id":"x"},{"id":"y","savedAt":1,"time":2,"difficulty":"normal","play":{"kind":"campaign","mission":999}},7]');

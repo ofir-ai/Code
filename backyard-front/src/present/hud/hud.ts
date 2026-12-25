@@ -7,7 +7,7 @@ import type { UpcomingWave } from '../../shared/types';
 import type { EntityView } from '../gfx/entities';
 import type { Actions } from '../input/actions';
 import type { CameraRig } from '../input/camera';
-import { commandCard, type CardButton } from '../input/card';
+import { commandCard, type CardButton, type CardPage } from '../input/card';
 import type { Target } from '../input/orders';
 import { idleWorkers, isEnemy, type Point, type ScreenBox, type Selection } from '../input/selection';
 import { clock, el, escapeHtml, setAttr, setClass, setStyle, setText } from './dom';
@@ -113,6 +113,8 @@ export class Hud {
   private buttons: CardButton[] = [];
   private cardSig = '';
   private cardClock = 1;
+  private cardSelection = -1;
+  private cardPage: CardPage = 'main';
   private readonly tooltip = el('div', 'h-tooltip');
   private hovered: string | null = null;
   private readonly groups = el('nav', 'h-groups');
@@ -604,9 +606,11 @@ export class Hud {
     this.transients(dt);
     this.panel.update();
     this.cardClock += dt;
-    if (this.cardClock > 0.12) {
+    if (this.cardClock > 0.12 || this.cardSelection !== ctx.selection.version || this.cardPage !== ctx.actions.page) {
       this.cardClock = 0;
       this.updateCard();
+      this.cardSelection = ctx.selection.version;
+      this.cardPage = ctx.actions.page;
       this.updateGroups();
       this.leftBottom = this.left.offsetTop + this.left.offsetHeight;
       this.radioBottom = this.radio.offsetTop + this.radio.offsetHeight;
