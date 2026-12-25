@@ -118,6 +118,8 @@ if (part) (async () => {
       const men = mine.filter((u) => u.type !== 'worker').map((u) => u.id);
       const z = [...s.state.zones.values()].sort((a, b) => Math.hypot(a.x - mine[0].x, a.y - mine[0].y) - Math.hypot(b.x - mine[0].x, b.y - mine[0].y))[0];
       s.issue({ type: 'attackMove', units: men, x: z.x, y: z.y });
+      // A Hauler stays at home, so that somebody of the group is there to find again.
+      men.push(mine.find((u) => u.type === 'worker').id);
       bf.view.selection.set(men);
       bf.view.selection.assign(3);
     });
@@ -125,7 +127,8 @@ if (part) (async () => {
 
     // --- Saving --------------------------------------------------------------
     await page.evaluate(() => window.__bf.view.lookAt(40, 40));
-    await page.keyboard.press('Escape');
+    // Esc drops the selection first, if any of the soldiers is still standing.
+    if (await page.evaluate(() => window.__bf.view.selectedIds.size ?? window.__bf.view.selectedIds.length)) await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await screen('pause');
     await shot('battle-3-pause');

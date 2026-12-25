@@ -69,7 +69,8 @@ export class Lockstep {
   /** Queues an order. The answer is a forecast: it is carried out a moment later. */
   issue(command: Command): CommandResult {
     const r = this.forecast(command);
-    if (r.ok) this.given.push(command);
+    // A copy: both computers must carry out the same order, whatever the caller does with it later.
+    if (r.ok) this.given.push(structuredClone(command));
     return r;
   }
 

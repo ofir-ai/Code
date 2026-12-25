@@ -81,6 +81,13 @@
 .menu-foot { display: flex; align-items: center; gap: 1em; margin-top: auto; color: var(--ink-soft); }
 .menu-foot strong { color: var(--ink); }
 .menu-foot .part-art { width: 6em; }
+@media (max-height: 640px) {
+  .sheet-menu { padding: 1.5em 2.2em 1em; gap: 1em; }
+  .game-title { font-size: 3.6em; }
+  .tagline { margin-top: 0.5em !important; }
+  .menu-list { gap: 0.45em; }
+  .menu-foot .part-art { width: 4em; }
+}
 .sheet-small { width: 32em; }
 
 /* Kit parts */
@@ -255,9 +262,10 @@
 
 /* Campaign complete */
 .sheet-complete { height: auto; max-width: 84em; }
-.shelf { display: grid !important; grid-template-columns: repeat(13, 1fr); gap: 1.2em 0.6em; }
-.shelf li { display: flex; flex-direction: column; align-items: center; font: 600 1.05em/1.2 var(--font-label); }
-.shelf .part-art { width: 100%; height: auto; margin-bottom: 0.15em; }
+.complete-body { display: flex; flex-direction: column; gap: 1.1em; min-height: 0; overflow-y: auto; }
+.shelf { display: grid !important; grid-template-columns: repeat(13, 1fr); gap: 0.8em 0.6em; }
+.shelf li { display: flex; flex-direction: column; align-items: center; font: 600 0.95em/1.15 var(--font-label); }
+.shelf .part-art { width: 80%; height: auto; margin-bottom: 0.15em; }
 .shelf span:not(.pips, .pip) { width: 100%; padding-top: 0.25em; border-top: 0.3em solid var(--plastic-600); text-align: center; }
 .shelf .pips { margin-top: 0.3em; }
 .complete-text { display: grid; grid-template-columns: 1fr 21em; gap: 2.4em; }

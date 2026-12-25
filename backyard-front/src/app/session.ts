@@ -42,7 +42,8 @@ export function createSession(mission: MissionDef, opts: { seed?: number; diffic
     seed,
     log,
     issue: (command: Command) => {
-      log.push([sim.state.tick, command]);
+      // A copy: whoever gave the order may go on using its list of units.
+      log.push([sim.state.tick, structuredClone(command)]);
       return sim.issue(command);
     },
     tick(): GameEvent[] {

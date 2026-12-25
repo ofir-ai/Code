@@ -531,10 +531,11 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'sheet-wide sheet-complete',
       [
         h('header.sheet-head', null, h('h2', null, 'The backyard is ours'), h('p', null, 'Campaign complete')),
-        h('ol.shelf', null, missions.map((m) => h('li', null, partArt(m.id, true), h('span', null, m.title), medalPips(progress.data.missions[m.id]?.medals ?? 0)))),
-        h('div.complete-text', null,
+        h('div.complete-body', null,
+          h('ol.shelf', null, missions.map((m) => h('li', null, partArt(m.id, true), h('span', null, m.title), medalPips(progress.data.missions[m.id]?.medals ?? 0)))),
+          h('div.complete-text', null,
           h('div', null,
-            h('p.lead', null, 'The frame is empty and every part has found its place. The ants have moved back under the hedge, and leave a crumb at the sandbox now and then. Green and tan share one box, and one lid. Colonel Umber has the left half. Colonel Resin says it is the smaller half.'),
+            h('p.lead', null, 'Every part has found its place. The ants leave a crumb at the sandbox now and then. Green and tan share one box and one lid. Colonel Umber has the left half. Colonel Resin says it is the smaller half.'),
             h('p', null, medals === MISSION_COUNT * 3
               ? 'Every medal earned. Colonel Resin has asked for a larger shelf.'
               : `Colonel Resin sends his thanks and a small reminder: ${MISSION_COUNT * 3 - medals} ${MISSION_COUNT * 3 - medals === 1 ? 'medal is' : 'medals are'} still in the box. Any mission can be replayed.`)),
@@ -542,7 +543,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
             row('Missions won', `${records.length} of ${MISSION_COUNT}`),
             row('Medals', `${medals} of ${MISSION_COUNT * 3}`),
             row('Best times, added up', formatTime(time)),
-            row('Attempts', attempts))),
+            row('Attempts', attempts)))),
         h('div.actions', null,
           button('mission-select', 'Mission select', () => handlers.quitToMissions(), 'primary'),
           button('quit-menu', 'Main menu', () => handlers.quitToMenu())),

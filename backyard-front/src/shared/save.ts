@@ -25,7 +25,7 @@ export interface Settings {
 
 export interface SaveData {
   version: 1;
-  /** Highest unlocked mission id, 1..20. */
+  /** Highest unlocked mission id, 1 to MISSION_COUNT. */
   unlocked: number;
   missions: Record<number, MissionRecord>;
   campaignComplete: boolean;

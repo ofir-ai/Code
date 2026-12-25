@@ -63,6 +63,8 @@ describe('saved games', () => {
   const cases: [string, Play & SaveInfo['play'], number, 'easy' | 'normal' | 'hard'][] = [
     ['mission 1, with its tips', { kind: 'campaign', mission: 1 }, 2, 'easy'],
     ['mission 9', { kind: 'campaign', mission: 9 }, 5, 'hard'],
+    ['mission 22, with mines and a column', { kind: 'campaign', mission: 22 }, 4, 'normal'],
+    ['mission 24, with the vacuum', { kind: 'campaign', mission: 24 }, 3, 'normal'],
     ['a battle', { kind: 'battle', setup: { field: 'croquet', level: 'normal', stock: 'rich', ants: 'many' } }, 4, 'normal'],
   ];
   it.each(cases)('bring back %s exactly', (_name, play, minutes, difficulty) => {
@@ -78,6 +80,19 @@ describe('saved games', () => {
       back.session.tick();
     }
     expect(hashState(back.session.sim)).toBe(hashState(session.sim));
+  }, 30_000);
+
+  it('keep an order as it was given', () => {
+    const play = { kind: 'campaign', mission: 1 } as const;
+    const session = createSession(MISSIONS[0], { seed: 5 });
+    const [a, b] = [...session.state.units.values()].filter((u) => u.faction === 'player');
+    const units = [a.id];
+    session.issue({ type: 'move', units, x: a.x + 4, y: a.y });
+    units.push(b.id);
+    for (let k = 0; k < 200; k++) session.tick();
+    const back = new Playback(capture('one', play, session, view, 1), MISSIONS[0]);
+    while (!back.advance(50));
+    expect(back.matches()).toBe(true);
   });
 
   it('notice when the rules have changed', () => {
