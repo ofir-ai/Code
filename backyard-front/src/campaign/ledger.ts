@@ -1,7 +1,7 @@
 import { hypot, sq } from '../shared/dmath';
 import type { SimEvent } from '../shared/events';
 import type { MissionDef } from '../shared/mission';
-import type { BuildingState, EntityId, SimState, UnitState, UpgradeId } from '../shared/types';
+import type { BuildingState, EntityId, SideId, SimState, UnitState, UpgradeId } from '../shared/types';
 
 interface TagRecord {
   /** Every entity that ever carried the tag. */
@@ -27,6 +27,7 @@ export class Ledger {
   readonly hazardsDone = new Set<string>();
   antsCrushed = 0;
   hqSeen = false;
+  rivalHqSeen = false;
 
   /** Improvements the player paid for, by building. Pre-fitted ones are not in here. */
   private readonly fitted = new Map<EntityId, Set<UpgradeId>>();
@@ -47,6 +48,7 @@ export class Ledger {
     for (const b of state.buildings.values()) this.markPlaced(b.id);
     this.indexTags();
     this.hqSeen = this.countHqs() > 0;
+    this.rivalHqSeen = this.countHqs('tan') > 0;
   }
 
   get time(): number {
@@ -120,6 +122,7 @@ export class Ledger {
     if (spawned) this.indexTags();
     this.knownUnits = this.state.units.size;
     if (!this.hqSeen) this.hqSeen = this.countHqs() > 0;
+    if (!this.rivalHqSeen && this.state.rival) this.rivalHqSeen = this.countHqs('tan') > 0;
   }
 
   private markDead(tag: string, id: EntityId): void {
@@ -164,9 +167,9 @@ export class Ledger {
     return n;
   }
 
-  countHqs(): number {
+  countHqs(of: SideId = 'player', finished = false): number {
     let n = 0;
-    for (const b of this.state.buildings.values()) if (b.faction === 'player' && b.type === 'hq') n++;
+    for (const b of this.state.buildings.values()) if (b.faction === of && b.type === 'hq' && (b.complete || !finished)) n++;
     return n;
   }
 

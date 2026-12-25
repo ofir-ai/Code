@@ -15,15 +15,18 @@ const BACKDROP_SURFACE: Record<MapDef['backdrop'], Surface> = {
   garden: 'mulch',
   shed: 'wood',
   earth: 'earth',
+  kitchen: 'tile',
+  lounge: 'wood',
+  playroom: 'carpet',
 };
 
-const HARD: ReadonlySet<Surface> = new Set<Surface>(['patio', 'wood']);
+const HARD: ReadonlySet<Surface> = new Set<Surface>(['patio', 'wood', 'tile', 'rug']);
 
 const ROUGHNESS: Record<Surface, number> = {
-  lawn: 0.92, dirt: 0.96, sand: 0.95, patio: 0.72, mulch: 0.9, mud: 0.42, tallgrass: 0.95, water: 0.07, moss: 0.97, wood: 0.7, stone: 0.68, earth: 0.98,
+  lawn: 0.92, dirt: 0.96, sand: 0.95, patio: 0.72, mulch: 0.9, mud: 0.42, tallgrass: 0.95, water: 0.07, moss: 0.97, wood: 0.7, stone: 0.68, earth: 0.98, tile: 0.34, carpet: 0.98, rug: 0.96,
 };
 const RELIEF: Record<Surface, number> = {
-  lawn: 0.07, dirt: 0.075, sand: 0.07, patio: 0.035, mulch: 0.12, mud: 0.06, tallgrass: 0.08, water: 0, moss: 0.08, wood: 0.05, stone: 0.1, earth: 0.1,
+  lawn: 0.07, dirt: 0.075, sand: 0.07, patio: 0.035, mulch: 0.12, mud: 0.06, tallgrass: 0.08, water: 0, moss: 0.08, wood: 0.05, stone: 0.1, earth: 0.1, tile: 0.025, carpet: 0.06, rug: 0.05,
 };
 const EARTH = SURFACES.indexOf('earth');
 

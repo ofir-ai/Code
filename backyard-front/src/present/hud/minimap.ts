@@ -29,6 +29,7 @@ export class MinimapTransform {
 const COLORS: Record<Surface, [number, number, number]> = {
   lawn: [96, 126, 52], dirt: [134, 100, 66], sand: [214, 186, 130], patio: [172, 166, 150], mulch: [98, 66, 42], mud: [84, 62, 42],
   tallgrass: [62, 92, 36], water: [66, 128, 150], moss: [112, 132, 58], wood: [158, 116, 72], stone: [150, 148, 138], earth: [46, 34, 24],
+  tile: [196, 194, 182], carpet: [112, 128, 116], rug: [150, 82, 62],
 };
 
 interface Ping {

@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { BUILDING_DEFS, UNIT_DEFS, isAntBuilding, isAntUnit } from '../../shared/catalog';
 import type { SimEvent } from '../../shared/events';
 import type { GameSession } from '../../shared/mission';
+import type { Sighting } from '../../shared/play';
 import { FOG_EXPLORED, FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS, type BuildingState, type BuildingType, type EntityId, type Faction, type NodeState, type UnitState, type UnitType, type UpgradeId } from '../../shared/types';
 import { buildingModel, cachedModel, nodeModel, scaffold, skySpitterModel, unitModel, upgradeModel } from './cache';
 import type { Effects } from './effects';
-import { fogAt } from './fog';
+import { buildingFog, fogAt } from '../sightings';
 import type { Lamp } from './lamps';
 import { Instance, ModelBatch, composeMatrix } from './material';
 import { TOWER_DECK, stickerPad, towerLink } from './models-defences';
@@ -100,15 +101,7 @@ interface Ruin {
 }
 
 /** Last known look of an enemy or neutral building, kept in explored fog. */
-interface Memory {
-  type: BuildingType;
-  faction: Faction;
-  x: number;
-  y: number;
-  damage: number;
-  tx: number;
-  ty: number;
-  size: number;
+interface Memory extends Sighting {
   open: number;
 }
 
@@ -215,10 +208,7 @@ export class EntityView {
   }
 
   buildingFog(b: { tx: number; ty: number; size: number }): number {
-    const { state, terrain } = this.session;
-    let best = FOG_HIDDEN;
-    for (const [i, j] of [[0, 0], [b.size - 1, 0], [0, b.size - 1], [b.size - 1, b.size - 1], [b.size >> 1, b.size >> 1]]) best = Math.max(best, fogAt(state, terrain.width, b.tx + i, b.ty + j));
-    return best;
+    return buildingFog(this.session, b);
   }
 
   buildingVisible(b: BuildingState): boolean {

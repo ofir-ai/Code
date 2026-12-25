@@ -29,6 +29,7 @@ export type SimEvent =
   | { type: 'waveDefeated'; wave: string }
   | { type: 'antScoutReport'; x: number; y: number }
   | { type: 'zoneCaptured'; zone: string; owner: ZoneOwner }
+  | { type: 'zoneSupply'; zone: string; faction: SideId; plastic: number; x: number; y: number }
   | { type: 'convoyArrived'; id: EntityId; tag: string | null }
   | { type: 'convoyHalted'; id: EntityId; reason: 'noEscort' | 'enemies' }
   | { type: 'convoyResumed'; id: EntityId }

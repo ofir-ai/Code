@@ -66,11 +66,3 @@ export class FogView {
     this.texture.dispose();
   }
 }
-
-export function fogAt(state: SimState, width: number, x: number, y: number): number {
-  const i = Math.floor(x);
-  const j = Math.floor(y);
-  const height = state.fog.length / width;
-  if (i < 0 || j < 0 || i >= width || j >= height) return 0;
-  return state.fog[j * width + i];
-}

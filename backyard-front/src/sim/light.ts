@@ -6,7 +6,7 @@ import { TERRAIN_EARTH, type World } from './world';
 
 /** Where light falls, and what solid earth hides. */
 
-const DARK: ReadonlySet<Lighting> = new Set<Lighting>(['night', 'shed', 'burrow', 'mist']);
+const DARK: ReadonlySet<Lighting> = new Set<Lighting>(['night', 'shed', 'burrow', 'mist', 'tv']);
 export const isDark = (l: Lighting): boolean => DARK.has(l);
 
 const within = (ax: number, ay: number, bx: number, by: number, r: number): boolean => sq(ax - bx) + sq(ay - by) <= r * r;

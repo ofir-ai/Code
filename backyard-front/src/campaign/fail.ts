@@ -5,8 +5,8 @@ import type { Ledger } from './ledger';
 export function compileFail(def: FailDef, ledger: Ledger): () => boolean {
   switch (def.kind) {
     case 'noHq':
-      // A Command Post under construction still counts: relocating is allowed.
-      return () => ledger.hqSeen && ledger.time >= (def.after ?? 0) && ledger.countHqs() === 0;
+      // In the campaign one under construction still counts: relocating is allowed.
+      return () => ledger.hqSeen && ledger.time >= (def.after ?? 0) && ledger.countHqs('player', def.finished) === 0;
     case 'tagLost':
       return () => {
         if (ledger.seenCount(def.tag) < def.minAlive) return false; // not on the map yet
@@ -30,12 +30,13 @@ export function compileFail(def: FailDef, ledger: Ledger): () => boolean {
         return from !== undefined && ledger.time >= from + def.seconds;
       };
     case 'zoneLost': {
-      // Any one of the zones in ant hands for `seconds` without interruption.
+      // Any one of the zones in enemy hands for `seconds` without interruption.
       const since = new Map<string, number>();
       return () => {
         let lost = false;
         for (const id of def.zones) {
-          if (ledger.state.zones.get(id)?.owner !== 'ants') since.delete(id);
+          const owner = ledger.state.zones.get(id)?.owner;
+          if (owner !== 'ants' && owner !== 'tan') since.delete(id);
           else if (!since.has(id)) since.set(id, ledger.time);
           if (since.has(id) && ledger.time - since.get(id)! >= def.seconds) lost = true;
         }

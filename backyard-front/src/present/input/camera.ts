@@ -106,6 +106,12 @@ export class CameraRig {
     }
   }
 
+  /** Jumps to a remembered view. */
+  show(x: number, y: number, span: number): void {
+    this.span = this.tSpan = Math.max(ZOOM.min, Math.min(ZOOM.max, span));
+    this.lookAt(x, y, true);
+  }
+
   /** Zoom by wheel steps, keeping the ground point under the cursor in place. */
   zoom(steps: number, at: { x: number; y: number } | null): boolean {
     const next = Math.max(ZOOM.min, Math.min(ZOOM.max, this.tSpan * Math.pow(1.13, steps)));

@@ -5,13 +5,14 @@ import type { GameSession } from '../shared/mission';
 import type { Settings } from '../shared/save';
 import { surfaceAt } from '../shared/terrain';
 import { FOG_VISIBLE, type BuildingState, type EntityId, type UnitState } from '../shared/types';
+import type { ViewState } from '../shared/play';
 import type { GameView, GameViewOptions } from '../shared/ui';
 import { buildingModel } from './gfx/cache';
 import { CallView } from './gfx/calls';
 import { Effects } from './gfx/effects';
 import { EntityView, UNIT_HEIGHT } from './gfx/entities';
 import { EyesView } from './gfx/eyes';
-import { FogView, fogAt } from './gfx/fog';
+import { FogView } from './gfx/fog';
 import { GrassView } from './gfx/grass';
 import { HazardView } from './gfx/hazards';
 import { LampView, type Lamp } from './gfx/lamps';
@@ -27,6 +28,7 @@ import { CameraRig, footprint } from './input/camera';
 import { Controls } from './input/controls';
 import { CURSORS } from './input/cursors';
 import type { MarkerKind, Target } from './input/orders';
+import { fogAt } from './sightings';
 import { Selection, boxSelect, capsuleDistance, isEnemy, isIdleWorker, isMine, type Point, type ScreenBox } from './input/selection';
 
 interface Marker {
@@ -177,8 +179,25 @@ export class BattleView implements GameView {
     this.resize.observe(host);
     this.measure();
     this.rig.lookAt(mission.start.camera.x, mission.start.camera.y, true);
+    if (options.resume) this.resume(options.resume);
     this.rig.update(1);
     this.fog.update(session.state, 1, true);
+  }
+
+  /** Puts back what a saved game knows about the screen. */
+  private resume({ view, sightings }: NonNullable<GameViewOptions['resume']>): void {
+    for (const [id, s] of sightings) this.entities.memories.set(id, { ...s, open: 0 });
+    for (let g = 0; g < this.selection.groups.length; g++) this.selection.groups[g] = [...(view.groups[g] ?? [])];
+    this.selection.version++;
+    if (view.span) this.rig.show(view.x, view.y, view.span);
+  }
+
+  toast(message: string): void {
+    this.hud.toast(message);
+  }
+
+  snapshot(): ViewState {
+    return { x: this.rig.x, y: this.rig.y, span: this.rig.span, groups: this.selection.groups.map((g) => [...g]) };
   }
 
   private readonly ground = (x: number, y: number): number => groundAt(this.session.terrain, x, y);
@@ -356,7 +375,7 @@ export class BattleView implements GameView {
 
   // -- Frame ----------------------------------------------------------------
 
-  frame(realDt: number, alpha: number, events: readonly GameEvent[], paused: boolean): void {
+  frame(realDt: number, alpha: number, events: readonly GameEvent[], paused: boolean, covered = paused): void {
     if (this.disposed) return;
     const dt = Math.min(0.1, Math.max(0, realDt));
     const { state } = this.session;
@@ -365,7 +384,7 @@ export class BattleView implements GameView {
     if (!this.width || this.frames % 30 === 0) this.measure();
     for (const e of events) this.onEvent(e);
     const over = this.session.runtime.outcome !== 'playing';
-    this.controls.setEnabled(!paused);
+    this.controls.setEnabled(!covered);
     this.selection.prune(state);
     this.controls.update(dt);
     this.rig.update(dt);

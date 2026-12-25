@@ -95,6 +95,8 @@ export interface ZoneDef {
   owner?: ZoneOwner;
   /** Drawn on the ground and minimap. Default true. */
   visible?: boolean;
+  /** Whoever holds it gets this much plastic every `every` seconds. */
+  supply?: { plastic: number; every: number };
 }
 
 export type AntMix = Partial<Record<AntUnitType, number>>;
@@ -266,13 +268,15 @@ export type ObjectiveDef = {
   | { kind: 'crush'; count: number }
   /** An escorted machine reaches the end of its path. */
   | { kind: 'drive'; hazard: string }
+  /** The Tan army has no finished Command Post left. */
+  | { kind: 'conquer' }
   /** Script-driven: completed by an `completeObjective` action. */
   | { kind: 'script' }
 );
 
 export type FailDef = { reason: string } & (
   /** All player HQs destroyed (after one existed). */
-  | { kind: 'noHq'; /** Ignore until this time. */ after?: number }
+  | { kind: 'noHq'; /** Ignore until this time. */ after?: number; /** One still being built is no help. */ finished?: boolean }
   | { kind: 'tagLost'; tag: string; minAlive: number }
   | { kind: 'noUnits' }
   | { kind: 'buildingLost'; tag: string }
@@ -354,8 +358,10 @@ export type UiEvent =
   | 'trainOrdered';
 
 export interface MissionDef {
-  /** 1..20 */
+  /** 1..25 in the campaign, above 100 for battles. */
   id: number;
+  /** Set on everything outside the campaign: against the computer, or against a person. */
+  mode?: 'battle' | 'versus';
   title: string;
   /** e.g. "Base building", shown on the mission card. */
   focus: string;

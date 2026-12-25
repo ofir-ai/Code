@@ -12,6 +12,7 @@ import {
 export interface KeyValueStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 }
 
 /** Losing at most this many units earns the "careful" medal. */
@@ -90,7 +91,8 @@ export function parseSave(text: string | null): SaveData {
   return data;
 }
 
-function browserStorage(): KeyValueStorage | null {
+/** Null where the browser keeps nothing for this page. */
+export function browserStorage(): KeyValueStorage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {

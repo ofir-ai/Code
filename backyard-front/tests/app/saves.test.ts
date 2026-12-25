@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { AUTOSAVE, Playback, capture, createSaveStore, missionOf } from '../../src/app/saves';
+import { createSession } from '../../src/app/session';
+import { createBattleStore } from '../../src/campaign/battles/store';
+import { MISSIONS } from '../../src/campaign/missions';
+import type { KeyValueStorage } from '../../src/campaign/progress';
+import type { Play, SaveInfo, SavedGame } from '../../src/shared/play';
+import { hashState } from '../../src/sim';
+import { createBot } from '../campaign/bots';
+
+class FakeStorage implements KeyValueStorage {
+  readonly items = new Map<string, string>();
+  room = Infinity;
+  getItem(k: string) {
+    return this.items.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    if (v.length > this.room) throw new Error('quota');
+    this.items.set(k, v);
+  }
+  removeItem(k: string) {
+    this.items.delete(k);
+  }
+}
+
+const view = { x: 12, y: 34, span: 22, groups: [[], [3, 4], []] };
+
+/** Lets a bot play for a while, then saves through the store and plays the result back. */
+function roundTrip(play: SaveInfo['play'], minutes: number, difficulty: 'easy' | 'normal' | 'hard' = 'normal') {
+  const session = createSession(missionOf(play)!, { seed: 77, difficulty });
+  const bot = play.kind === 'campaign' ? createBot(session) : null;
+  const act = (k: number) => {
+    if (bot) bot.update();
+    else if (k % 40 === 0) {
+      const men = [...session.state.units.values()].filter((u) => u.faction === 'player');
+      const spot = { x: 20 + ((k * 7) % 50), y: 20 + ((k * 3) % 40) };
+      session.issue({ type: 'attackMove', units: men.filter((u) => u.type !== 'worker').map((u) => u.id), ...spot });
+      const hq = [...session.state.buildings.values()].find((b) => b.type === 'hq' && b.faction === 'player')!;
+      session.issue({ type: 'train', building: hq.id, unit: 'worker' });
+    }
+    if (k % 500 === 9) session.runtime.dismissTip();
+    if (k % 300 === 5) session.runtime.uiEvent('cameraPanned');
+  };
+  const run = (from: number, to: number) => {
+    for (let k = from; k < to && session.runtime.outcome === 'playing'; k++) {
+      act(k);
+      session.tick();
+    }
+  };
+  run(0, minutes * 1200);
+  // Orders given after the last tick belong to the save too.
+  const someone = [...session.state.units.values()].find((u) => u.faction === 'player')!;
+  session.issue({ type: 'move', units: [someone.id], x: someone.x + 2, y: someone.y });
+  const store = createSaveStore(new FakeStorage());
+  expect(store.write(capture('one', play, session, view, 1000))).toBe(true);
+  const game = store.read('one')!;
+  const back = new Playback(game, missionOf(game.play)!);
+  while (!back.advance(50)) expect(back.progress).toBeLessThanOrEqual(1);
+  return { session, game, back };
+}
+
+describe('saved games', () => {
+  const cases: [string, Play & SaveInfo['play'], number, 'easy' | 'normal' | 'hard'][] = [
+    ['mission 1, with its tips', { kind: 'campaign', mission: 1 }, 2, 'easy'],
+    ['mission 9', { kind: 'campaign', mission: 9 }, 5, 'hard'],
+    ['a battle', { kind: 'battle', setup: { field: 'croquet', level: 'normal', stock: 'rich', ants: 'many' } }, 4, 'normal'],
+  ];
+  it.each(cases)('bring back %s exactly', (_name, play, minutes, difficulty) => {
+    const { session, game, back } = roundTrip(play, minutes, difficulty);
+    expect(back.matches()).toBe(true);
+    expect(game.view).toEqual(view);
+    expect(back.session.log).toEqual(session.log);
+    expect(back.session.runtime.objectives).toEqual(session.runtime.objectives);
+    expect(back.session.runtime.tip).toEqual(session.runtime.tip);
+    // And both go on in the same way.
+    for (let k = 0; k < 600; k++) {
+      session.tick();
+      back.session.tick();
+    }
+    expect(hashState(back.session.sim)).toBe(hashState(session.sim));
+  });
+
+  it('notice when the rules have changed', () => {
+    const { game } = roundTrip({ kind: 'campaign', mission: 1 }, 0.5);
+    const other = MISSIONS[0];
+    const back = new Playback(game, { ...other, start: { ...other.start, plastic: other.start.plastic + 5 } });
+    while (!back.advance(50));
+    expect(back.matches()).toBe(false);
+  });
+
+  it('are listed newest first, replaced, removed, and refused when there is no room', () => {
+    const storage = new FakeStorage();
+    const store = createSaveStore(storage);
+    const session = createSession(MISSIONS[0]);
+    const save = (id: string, at: number) => store.write(capture(id, { kind: 'campaign', mission: 1 }, session, view, at));
+    expect(store.list()).toEqual([]);
+    save('a', 1);
+    save(AUTOSAVE, 3);
+    save('b', 2);
+    expect(store.list().map((s) => [s.id, s.auto])).toEqual([[AUTOSAVE, true], ['b', false], ['a', false]]);
+    save('a', 9);
+    expect(store.list().map((s) => s.id)).toEqual(['a', AUTOSAVE, 'b']);
+    store.remove('b');
+    expect(store.read('b')).toBeNull();
+    expect(store.list()).toHaveLength(2);
+    storage.room = 10;
+    expect(save('c', 10)).toBe(false);
+    expect(store.list()).toHaveLength(2);
+  });
+
+  it('survive nonsense in the storage and no storage at all', () => {
+    const storage = new FakeStorage();
+    storage.items.set('backyard-front.games.v1', '[{"id":"x"},{"id":"y","savedAt":1,"time":2,"difficulty":"normal","play":{"kind":"campaign","mission":999}},7]');
+    storage.items.set('backyard-front.game.x', '{"id":');
+    const store = createSaveStore(storage);
+    expect(store.list()).toEqual([]);
+    expect(store.read('x')).toBeNull();
+    const none = createSaveStore(null);
+    expect(none.list()).toEqual([]);
+    expect(none.write({} as SavedGame)).toBe(false);
+    none.remove('x');
+  });
+});
+
+describe('battle records', () => {
+  it('keep the last choice and the best time for each field and commander', () => {
+    const storage = new FakeStorage();
+    const a = createBattleStore(storage);
+    const setup = { field: 'kitchen', level: 'hard', stock: 'lean', ants: 'few' } as const;
+    a.remember(setup);
+    expect(a.recordVictory(setup, 700)).toBe(true);
+    expect(a.recordVictory(setup, 800)).toBe(false);
+    const b = createBattleStore(storage);
+    expect(b.last).toEqual(setup);
+    expect(b.best('kitchen', 'hard')).toBe(700);
+    expect(b.best('kitchen', 'easy')).toBeNull();
+    storage.items.set('backyard-front.battles.v1', '{"last":{"field":"moon"},"times":{"kitchen/hard":"fast"}}');
+    const c = createBattleStore(storage);
+    expect(c.last.field).toBe('croquet');
+    expect(c.best('kitchen', 'hard')).toBeNull();
+  });
+});

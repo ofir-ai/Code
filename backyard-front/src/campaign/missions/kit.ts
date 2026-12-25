@@ -29,7 +29,7 @@ export function wall(kind: PropKind, x0: number, y0: number, x1: number, y1: num
   });
 }
 
-type Decoration = 'leaf' | 'clover' | 'daisy' | 'grassTuft' | 'bottleCap' | 'twig' | 'petal';
+type Decoration = 'leaf' | 'clover' | 'daisy' | 'grassTuft' | 'bottleCap' | 'twig' | 'petal' | 'cereal' | 'dust' | 'paperclip';
 
 /** Scatters walk-through decoration over a rectangle, always the same way. */
 export function strew(kinds: Decoration[], seed: number, x: number, y: number, w: number, h: number, count: number): PropDef[] {

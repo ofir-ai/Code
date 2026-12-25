@@ -20,9 +20,12 @@ const TINT: Record<Surface, string> = {
   wood: '#dcbd8c',
   stone: '#d3d2c8',
   earth: '#a08a6e',
+  tile: '#e6e6dc',
+  carpet: '#cfd6c4',
+  rug: '#e2bfa8',
 };
 
-const TALL_WALLS = new Set<PropKind>(['fence', 'planterBox', 'benchLeg']);
+const TALL_WALLS = new Set<PropKind>(['fence', 'planterBox', 'benchLeg', 'cupboard', 'chairLeg']);
 
 /** Drawn along the map edge or at a known entrance, pointing where the ants go. */
 export function antDirections(m: MissionDef): { from: Vec2; toward: Vec2 }[] {
@@ -137,10 +140,11 @@ export function drawDiagram(canvas: HTMLCanvasElement, m: MissionDef, cssWidth: 
     const size = BUILDING_DEFS[b.building].size * s;
     const ant = (b.faction ?? 'player') === 'ants' || isAntBuilding(b.building);
     if (ant && b.building !== 'mound') continue; // the briefing does not know
-    g.fillStyle = ant ? '#8a5a36' : '#3b4f23';
+    if (b.faction === 'tan' && b.building !== 'hq') continue; // nor what stands around their post
+    g.fillStyle = ant ? '#8a5a36' : b.faction === 'tan' ? '#b9975c' : '#3b4f23';
     g.fillRect(b.tx * s, b.ty * s, size, size);
     g.lineWidth = 1.2;
-    g.strokeStyle = ant ? INK : PAPER;
+    g.strokeStyle = ant || b.faction === 'tan' ? INK : PAPER;
     g.strokeRect(b.tx * s, b.ty * s, size, size);
   }
 

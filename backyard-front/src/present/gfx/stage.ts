@@ -76,6 +76,21 @@ const PRESETS: Record<Lighting, LightPreset> = {
     sun: '#ffb37e', sunPower: 3.1, dir: [0.86, 0.5, 0.34], sky: '#cfc0dc', ground: '#6a5a44', ambient: 1.0, env: 0.4,
     exposure: 1.04, haze: '#f0c4a4', hazeMax: 0.42, lamps: 0.22, rim: '#8a6a58', fowDim: [0.36, 0.34, 0.38], mist: [0.2, 0.9, 0.7],
   },
+  /** Daylight through the window over the sink. */
+  kitchen: {
+    sun: '#fff0cf', sunPower: 2.9, dir: [0.62, 0.95, -0.3], sky: '#dfe8ee', ground: '#8d8474', ambient: 1.25, env: 0.5,
+    exposure: 0.98, haze: '#d8d4c6', hazeMax: 0.26, lamps: 0.05, rim: '#686050', fowDim: [0.36, 0.37, 0.38],
+  },
+  /** Floor lamp, evening, somebody forgot to switch it off. */
+  lounge: {
+    sun: '#ffcb8a', sunPower: 2.7, dir: [-0.5, 0.9, -0.24], sky: '#ffdcb0', ground: '#6b4b36', ambient: 0.95, env: 0.34,
+    exposure: 1.02, haze: '#6a5140', hazeMax: 0.3, lamps: 0.3, rim: '#7f6148', fowDim: [0.36, 0.33, 0.31],
+  },
+  /** Nothing but the glow of a screen left on. */
+  tv: {
+    sun: '#8fc0ff', sunPower: 0.95, dir: [0.2, 0.72, -0.66], sky: '#4a5f94', ground: '#1c1a28', ambient: 0.46, env: 0.1,
+    exposure: 1.0, haze: '#0b101e', hazeMax: 0.42, lamps: 0.9, rim: '#5c78a8', fowDim: [0.24, 0.27, 0.36],
+  },
 };
 
 /** Presets as plain numbers, so any two can be mixed. */

@@ -10,6 +10,9 @@ class FakeStorage implements KeyValueStorage {
   setItem(k: string, v: string) {
     this.items.set(k, v);
   }
+  removeItem(k: string) {
+    this.items.delete(k);
+  }
 }
 
 const win = { time: 300, par: 400, unitsLost: 2 };
@@ -138,6 +141,9 @@ describe('campaign progress', () => {
       },
       setItem() {
         throw new Error('quota');
+      },
+      removeItem() {
+        throw new Error('denied');
       },
     };
     for (const storage of [broken, null]) {

@@ -121,7 +121,7 @@ export class Hud {
   private nextFloat = 0;
   private readonly ghostTag = el('div', 'ghost-tag');
   private readonly zones = new Map<string, HTMLElement>();
-  private readonly held = new Set<string>();
+  private readonly held: Set<string>;
   private readonly outcome = el('div', 'h-outcome');
   private readonly pointers: HTMLButtonElement[] = [];
   private readonly pointed: Point[] = Array.from({ length: POINTERS }, () => ({ x: 0, y: 0 }));
@@ -188,6 +188,7 @@ export class Hud {
     top.append(resPart, timePart);
 
     // Objectives and tip.
+    this.held = new Set([...ctx.session.state.zones.values()].filter((z) => z.owner === 'player').map((z) => z.id));
     const left = this.left;
     this.orders = el('section', 'h-part h-orders', '<h2>Orders</h2><div class="h-list"></div>');
     this.orders.addEventListener('click', (e) => {
@@ -394,6 +395,11 @@ export class Hud {
         this.float(e.x, e.y, `+${Math.round(e.amount)}`, e.resource);
         this.bump(e.resource);
         break;
+      case 'zoneSupply':
+        if (e.faction !== 'player') break;
+        this.float(e.x, e.y, `+${e.plastic}`, 'plastic');
+        this.bump('plastic');
+        break;
       case 'orderFailed':
         this.toast(e.message);
         break;
@@ -495,7 +501,7 @@ export class Hud {
       }
       case 'convoyHalted': {
         const u = this.ctx.session.state.units.get(e.id);
-        if (u) this.alert(e.reason === 'noEscort' ? 'Convoy waiting for an escort' : 'Convoy stopped: ants ahead', 'warning', u.x, u.y, 6);
+        if (u) this.alert(e.reason === 'noEscort' ? 'Convoy waiting for an escort' : 'Convoy stopped: enemies ahead', 'warning', u.x, u.y, 6);
         break;
       }
       case 'unitRescued':

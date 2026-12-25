@@ -155,6 +155,8 @@ export class ObjectiveTracker {
         const h = l.state.hazards.find((x) => x.id === d.hazard);
         return { current: l.hazardsDone.has(d.hazard) ? 100 : Math.min(99, Math.floor((h?.progress ?? 0) * 100)), target: 100, unit: 'percent' };
       }
+      case 'conquer':
+        return { current: l.rivalHqSeen && l.countHqs('tan', true) === 0 ? 1 : 0, target: 1, unit: 'count' };
       case 'script':
         return null;
     }
@@ -174,7 +176,7 @@ export class ObjectiveTracker {
     const z = this.ledger.state.zones.get(id);
     if (!z) return false;
     if (z.capturable) return z.owner === 'player';
-    return this.ledger.anyInZone(id, (u) => u.faction === 'player' && onGround(u)) && !this.ledger.anyInZone(id, (u) => u.faction === 'ants' && onGround(u));
+    return this.ledger.anyInZone(id, (u) => u.faction === 'player' && onGround(u)) && !this.ledger.anyInZone(id, (u) => (u.faction === 'ants' || u.faction === 'tan') && onGround(u));
   }
 
   private locate(): Vec2[] {
@@ -209,6 +211,9 @@ export class ObjectiveTracker {
         if (h && h.phase !== 'done') out.push({ x: h.x, y: h.y });
         break;
       }
+      case 'conquer':
+        for (const b of l.state.buildings.values()) if (b.faction === 'tan' && b.type === 'hq' && this.discovered(b)) out.push({ x: b.x, y: b.y });
+        break;
       case 'protect':
         out.push(...cluster(l.living(d.tag).filter((e) => this.discovered(e))));
         break;

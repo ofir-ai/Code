@@ -1,7 +1,7 @@
 import type { GameEvent } from '../shared/events';
 import type { GameSession, MissionDef } from '../shared/mission';
 import { rasterizeMap } from '../shared/terrain';
-import { FOG_VISIBLE, type BuildingState, type Faction, type UnitActivity, type UnitState, type UnitType, type UpgradeId } from '../shared/types';
+import { FOG_VISIBLE, type BuildingState, type Faction, type SimState, type UnitActivity, type UnitState, type UnitType, type UpgradeId } from '../shared/types';
 import { BUILDING_DEFS, UNIT_DEFS } from '../shared/catalog';
 
 let nextId = 1;
@@ -38,11 +38,11 @@ export function stillBuilding(type: BuildingState['type'], tx: number, ty: numbe
 /** A session-shaped object without any rules, for dioramas and visual checks. */
 export function stillSession(mission: Pick<MissionDef, 'map'> & Partial<Pick<MissionDef, 'rules'>>, units: UnitState[], buildings: BuildingState[] = []): GameSession {
   const terrain = rasterizeMap(mission.map);
-  const state = {
+  const state: SimState = {
     tick: 0, time: 0,
     units: new Map(units.map((u) => [u.id, u])),
     buildings: new Map(buildings.map((b) => [b.id, b])),
-    nodes: new Map(), zones: new Map(),
+    nodes: new Map(), zones: new Map(), mines: new Map(), rival: null,
     economy: { plastic: 0, power: 0, plasticDelivered: 0, powerDelivered: 0, powerRate: 0, unitCount: 0, unitCap: 0 },
     stats: { unitsTrained: 0, unitsLost: 0, antsKilled: 0, buildingsBuilt: 0, buildingsLost: 0 },
     waves: [], pads: new Map(), digs: [], support: { airmail: 0, flare: 0 }, fog: new Uint8Array(terrain.width * terrain.height).fill(FOG_VISIBLE), fogVersion: 1, waterLevel: -Infinity,

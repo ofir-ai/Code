@@ -1,15 +1,20 @@
 import './screens.css';
+import { fieldOf } from '../campaign/battles';
 import { carefulLimit, medalsFor } from '../campaign/progress';
 import { BUILDING_DEFS, UNIT_DEFS, isAntBuilding } from '../shared/catalog';
 import type { MissionDef, ObjectiveView } from '../shared/mission';
 import { MISSION_COUNT, type Settings } from '../shared/save';
 import type { UnitType } from '../shared/types';
+import type { Lobby } from '../shared/play';
 import type { CreateScreens, MissionResult, Screens } from '../shared/ui';
-import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
+import { battleForm, legend } from './battle';
+import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, battleTips, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
 import { drawDiagram } from './diagram';
 import { button, formatTime, h } from './dom';
 import { moveFocus } from './focus';
-import { medalPips, partArt } from './parts';
+import { gameList, playTitle } from './games';
+import { invitation, nameField, offlineHelp, openGames } from './lobby';
+import { battleArt, medalPips, partArt } from './parts';
 import { buildSprue } from './sprue';
 
 type ScreenName =
@@ -21,10 +26,15 @@ type ScreenName =
   | 'defeat'
   | 'campaign-complete'
   | 'settings'
-  | 'how-to-play';
+  | 'how-to-play'
+  | 'battle'
+  | 'lobby'
+  | 'games'
+  | 'loading'
+  | 'notice';
 
 /** Every menu, printed on the kit's instruction sheet. Plain DOM, no framework. */
-export const createScreens: CreateScreens = (host, missions, progress, handlers) => {
+export const createScreens: CreateScreens = (host, missions, { progress, battles, saves }, handlers) => {
   let current: HTMLElement | null = null;
   /** What Esc does on the current screen. */
   let escape: (() => void) | null = null;
@@ -79,9 +89,13 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       menu.append(button('new-campaign', 'New campaign', () => handlers.openMission(1), 'primary', `Mission 1: ${missions[0].title}`));
     }
     menu.append(
-      button('mission-select', 'Mission select', missionSelect),
-      button('how-to-play', 'How to play', () => howToPlay(mainMenu)),
-      button('settings', 'Settings', () => settingsScreen(mainMenu)),
+      h('div.menu-grid', null,
+        button('mission-select', 'Mission select', missionSelect),
+        button('battle', 'Battle', battleSetup),
+        button('two-players', 'Two players', () => handlers.openLobby()),
+        button('load-game', 'Load game', () => loadScreen(mainMenu)),
+        button('how-to-play', 'How to play', () => howToPlay(mainMenu)),
+        button('settings', 'Settings', () => settingsScreen(mainMenu))),
     );
     if (hasProgress()) menu.append(button('reset-progress', 'Reset progress', confirmReset, 'quiet'));
 
@@ -103,10 +117,11 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       'sheet-small',
       [
         h('h2', null, 'Reset progress?'),
-        h('p', null, `Missions 2 to ${MISSION_COUNT} lock again, and all medals and best times are deleted. Your settings stay as they are. This cannot be undone.`),
+        h('p', null, `Missions 2 to ${MISSION_COUNT} lock again, and all medals, best times and saved missions are deleted. Battles and your settings stay as they are. This cannot be undone.`),
         h('div.actions', null,
           button('confirm-reset', 'Reset progress', () => {
             progress.reset();
+            for (const s of saves.list()) if (s.play.kind === 'campaign') saves.remove(s.id);
             mainMenu();
           }, 'primary'),
           button('back', 'Keep my progress', mainMenu)),
@@ -179,10 +194,11 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
             frame,
             h('ul.legend', null,
               legend('start', 'Your squad'),
-              m.start.buildings.some((b) => !isAntBuilding(b.building)) ? legend('base', 'Friendly base') : null,
+              m.start.buildings.some((b) => b.faction !== 'tan' && !isAntBuilding(b.building)) ? legend('base', 'Friendly base') : null,
               legend('goal', 'Objective'),
               m.start.nodes.some((n) => n.node !== 'crumbs' && n.node !== 'batteryPack') ? legend('plastic', 'Plastic') : null,
               m.start.nodes.some((n) => n.node === 'batteryPack') ? legend('battery', 'Batteries') : null,
+              m.start.buildings.some((b) => b.faction === 'tan') ? legend('tan', 'Tan army') : null,
               m.ants.waves.length ? legend('ants', 'Expected ants') : null))),
         h('div.parts-bag', null,
           bagSection('In the bag', startingForce(m)),
@@ -199,11 +215,14 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
     };
     onResize = draw;
     draw();
-    // Labels need the bundled font; redraw once if it was still loading.
+    withLabelFont(draw);
+  }
+
+  /** Map labels need the bundled font; draw once more if it was still loading. */
+  function withLabelFont(draw: () => void): void {
     if (document.fonts && !document.fonts.check(`600 14px 'Barlow Condensed'`)) void document.fonts.load(`600 14px 'Barlow Condensed'`).then(draw);
   }
 
-  const legend = (kind: string, text: string) => h('li', null, h('span', { class: `key key-${kind}`, 'aria-hidden': 'true' }), text);
   const bagSection = (title: string, items: string[]) => h('div.bag', null, h('h3', null, title), h('ul', null, items.map((i) => h('li', null, i))));
 
   function startingForce(m: MissionDef): string[] {
@@ -218,22 +237,157 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
     return [...new Set(buildings), ...units, ...stock];
   }
 
+  // --- Battle --------------------------------------------------------------
+
+  function battleSetup(): void {
+    const form = battleForm(battles, { commander: true });
+    const back = () => handlers.quitToMenu();
+    show(
+      'battle',
+      'sheet-wide sheet-battle',
+      [
+        h('header.sheet-head', null, h('h2', null, 'Battle'), h('p', null, 'You against the Tan army, on a floor of your choice')),
+        form.node,
+        h('div.actions', null, button('start-battle', 'Start battle', () => handlers.startBattle(form.setup()), 'primary'), button('back', 'Main menu', back)),
+      ],
+      { label: 'Battle', onEscape: back, focus: '[data-action="start-battle"]' },
+    );
+    onResize = form.draw;
+    form.draw();
+    withLabelFont(form.draw);
+  }
+
+  // --- Two players ---------------------------------------------------------
+
+  function lobby(state: Lobby): void {
+    const back = () => handlers.quitToMenu();
+    const head = h('header.sheet-head', null, h('h2', null, 'Two players'), h('p', null, 'Over your own network'));
+    const small = (content: (Node | null)[], actions: HTMLElement[], onEscape = back) => void show('lobby', 'sheet-small sheet-lobby', [head, ...content, h('div.actions', null, actions)], { label: 'Two players', onEscape });
+
+    if (state.step === 'offline') return small([offlineHelp()], [button('back', 'Main menu', back, 'primary')]);
+    if (state.step === 'connecting') return small([h('p', null, 'Looking for the server.')], [button('back', 'Main menu', back)]);
+    if (state.step === 'lost') return small([h('p', null, 'The server of the game does not answer. Check that it is still running.')], [button('retry-lobby', 'Try again', () => handlers.openLobby(), 'primary'), button('back', 'Main menu', back)]);
+    if (state.step === 'waiting') {
+      return small(
+        [h('p.lead', null, `Waiting for the other player on ${fieldOf(state.setup).name}.`), invitation(state.addresses), h('div.waiting', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))],
+        [button('withdraw', 'Stop waiting', () => handlers.withdraw())],
+        () => handlers.withdraw(),
+      );
+    }
+    const list = openGames(state.games, state.note, (id) => handlers.joinBattle(id));
+    // Others come and go while somebody is still choosing: change only their list.
+    const shown = current?.querySelector('.open-games');
+    if (shown) return shown.replaceWith(list);
+    const form = battleForm(battles, { commander: false, first: h('section', null, h('h3', null, 'Open battles'), list, nameField(battles)) });
+    show(
+      'lobby',
+      'sheet-wide sheet-battle',
+      [
+        head,
+        form.node,
+        h('div.actions', null, button('host-battle', 'Open this battle', () => handlers.hostBattle(form.setup()), 'primary'), button('back', 'Main menu', back), invitation(state.addresses)),
+      ],
+      { label: 'Two players', onEscape: back, focus: '[data-action="host-battle"]' },
+    );
+    onResize = form.draw;
+    form.draw();
+    withLabelFont(form.draw);
+  }
+
+  let bannerNode: HTMLElement | null = null;
+  function banner(text: string | null): void {
+    if (text === null) {
+      bannerNode?.remove();
+      bannerNode = null;
+    } else if (bannerNode) bannerNode.textContent = text;
+    else host.append((bannerNode = h('p.banner', { role: 'status' }, text)));
+  }
+
+  // --- Saved games ---------------------------------------------------------
+
+  function loadScreen(back: () => void): void {
+    const list = gameList('load', saves, missions, { pick: (id) => handlers.loadGame(id!), changed: () => loadScreen(back) });
+    show(
+      'games',
+      'sheet-games',
+      [h('header.sheet-head', null, h('h2', null, 'Load game'), h('p', null, list.count ? 'Everything is where you left it' : '')), list.node, h('div.actions', null, button('back', 'Back', back))],
+      { label: 'Load game', onEscape: back, focus: '.game-open' },
+    );
+  }
+
+  function saveScreen(back: () => void): void {
+    const pick = (over?: string) => {
+      const saved = handlers.saveGame(over);
+      if (saved) notice('Game saved', `${playTitle(saved.play, missions)}, after ${formatTime(saved.time)}. You find it under Load game.`, 'Back to the menu', back);
+      else notice('Not saved', 'This browser has no room left for the game, or does not allow pages to keep anything. Delete an old saved game and try again.', 'Back', () => saveScreen(back));
+    };
+    const list = gameList('save', saves, missions, { pick, changed: () => saveScreen(back) });
+    show(
+      'games',
+      'sheet-games',
+      [h('header.sheet-head', null, h('h2', null, 'Save game'), h('p', null, 'Kept in this browser')), list.node, h('div.actions', null, button('back', 'Back', back))],
+      { label: 'Save game', onEscape: back },
+    );
+  }
+
+  function notice(title: string, text: string, label = 'Main menu', then: () => void = () => handlers.quitToMenu()): void {
+    show('notice', 'sheet-small', [h('h2', null, title), h('p', null, text), h('div.actions', null, button('ok', label, then, 'primary'))], { label: title, onEscape: then });
+  }
+
+  /** Called on every frame while a saved game is played back. */
+  function loading(title: string, progressed: number): void {
+    const bar = current?.querySelector<HTMLElement>('.loading-bar');
+    if (bar) {
+      bar.style.setProperty('--done', String(progressed));
+      bar.setAttribute('aria-valuenow', String(Math.round(progressed * 100)));
+      return;
+    }
+    show(
+      'loading',
+      'sheet-small',
+      [h('h2', null, 'Putting everything back'), h('p', null, title), h('div.loading-bar', { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': 0 }), h('div.actions', null, button('back', 'Cancel', () => handlers.quitToMenu()))],
+      { label: 'Loading', onEscape: () => handlers.quitToMenu() },
+    );
+  }
+
   // --- Pause ---------------------------------------------------------------
+
+  const headline = (m: MissionDef) => (m.mode ? `Battle: ${m.title}` : `Mission ${m.id}: ${m.title}`);
 
   function pause(m: MissionDef, objectives: readonly ObjectiveView[]): void {
     const again = () => pause(m, objectives);
+    if (m.mode === 'versus') {
+      show(
+        'pause',
+        'sheet-pause',
+        [
+          h('header.sheet-head', null, h('h2', null, 'Menu'), h('p', null, headline(m))),
+          h('div.pause-body', null,
+            h('div.pause-actions', null,
+              button('resume', 'Back to the battle', () => handlers.resume(), 'primary'),
+              button('how-to-play', 'How to play', () => howToPlay(again)),
+              button('settings', 'Settings', () => settingsScreen(again)),
+              button('quit-menu', 'Give up and leave', () => handlers.quitToMenu())),
+            h('div.pause-goals', null, h('p.lead', null, 'The battle goes on behind this sheet.'), h('h3', null, 'Objectives'), objectiveList(objectives))),
+        ],
+        { label: 'Menu', onEscape: () => handlers.resume() },
+      );
+      return;
+    }
     show(
       'pause',
       'sheet-pause',
       [
-        h('header.sheet-head', null, h('h2', null, 'Paused'), h('p', null, `Mission ${m.id}: ${m.title}`)),
+        h('header.sheet-head', null, h('h2', null, 'Paused'), h('p', null, headline(m))),
         h('div.pause-body', null,
           h('div.pause-actions', null,
             button('resume', 'Resume', () => handlers.resume(), 'primary'),
-            button('restart', 'Restart mission', () => handlers.restart()),
+            button('save-game', 'Save game', () => saveScreen(again)),
+            button('load-game', 'Load game', () => loadScreen(again)),
+            button('restart', m.mode ? 'Restart battle' : 'Restart mission', () => handlers.restart()),
             button('how-to-play', 'How to play', () => howToPlay(again)),
             button('settings', 'Settings', () => settingsScreen(again)),
-            button('quit-missions', 'Quit to mission select', () => handlers.quitToMissions()),
+            m.mode ? button('quit-battles', 'Quit to battle setup', () => handlers.quitToBattles()) : button('quit-missions', 'Quit to mission select', () => handlers.quitToMissions()),
             button('quit-menu', 'Quit to main menu', () => handlers.quitToMenu())),
           h('div.pause-goals', null, h('h3', null, 'Objectives'), objectiveList(objectives))),
       ],
@@ -260,7 +414,8 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
   // --- Result --------------------------------------------------------------
 
   function result(r: MissionResult): void {
-    if (r.outcome === 'victory') victory(r);
+    if (r.mission.mode) battleResult(r);
+    else if (r.outcome === 'victory') victory(r);
     else defeat(r);
   }
 
@@ -268,12 +423,42 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
     const row = (label: string, value: string | number) => h('div', null, h('dt', null, label), h('dd', null, value));
     return h('dl.facts', null,
       row('Time', formatTime(r.time)),
-      row('Ants beaten', r.stats.antsKilled),
+      r.rival ? row('Tan units beaten', r.rival.unitsLost) : null,
+      r.rival ? row('Tan structures destroyed', r.rival.buildingsLost) : null,
+      !r.rival || r.stats.antsKilled ? row('Ants beaten', r.stats.antsKilled) : null,
       row('Units trained', r.stats.unitsTrained),
       row('Units lost', r.stats.unitsLost),
       row('Structures built', r.stats.buildingsBuilt),
       row('Structures lost', r.stats.buildingsLost));
   }
+
+  function battleResult(r: MissionResult): void {
+    const m = r.mission;
+    const won = r.outcome === 'victory';
+    show(
+      won ? 'victory' : 'defeat',
+      'sheet-result',
+      [
+        h(won ? 'header.sheet-head' : 'header.sheet-head.head-bad', null, h('h2', null, won ? 'Battle won' : 'Battle lost'), h('p', null, r.foe ? `${m.title}, against ${r.foe}` : `${m.title}. ${m.focus}`)),
+        h('div.result-body', null,
+          h(won ? 'div.result-part' : 'div.result-part.broken', null, battleArt(won)),
+          h('div.result-text', null,
+            h('p.lead', null, won ? r.reason || m.debrief : r.reason),
+            won ? null : h('div.advice', null, h('h3', null, 'Next time'), h('p', null, battleTips({ ...r.stats, time: r.time }, r.rival!))),
+            statsTable(r),
+            r.newBest ? h('p.note', null, 'New best time on this field against this commander.') : null)),
+        h('div.actions', null,
+          ...(r.foe
+            ? [button('two-players', 'Another battle', () => handlers.openLobby(), 'primary')]
+            : [button('replay', 'Fight again', () => handlers.restart(), 'primary'), button('battle', 'Change the battle', () => handlers.quitToBattles())]),
+          button('quit-menu', 'Main menu', () => handlers.quitToMenu())),
+      ],
+      { label: won ? 'Battle won' : 'Battle lost' },
+    );
+  }
+
+  /** Whether the game that just ended can be picked up at an earlier moment. */
+  const hasSave = (m: MissionDef) => saves.list().some((s) => s.play.kind === 'campaign' && s.play.mission === m.id);
 
   function victory(r: MissionResult): void {
     const m = r.mission;
@@ -326,6 +511,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
             statsTable(r))),
         h('div.actions', null,
           button('retry', 'Retry mission', () => handlers.restart(), 'primary'),
+          hasSave(m) ? button('load-game', 'Load game', () => loadScreen(() => defeat(r))) : null,
           button('mission-select', 'Mission select', () => handlers.quitToMissions())),
       ],
       { label: 'Mission failed' },
@@ -460,6 +646,11 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
     showMainMenu: mainMenu,
     showMissionSelect: missionSelect,
     showBriefing: briefing,
+    showBattleSetup: battleSetup,
+    showLobby: lobby,
+    setBanner: banner,
+    showLoading: loading,
+    showNotice: notice,
     showPause: pause,
     showResult: result,
     showCampaignComplete: campaignComplete,

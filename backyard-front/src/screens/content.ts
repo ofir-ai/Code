@@ -1,5 +1,5 @@
 import { BUILDING_DEFS, PLAYER_BUILD_MENU, SUPPORTS, SUPPORT_DEFS, UNIT_DEFS, UPGRADES, UPGRADE_DEFS, type Cost } from '../shared/catalog';
-import type { Difficulty, MissionDef } from '../shared/mission';
+import type { CommanderLevel, Difficulty, MissionDef } from '../shared/mission';
 import type { AntUnitType, PlayerBuildingType, PlayerUnitType } from '../shared/types';
 import { listing } from './dom';
 
@@ -118,6 +118,12 @@ export const DIFFICULTIES: { id: Difficulty; name: string; text: string }[] = [
   { id: 'hard', name: 'Hard', text: 'Tougher ants that bite harder. For players who already scout, split and focus fire.' },
 ];
 
+export const COMMANDERS: { id: CommanderLevel; name: string; text: string }[] = [
+  { id: 'easy', name: 'Easy', text: 'Builds slowly and attacks late.' },
+  { id: 'normal', name: 'Normal', text: 'Scouts, and sends what beats your army.' },
+  { id: 'hard', name: 'Hard', text: 'Wastes nothing. Strikes in two places.' },
+];
+
 /** What a mission lets the player use for the first time, compared with earlier ones. */
 export function firstSeen(mission: MissionDef, all: readonly MissionDef[]): string[] {
   const before = all.filter((m) => m.id < mission.id);
@@ -126,6 +132,14 @@ export function firstSeen(mission: MissionDef, all: readonly MissionDef[]): stri
   const upgrades = UPGRADES.filter((id) => mission.rules.upgrades?.includes(id) && !before.some((m) => m.rules.upgrades?.includes(id)));
   const support = SUPPORTS.filter((id) => mission.rules.support?.includes(id) && !before.some((m) => m.rules.support?.includes(id)));
   return [...buildings.map((b) => BUILDING_DEFS[b].name), ...units.map((u) => UNIT_DEFS[u].name), ...upgrades.map((id) => UPGRADE_DEFS[id].name), ...support.map((id) => SUPPORT_DEFS[id].name)];
+}
+
+/** The same after a lost battle. */
+export function battleTips(r: { buildingsLost: number; unitsLost: number; unitsTrained: number; time: number }, rival: { unitsTrained: number }): string {
+  if (r.time < 480) return 'The first attack comes early. Put the first plastic into a Barracks, not into a third Depot, and keep the squad at home until a Cap Gun Nest stands.';
+  if (r.unitsTrained < rival.unitsTrained * 0.75) return `They trained ${rival.unitsTrained} units, you trained ${r.unitsTrained}. More Haulers, a second Depot and a held supply point keep the Barracks busy.`;
+  if (r.unitsLost > 25) return 'Look at what they bring before you answer: Rocketeers for tanks, Gunners and Thumpers for a crowd, Marksmen for single soldiers. Mixed groups lose less than one big one.';
+  return 'Hold two supply points for a few minutes and the plastic wins the battle for you. Strike right after an attack of theirs has failed.';
 }
 
 /** Advice on the defeat screen, chosen by what went wrong. */

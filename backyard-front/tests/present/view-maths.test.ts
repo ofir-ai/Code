@@ -65,6 +65,9 @@ function bounds(m: Model, below = Infinity): { x: number; z: number; bad: number
   return { x, z, bad };
 }
 
+/** Thin parts that may stick out: the handle of a mug, a loose thread and a cable on the floor. */
+const LOOSE_END: Partial<Record<PropKind, number>> = { mug: 0.5, yarn: 2.4, powerStrip: 1.7 };
+
 describe('models', () => {
   it.each(Object.keys(PROP_DEFS) as PropKind[])('prop %s fills its collision shape', (kind) => {
     const def = { kind, x: 0, y: 0, variant: 0 };
@@ -75,9 +78,9 @@ describe('models', () => {
     const [hw, hh] = e.kind === 'circle' ? [e.r, e.r] : [e.w / 2, e.h / 2];
     // Close to the blocked area: neither invisible walls nor deep overlap.
     expect(b.x).toBeGreaterThan(hw * 0.72);
-    expect(b.x).toBeLessThan(hw * 1.15 + 0.25);
+    expect(b.x).toBeLessThan(hw * 1.15 + 0.25 + (LOOSE_END[kind] ?? 0));
     expect(b.z).toBeGreaterThan(hh * 0.55);
-    expect(b.z).toBeLessThan(hh * 1.2 + 0.4);
+    expect(b.z).toBeLessThan(hh * 1.2 + 0.4 + (LOOSE_END[kind] ?? 0));
   });
   it.each(Object.keys(BUILDING_MODELS) as BuildingType[])('building %s stays on its footprint', (t) => {
     const b = bounds(BUILDING_MODELS[t]());

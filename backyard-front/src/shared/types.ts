@@ -100,7 +100,7 @@ export type NodeType =
   | 'batteryPack' // power
   | 'crumbs'; // food
 
-export type Lighting = 'morning' | 'noon' | 'afternoon' | 'dusk' | 'night' | 'overcast' | 'shed' | 'lamplight' | 'burrow' | 'mist' | 'dawn';
+export type Lighting = 'morning' | 'noon' | 'afternoon' | 'dusk' | 'night' | 'overcast' | 'shed' | 'lamplight' | 'burrow' | 'mist' | 'dawn' | 'kitchen' | 'lounge' | 'tv';
 
 export type UnitActivity =
   | 'idle'

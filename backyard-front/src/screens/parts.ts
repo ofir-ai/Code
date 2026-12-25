@@ -79,6 +79,13 @@ export function partArt(mission: number, paint: boolean): SVGSVGElement {
   return el;
 }
 
+/** Two flags on one stand: the badge of a battle outside the campaign. */
+export function battleArt(won: boolean): SVGSVGElement {
+  const el = svg('0 0 100 80', `<path class="c" d="M24 72L62 8l5 3-36 61zM76 72L38 8l-5 3 36 61z"/><path class="a" d="M62 8c10-6 18 4 32-2l-14 26c-12 5-20-4-30 0z"/><path class="b" d="M38 8C28 2 20 12 6 6l14 26c12 5 20-4 30 0z"/><ellipse class="b" cx="50" cy="73" rx="34" ry="5"/><path class="l" d="M66 14c7-2 12 2 18 0M34 14c-7-2-12 2-18 0" fill="none"/>`, `part-art${won ? ' painted' : ''}`);
+  if (won) (['#668a3d', '#c2a878', '#55583f'] as const).forEach((c, i) => el.style.setProperty(`--part-${'abc'[i]}`, c));
+  return el;
+}
+
 /** Row of three round medals; `earned` of them filled. */
 export function medalPips(earned: number): HTMLElement {
   return h('span.pips', { role: 'img', 'aria-label': `${earned} of 3 medals` }, [0, 1, 2].map((i) => h('span', { class: i < earned ? 'pip on' : 'pip' })));

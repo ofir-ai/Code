@@ -49,6 +49,14 @@ export function updateZones(w: World): void {
       w.emit({ type: 'zoneCaptured', zone: z.id, owner });
     }
   }
+  for (const z of w.zones.values()) {
+    const supply = w.zoneDefs.get(z.id)?.supply;
+    if (!supply || w.tick % seconds(supply.every)) continue;
+    const side = z.owner === 'player' ? w.player : z.owner === 'tan' ? w.tan : null;
+    if (!side) continue;
+    side.economy.plastic += supply.plastic;
+    w.emit({ type: 'zoneSupply', zone: z.id, faction: side.id, plastic: supply.plastic, x: z.x, y: z.y });
+  }
 }
 
 // --- stranded soldiers -------------------------------------------------------------

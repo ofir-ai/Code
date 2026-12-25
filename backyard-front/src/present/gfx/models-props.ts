@@ -1,3 +1,4 @@
+import * as house from './models-house';
 import type * as THREE from 'three';
 import { PROP_DEFS, type PropDef, type PropKind, type PropShape } from '../../shared/terrain';
 import { hash2, valueNoise } from '../../shared/rng';
@@ -831,6 +832,22 @@ const FACTORIES: Record<PropKind, Factory> = {
   glowcap: (p) => glowcap(p.v),
   cocoon: (p) => cocoon(p.v),
   antEgg: (p) => antEgg(p.v),
+  chairLeg: (p) => house.chairLeg(p.v),
+  cupboard: (p) => house.cupboard(p.w, p.h, p.v),
+  book: (p) => house.book(p.v),
+  mug: (p) => house.mug(p.v),
+  jar: (p) => house.jar(p.v),
+  spoon: () => house.spoon(),
+  cerealBox: (p) => house.cerealBox(p.v),
+  sugarCube: (p) => house.sugarCube(p.v),
+  slipper: (p) => house.slipper(p.v),
+  cushion: (p) => house.cushion(p.v),
+  yarn: (p) => house.yarn(p.v),
+  powerStrip: (p) => house.powerStrip(p.v),
+  toyTrain: (p) => house.toyTrain(p.v),
+  cereal: (p) => house.cereal(p.v),
+  dust: (p) => house.dust(p.v),
+  paperclip: (p) => house.paperclip(p.v),
 };
 
 /** Unscaled width/depth used to build the model of this prop. */

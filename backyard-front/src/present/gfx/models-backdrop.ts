@@ -2,6 +2,7 @@ import type { MapDef } from '../../shared/terrain';
 import { valueNoise } from '../../shared/rng';
 import { ModelBuilder, displace, rawSphere, type Model, type Style } from './geo';
 import { rnd } from './kit';
+import { kitchenPiece, loungePiece, playroomPiece } from './models-house';
 import { TOY } from './palette';
 
 /**
@@ -163,6 +164,18 @@ export function backdropPieces(kind: Exclude<MapDef['backdrop'], 'earth'>): { fr
     case 'shed': {
       const s = three(shedPiece);
       return { front: s, side: s };
+    }
+    case 'kitchen': {
+      const k = three(kitchenPiece);
+      return { front: k, side: k };
+    }
+    case 'lounge': {
+      const l = three(loungePiece);
+      return { front: l, side: l };
+    }
+    case 'playroom': {
+      const p = three(playroomPiece);
+      return { front: p, side: p };
     }
   }
 }

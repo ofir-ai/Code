@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SimState } from '../../shared/types';
 import type { TerrainGrid } from '../../shared/terrain';
-import { fogAt } from './fog';
+import { fogAt } from '../sightings';
 import type { ViewRect } from './scenery';
 
 const PAIRS = 5;

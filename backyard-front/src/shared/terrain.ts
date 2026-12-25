@@ -21,6 +21,9 @@ export const SURFACES = [
   'wood',
   'stone',
   'earth',
+  'tile',
+  'carpet',
+  'rug',
 ] as const;
 export type Surface = (typeof SURFACES)[number];
 
@@ -46,6 +49,10 @@ export const SURFACE_DEFS: Record<Surface, SurfaceDef> = {
   stone: { speed: 1.1, buildable: true, conceals: false },
   /** Solid ground between tunnels. Stands up as a wall. */
   earth: { speed: 0, buildable: false, conceals: false },
+  // Indoors
+  tile: { speed: 1.1, buildable: true, conceals: false },
+  carpet: { speed: 0.92, buildable: true, conceals: false },
+  rug: { speed: 0.97, buildable: true, conceals: false },
 };
 
 /** How far solid earth rises above the tunnel floor. */
@@ -71,10 +78,10 @@ export interface HillDef {
   plateau?: number;
 }
 
-/** A garden hose lying on the ground. Blocks movement along its length. */
+/** A garden hose, or indoors a power cable, lying on the ground. Blocks movement along its length. */
 export interface HoseDef {
   points: Vec2[];
-  color?: 'green' | 'yellow' | 'blue';
+  color?: 'green' | 'yellow' | 'blue' | 'cable';
 }
 export const HOSE_RADIUS = 0.55;
 
@@ -139,6 +146,24 @@ export const PROP_DEFS = {
   glowcap: { shape: { kind: 'circle', r: 0.5 }, cover: false, height: 1.5 },
   cocoon: { shape: { kind: 'circle', r: 0.8 }, cover: true, height: 1.7 },
   antEgg: { shape: null, cover: false, height: 0.6 },
+  // Inside the house
+  chairLeg: { shape: { kind: 'circle', r: 1.1 }, cover: true, height: 14 },
+  /** A run of kitchen units, a sideboard, a fridge: anything that reaches the ceiling as far as a toy can tell. */
+  cupboard: { shape: { kind: 'rect', w: 12, h: 4 }, cover: false, height: 8, resizable: true },
+  book: { shape: { kind: 'rect', w: 6, h: 4.4 }, cover: true, height: 1.6 },
+  mug: { shape: { kind: 'circle', r: 1.8 }, cover: true, height: 3.4 },
+  jar: { shape: { kind: 'circle', r: 1.6 }, cover: true, height: 3.8 },
+  spoon: { shape: { kind: 'rect', w: 6.6, h: 1.4 }, cover: true, height: 0.8 },
+  cerealBox: { shape: { kind: 'rect', w: 8, h: 5 }, cover: true, height: 2.4 },
+  sugarCube: { shape: { kind: 'rect', w: 1.1, h: 1.1 }, cover: true, height: 1.1 },
+  slipper: { shape: { kind: 'rect', w: 6.6, h: 2.8 }, cover: true, height: 2.2 },
+  cushion: { shape: { kind: 'rect', w: 8, h: 8 }, cover: true, height: 2.6 },
+  yarn: { shape: { kind: 'circle', r: 2 }, cover: true, height: 4 },
+  powerStrip: { shape: { kind: 'rect', w: 8, h: 1.8 }, cover: true, height: 1.3 },
+  toyTrain: { shape: { kind: 'rect', w: 8.4, h: 2.2 }, cover: true, height: 2.8 },
+  cereal: { shape: null, cover: false, height: 0.25 },
+  dust: { shape: null, cover: false, height: 0.6 },
+  paperclip: { shape: null, cover: false, height: 0.1 },
   // Decoration only
   leaf: { shape: null, cover: false, height: 0.1 },
   clover: { shape: null, cover: false, height: 0.6 },
@@ -173,8 +198,10 @@ export interface MapDef {
   hills: HillDef[];
   hoses: HoseDef[];
   props: PropDef[];
+  /** The south-eastern half is the north-western one turned around, to the tile. For battles. */
+  twin?: boolean;
   /** What lies beyond the map edge, for the renderer. */
-  backdrop: 'fence' | 'hedge' | 'patio' | 'house' | 'garden' | 'shed' | 'earth';
+  backdrop: 'fence' | 'hedge' | 'patio' | 'house' | 'garden' | 'shed' | 'earth' | 'kitchen' | 'lounge' | 'playroom';
 }
 
 export interface TerrainGrid {
@@ -367,6 +394,7 @@ export function rasterizeMap(map: MapDef): TerrainGrid {
     }
   }
 
+  if (map.twin) for (const grid of [surface, blocked, cover, conceal, speed, elevation]) for (let k = 0, m = grid.length - 1; k < m; k++, m--) grid[m] = grid[k];
   return { width: w, height: h, surface, blocked, cover, conceal, speed, elevation };
 }
 

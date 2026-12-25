@@ -37,7 +37,8 @@ interface PropGroup {
   tall: boolean;
 }
 
-const HOSE_COLORS = { green: '#2f8a48', yellow: '#dda61c', blue: '#2f74ad' } as const;
+const HOSE_COLORS = { green: '#2f8a48', yellow: '#dda61c', blue: '#2f74ad', cable: '#2c2c2e' } as const;
+const HOSE_STRIPES = { green: '#4fae68', yellow: '#f3c94e', blue: '#5b9bd0', cable: '#4a4a4e' } as const;
 
 /** Everything that never moves: props, hoses and the world beyond the map. */
 export class SceneryView {
@@ -114,7 +115,7 @@ export class SceneryView {
     const line: V3[] = pts.map((p) => [p.x, groundAt(this.grid, p.x, p.y) + r * 0.86, p.y]);
     b.tube(line, r, { color: HOSE_COLORS[h.color ?? 'green'], rough: 0.2 }, line.length * 3, 12);
     // Raised guide stripe along the top.
-    b.tube(line.map(([x, y, z]): V3 => [x, y + r * 0.62, z]), r * 0.46, { color: h.color === 'yellow' ? '#f3c94e' : h.color === 'blue' ? '#5b9bd0' : '#4fae68', rough: 0.24 }, line.length * 3, 8);
+    b.tube(line.map(([x, y, z]): V3 => [x, y + r * 0.62, z]), r * 0.46, { color: HOSE_STRIPES[h.color ?? 'green'], rough: 0.24 }, line.length * 3, 8);
     for (const [k, other, out] of [[0, 1, start], [line.length - 1, line.length - 2, end]] as const) {
       if (out) continue;
       const a = line[k];

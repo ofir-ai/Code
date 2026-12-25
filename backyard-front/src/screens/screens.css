@@ -61,6 +61,7 @@
 .btn-quiet:hover { background: transparent; }
 .btn-quiet:hover .btn-label { color: var(--red); }
 .screen :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.actions .btn { flex: none; }
 .actions { display: flex; align-items: center; gap: 0.9em; margin-top: auto; }
 
 /* Main menu: the sheet hangs on the left, the diorama stays in view. */
@@ -75,6 +76,7 @@
 .tagline { margin-top: 0.9em !important; font: 600 1.25em/1.2 var(--font-label); color: var(--ink-soft); }
 .menu-list { display: flex; flex-direction: column; gap: 0.7em; }
 .menu-list .btn-secondary { border-width: 0 0 2px; border-radius: 0; padding-left: 0.2em; }
+.menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7em 1.6em; }
 .menu-list .btn-primary { margin-bottom: 0.4em; padding: 0.8em 1.15em; }
 .menu-foot { display: flex; align-items: center; gap: 1em; margin-top: auto; color: var(--ink-soft); }
 .menu-foot strong { color: var(--ink); }
@@ -164,6 +166,60 @@
 .bag h3 { font-size: 1.08em; }
 .bag ul { display: flex; flex-wrap: wrap; gap: 0 1.1em; }
 .parts-bag .fine { flex: 1 0 100%; }
+
+.key-tan { background: #b9975c; }
+
+/* Battle setup */
+.sheet-battle { max-width: 92em; }
+.battle-body { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / 14.5em minmax(0, 1fr) 21em; gap: 1.8em; }
+.fields { display: grid; align-content: start; gap: 0.6em; min-height: 0; overflow-y: auto; }
+.field { display: grid; gap: 0.15em; padding: 0.6em 0.85em; border: 2px solid var(--paper-line); border-radius: 4px; background: transparent; text-align: left; cursor: pointer; }
+.field strong { font: 700 1.2em/1.15 var(--font-label); }
+.field span { font-size: 0.97em; color: var(--ink-soft); }
+.field .field-won { color: #3f7a14; font-weight: 600; }
+.field:hover { background: var(--paper-shade); }
+.field[aria-pressed='true'] { border-color: var(--orange-dark); box-shadow: inset 0 0 0 2px var(--orange-dark); background: rgba(232, 100, 27, 0.1); }
+.battle-map { display: flex; flex-direction: column; gap: 0.6em; min-width: 0; min-height: 0; }
+.battle-map > p { text-align: center; }
+.battle-rules { display: grid; align-content: start; gap: 1.05em; min-height: 0; overflow-y: auto; padding: 0 4px 4px 0; }
+.battle-rules section { display: grid; justify-items: start; gap: 0.5em; }
+.commanders { display: grid; gap: 0.5em; width: 100%; }
+.commanders .difficulty { padding: 0.5em 0.8em; gap: 0.1em; }
+
+/* Two players */
+.sheet-lobby { width: 40em; }
+.sheet-battle .actions .fine { margin-left: 0.6em; max-width: 46em; }
+.screen code { padding: 0.05em 0.4em; border-radius: 3px; background: var(--paper-shade); font: 600 1em/1.4 ui-monospace, Consolas, monospace; user-select: text; }
+.open-games { width: 100%; }
+.open-games li { display: flex; align-items: center; justify-content: space-between; gap: 1em; padding: 0.55em 0; border-bottom: 1px solid var(--paper-line); }
+.open-games strong { font: 700 1.15em/1.2 var(--font-label); }
+.note-bad { margin-bottom: 0.5em !important; font-weight: 600; color: var(--red); }
+.name-field { display: grid; gap: 0.3em; width: 100%; margin-top: 0.4em; }
+.name-field span { font: 700 1.2em/1.2 var(--font-label); }
+.name-field input { padding: 0.45em 0.7em; border: 2px solid var(--ink); border-radius: 4px; background: rgba(255, 255, 255, 0.5); color: var(--ink); font: 600 1.08em/1.3 var(--font-label); user-select: text; }
+.offline-help { display: grid; gap: 1.1em; }
+.waiting { display: flex; gap: 0.7em; }
+.waiting i { width: 1.1em; height: 1.1em; border-radius: 50%; background: var(--plastic-600); animation: wait 1.5s ease-in-out infinite; }
+.waiting i + i { animation-delay: 0.2s; }
+.waiting i + i + i { animation-delay: 0.4s; }
+@keyframes wait {
+  0%, 60%, 100% { opacity: 0.25; }
+  30% { opacity: 1; }
+}
+#screens > .banner { position: absolute; top: 22%; left: 50%; margin: 0; padding: 0.5em 1.4em; transform: translateX(-50%); border-radius: 4px; background: rgba(20, 26, 14, 0.88); color: var(--paper); font: 600 22px/1.3 var(--font-label); pointer-events: none; }
+
+/* Saved games */
+.sheet-games { width: 52em; }
+.games { display: grid; justify-items: start; gap: 0.8em; min-height: 0; overflow-y: auto; padding: 4px; }
+.game-list { display: grid; width: 100%; }
+.game { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1.2em; border-bottom: 1px solid var(--paper-line); }
+.game-open { display: grid; gap: 0.1em; padding: 0.55em 0.6em; border: 0; background: none; text-align: left; cursor: pointer; }
+.game-open:hover { background: var(--paper-shade); }
+.game-open strong { font: 700 1.2em/1.2 var(--font-label); }
+.game-open em { margin-left: 0.7em; padding: 0.05em 0.5em; border-radius: 3px; background: var(--plastic-700); color: var(--paper); font: 600 0.85em/1.3 var(--font-label); }
+.game-open span { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.screen-loading { background: var(--plastic-700); }
+.loading-bar { height: 1.1em; border: 2px solid var(--ink); border-radius: 3px; background: linear-gradient(var(--orange), var(--orange)) left / calc(var(--done, 0) * 100%) 100% no-repeat; }
 
 /* Pause */
 .sheet-pause { width: 52em; }

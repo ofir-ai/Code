@@ -342,6 +342,95 @@ const PAINT: Record<Surface, (p: Painter) => void> = {
       g.stroke();
     });
   },
+  tile(p) {
+    // Two by two glazed tiles, worn grout between them.
+    const g = p.g;
+    p.base((u, v) => mix([104, 98, 86], [128, 122, 108], fbm(u, v, 10, 41, 3)));
+    for (let j = 0; j < 2; j++)
+      for (let i = 0; i < 2; i++) {
+        const c: Rgb = (i + j) % 2 ? [126, 152, 150] : [214, 208, 192];
+        for (const [inset, k, r] of [[7, 0.84, 14], [11, 1, 12]] as const) {
+          g.setTransform(p.k, 0, 0, p.k, 0, 0);
+          g.fillStyle = rgb(c, k);
+          g.beginPath();
+          g.roundRect(i * 512 + inset, j * 512 + inset, 512 - inset * 2, 512 - inset * 2, r);
+          g.fill();
+        }
+        // Glaze is never quite even.
+        for (let n = 0; n < 9; n++) {
+          const x = i * 512 + 60 + p.rng.next() * 390, y = j * 512 + 60 + p.rng.next() * 390, s = 60 + p.rng.next() * 90;
+          const gr = g.createRadialGradient(x, y, 0, x, y, s);
+          const light = p.rng.next() < 0.5;
+          gr.addColorStop(0, light ? 'rgba(255,255,248,0.12)' : 'rgba(70,70,60,0.08)');
+          gr.addColorStop(1, light ? 'rgba(255,255,248,0)' : 'rgba(70,70,60,0)');
+          g.fillStyle = gr;
+          g.fillRect(i * 512 + 11, j * 512 + 11, 490, 490);
+        }
+      }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    pebbles(p, 260, [0.8, 2], [[150, 136, 112], [120, 108, 90], [226, 220, 204]]);
+    p.many(16, 120, (r) => {
+      // Hairline scratches from the chairs.
+      g.strokeStyle = 'rgba(80,76,64,0.22)';
+      g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(r.range(-90, 90), r.range(-90, 90));
+      g.stroke();
+    });
+  },
+  carpet(p) {
+    p.base((u, v) => mix([74, 92, 86], [98, 118, 108], fbm(u, v, 6, 51, 4)));
+    const g = p.g;
+    p.many(16000, 9, (r) => {
+      // Loop pile: a lit curl over its own shadow.
+      const s = r.range(3, 6);
+      const c = r.pick<Rgb>([[112, 132, 120], [98, 118, 108], [126, 144, 130], [88, 106, 98]]);
+      g.fillStyle = 'rgba(28,38,34,0.4)';
+      g.beginPath();
+      g.arc(1.4, 1.8, s, 0, 7);
+      g.fill();
+      g.fillStyle = rgb(c, 0.82 + r.next() * 0.34);
+      g.beginPath();
+      g.arc(0, 0, s * 0.86, 0, 7);
+      g.fill();
+    });
+  },
+  rug(p) {
+    // Flat weave: bands of diamonds, drawn thread by thread.
+    const cols: Rgb[] = [[146, 54, 40], [206, 176, 124], [44, 66, 88], [178, 104, 48], [120, 40, 34]];
+    const pick = (u: number, v: number): Rgb => {
+      const band = Math.floor(v * 4);
+      const y = (v * 4 - band - 0.5) * 2;
+      if (Math.abs(y) > 0.88) return cols[1];
+      if (Math.abs(y) > 0.78) return cols[2];
+      const n = band % 2 ? 4 : 8;
+      const x = (u * n - Math.floor(u * n) - 0.5) * 2;
+      const d = Math.abs(x) + Math.abs(y) * (band % 2 ? 1.05 : 1.25);
+      const base = band % 2 ? cols[2] : cols[0];
+      if (d < 0.26) return cols[1];
+      if (d < 0.5) return cols[3];
+      if (d < 0.68) return band % 2 ? cols[0] : cols[2];
+      if (d < 0.78) return cols[1];
+      return base;
+    };
+    const warp = 128;
+    p.base((u, v) => {
+      const c = pick((Math.floor(u * warp) + 0.5) / warp, (Math.floor(v * warp) + 0.5) / warp);
+      return mix(c, [96, 74, 56], fbm(u, v, 7, 61, 3) * 0.4);
+    }, 512);
+    const g = p.g;
+    g.setTransform(p.k, 0, 0, p.k, 0, 0);
+    for (let i = 0; i < 128; i++) {
+      g.fillStyle = 'rgba(18,10,8,0.34)';
+      g.fillRect(0, i * 8, 1024, 2.6);
+      g.fillStyle = 'rgba(255,236,206,0.1)';
+      g.fillRect(0, i * 8 + 3.4, 1024, 2.2);
+      g.fillStyle = 'rgba(18,10,8,0.16)';
+      g.fillRect(i * 8, 0, 2, 1024);
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  },
   stone(p) {
     p.base((u, v) => mix([70, 68, 58], [92, 88, 74], fbm(u, v, 9, 14, 3)));
     const g = p.g;

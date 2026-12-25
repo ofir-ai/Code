@@ -10,7 +10,7 @@ function unsupportedView(host: HTMLElement, options: GameViewOptions): GameView 
     '<div><b>The battlefield could not start</b><p>Backyard Front needs WebGL 2. Turn on hardware acceleration in your browser settings, or try a current version of Chrome, Edge or Firefox.</p><button type="button">Open menu</button></div>';
   box.querySelector('button')!.addEventListener('click', () => options.onPauseRequested());
   host.append(box);
-  return { frame() {}, applySettings() {}, dispose: () => box.remove() };
+  return { frame() {}, applySettings() {}, toast() {}, snapshot: () => ({ x: 0, y: 0, span: 0, groups: [] }), dispose: () => box.remove() };
 }
 
 /** In-game view: 3D battlefield, input and HUD. */
