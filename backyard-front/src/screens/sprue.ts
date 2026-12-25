@@ -4,15 +4,15 @@ import { h, svg } from './dom';
 import { medalPips, partArt } from './parts';
 
 const COLS = 5;
-const ROWS = 4;
+const ROWS = 5;
 /** Sprue drawing space; the part cells sit between the runners. */
 const W = 1000;
-const H = 700;
+const H = 824;
 const TOP = 12;
 const PITCH_X = (W - 24) / COLS;
 const PITCH_Y = (H - 24) / ROWS;
 /** Height of the side gates, level with the middle of the part. */
-const SIDE = 68;
+const SIDE = 64;
 
 type State = 'locked' | 'available' | 'completed';
 

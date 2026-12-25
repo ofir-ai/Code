@@ -282,8 +282,11 @@ export interface DigState {
 }
 
 /** Something huge that follows its own path and flattens whatever is in the way. */
+export type HazardKind = 'mower' | 'vacuum';
+
 export interface HazardState {
   id: string;
+  kind: HazardKind;
   label: string;
   x: number;
   y: number;

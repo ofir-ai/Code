@@ -44,6 +44,8 @@ export const CONTROLS: { title: string; rows: ControlRow[] }[] = [
       [['C'], 'Toy Dozer: clear a mound or tunnel'],
       [['T'], 'Sticker-Layer: lay a sticker pad'],
       [['R'], 'Pop-Up Bot: release the foam'],
+      [['Z'], 'Sweeper, Lieutenant Mold: lay a mine'],
+      [['V'], 'Sweep for mines around a spot'],
       [['Delete', 'Delete'], 'Dismantle a building (press twice)'],
       [['Esc'], 'Cancel, then deselect, then pause'],
     ],
@@ -75,14 +77,14 @@ export interface KitEntry {
   cost: Cost;
 }
 const building = (b: PlayerBuildingType): KitEntry => ({ name: BUILDING_DEFS[b].name, role: BUILDING_DEFS[b].role, text: BUILDING_DEFS[b].description, cost: BUILDING_DEFS[b].cost });
+const roster = (pick: (u: PlayerUnitType) => boolean): KitEntry[] =>
+  (Object.keys(UNIT_DEFS) as PlayerUnitType[])
+    .filter((u) => UNIT_DEFS[u].trainedAt && pick(u))
+    .map((u) => ({ name: UNIT_DEFS[u].name, role: UNIT_DEFS[u].role, text: UNIT_DEFS[u].description, cost: UNIT_DEFS[u].cost }));
 /** The player's side of the field guide. */
 export const kitGuide = (): { title: string; entries: KitEntry[] }[] => [
-  {
-    title: 'Vehicles',
-    entries: (Object.keys(UNIT_DEFS) as PlayerUnitType[])
-      .filter((u) => UNIT_DEFS[u].vehicle && UNIT_DEFS[u].trainedAt)
-      .map((u) => ({ name: UNIT_DEFS[u].name, role: UNIT_DEFS[u].role, text: UNIT_DEFS[u].description, cost: UNIT_DEFS[u].cost })),
-  },
+  { title: 'Soldiers and heroes', entries: roster((u) => !UNIT_DEFS[u].vehicle) },
+  { title: 'Vehicles', entries: roster((u) => UNIT_DEFS[u].vehicle) },
   { title: 'Defenses', entries: PLAYER_BUILD_MENU.filter((b) => BUILDING_DEFS[b].weapon || b === 'barricade' || b === 'lightpost').map(building) },
   { title: 'Upgrades and support', entries: [...UPGRADES.map((id) => UPGRADE_DEFS[id]), ...SUPPORTS.map((id) => SUPPORT_DEFS[id])].map((d) => ({ name: d.name, role: d.role, text: d.description, cost: d.cost })) },
 ];
@@ -97,6 +99,17 @@ export const BASICS: { title: string; text: string }[] = [
   { title: 'Watch the warnings', text: 'Big waves are announced up to half a minute ahead. Space takes you to the last alert.' },
   { title: 'Keep the lights on', text: 'Hollow Ants beaten in the dark get up again. Fight beside a Light Post, or bring Sprayers. Spore Caps open only in the light.' },
   { title: 'Mind the sky and the soil', text: 'Rifles only sting flying ants; Spring Half-Tracks and Sky Zappers bring them down. Where the soil heaves, a tunnel is about to open: close it fast.' },
+  { title: 'Mind your step', text: 'The Tan army buries snap-cap mines. Sweepers, Corporal Dash and Lieutenant Mold see them; a Sweeper takes them apart. Your own mines work the same way.' },
+  { title: 'Save when it goes well', text: 'Esc opens the pause menu, where any mission or battle can be saved and picked up later. The game also saves by itself every two minutes.' },
+  { title: 'Fight a battle', text: 'Battle in the main menu is a free match against the Tan army. Two Players is the same between two computers on one home network.' },
+];
+
+/** What to do about the other army. */
+export const TAN_GUIDE: { title: string; text: string; answer: string }[] = [
+  { title: 'Tan soldiers', text: 'The same moulds as ours in another colour, with the same names, strengths and weaknesses. They build, gather, scout and attack the way you do.', answer: 'Rattlers and Lobbers against a crowd, Longshots against single soldiers.' },
+  { title: 'Tan vehicles', text: 'Windup Tanks and Spring Half-Tracks come with every bigger attack.', answer: 'Corkers and Lieutenant Mold. Two or three mines on the way in help too.' },
+  { title: 'Tan positions', text: 'Cap Gun Nests, bunkers and towers cover every Tan Command Post, and mines lie in front of some.', answer: 'Thumpers and Marble Mortars reach further than anything that stands still. Send Sweepers first.' },
+  { title: 'Tan heroes', text: 'Sergeant Rust, Corporal Burr and Lieutenant Flash. They recover when nobody shoots at them.', answer: 'Aim everything at one of them until it is over.' },
 ];
 
 export const FIELD_GUIDE: { ant: AntUnitType; answer: string }[] = [
@@ -113,9 +126,9 @@ export const FIELD_GUIDE: { ant: AntUnitType; answer: string }[] = [
 ];
 
 export const DIFFICULTIES: { id: Difficulty; name: string; text: string }[] = [
-  { id: 'easy', name: 'Easy', text: 'Ants are weaker and bite softer. For learning the ropes or enjoying the view.' },
+  { id: 'easy', name: 'Easy', text: 'Enemies are weaker and hit softer. For learning the ropes or enjoying the view.' },
   { id: 'normal', name: 'Normal', text: 'The campaign as designed. Attacks need an answer, not perfection.' },
-  { id: 'hard', name: 'Hard', text: 'Tougher ants that bite harder. For players who already scout, split and focus fire.' },
+  { id: 'hard', name: 'Hard', text: 'Tougher enemies that hit harder. For players who already scout, split and focus fire.' },
 ];
 
 export const COMMANDERS: { id: CommanderLevel; name: string; text: string }[] = [
@@ -138,7 +151,7 @@ export function firstSeen(mission: MissionDef, all: readonly MissionDef[]): stri
 export function battleTips(r: { buildingsLost: number; unitsLost: number; unitsTrained: number; time: number }, rival: { unitsTrained: number }): string {
   if (r.time < 480) return 'The first attack comes early. Put the first plastic into a Barracks, not into a third Depot, and keep the squad at home until a Cap Gun Nest stands.';
   if (r.unitsTrained < rival.unitsTrained * 0.75) return `They trained ${rival.unitsTrained} units, you trained ${r.unitsTrained}. More Haulers, a second Depot and a held supply point keep the Barracks busy.`;
-  if (r.unitsLost > 25) return 'Look at what they bring before you answer: Rocketeers for tanks, Gunners and Thumpers for a crowd, Marksmen for single soldiers. Mixed groups lose less than one big one.';
+  if (r.unitsLost > 25) return 'Look at what they bring before you answer: Corkers for tanks, Rattlers and Thumpers for a crowd, Longshots for single soldiers. Mixed groups lose less than one big one.';
   return 'Hold two supply points for a few minutes and the plastic wins the battle for you. Strike right after an attack of theirs has failed.';
 }
 
@@ -146,6 +159,8 @@ export function battleTips(r: { buildingsLost: number; unitsLost: number; unitsT
 export function defeatTips(mission: MissionDef, lost: { buildingsLost: number; unitsLost: number; unitsTrained: number; time: number }): string {
   const { rules, briefing } = mission;
   const has = (b: PlayerBuildingType) => rules.buildings.includes(b);
+  if (mission.tan && lost.buildingsLost > 0) return 'Tan attacks bring tanks before long. Two or three Corkers behind the Troopers, and a Cap Gun Nest at the way in, stop the first one. Then take a supply point while they regroup.';
+  if (mission.start.mines?.length && !has('hq')) return 'Slow is fast here. Send whoever can see mines first, let Dash and the Longshots shoot from far away, and keep the rest behind them until the way is clean.';
   if (rules.eerie && has('lightpost')) return 'Whatever falls outside the light gets up again. Put a Light Post where you mean to fight, keep Sprayers in the first row, and never march into the dark with rifles alone.';
   if (lost.buildingsLost > 0 && rules.upgrades?.includes('skyZapper')) return 'Fit a Zapper as a Sky Zapper before the big flight arrives, and keep a Spring Half-Track with the haulers.';
   if (lost.buildingsLost > 0 && has('bunker')) return 'Close the narrow way in with a Snap-Lid Bunker, let a Lookout Tower see for it, and keep a Hauler or a Patch-Up Buggy behind to repair.';

@@ -7,7 +7,7 @@ import { turnToward } from './movement';
 import { isFighter } from './special';
 import { seconds, type World } from './world';
 
-/** The mower: follows its lane and flattens everything that stands on it. */
+/** Machines from the world of people: the mower and the robot vacuum follow their lane and flatten everything that stands on it. */
 
 export interface SimHazard extends HazardState {
   def: HazardDef;
@@ -32,19 +32,30 @@ const TALL = SURFACES.indexOf('tallgrass');
 
 const near: SimUnit[] = [];
 
-export function createHazard(def: HazardDef): SimHazard {
+function measure(path: readonly Vec2[]): number[] {
   const legs = [0];
-  for (let i = 1; i < def.path.length; i++) legs.push(legs[i - 1] + hypot(def.path[i].x - def.path[i - 1].x, def.path[i].y - def.path[i - 1].y));
+  for (let i = 1; i < path.length; i++) legs.push(legs[i - 1] + hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+  return legs;
+}
+
+export function createHazard(def: HazardDef): SimHazard {
+  const legs = measure(def.path);
   const { x, y } = def.path[0];
   const facing = atan2(def.path[1].y - y, def.path[1].x - x);
   return {
-    id: def.id, label: def.label, x, y, prevX: x, prevY: y, facing, prevFacing: facing, width: def.width ?? DEFAULT_WIDTH, length: def.length ?? DEFAULT_LENGTH,
+    id: def.id, kind: def.kind ?? 'mower', label: def.label, x, y, prevX: x, prevY: y, facing, prevFacing: facing, width: def.width ?? DEFAULT_WIDTH, length: def.length ?? DEFAULT_LENGTH,
     phase: 'idle', eta: 0, progress: 0, path: def.path, escorted: !!def.escort, def, launch: def.at === undefined ? -1 : seconds(def.at), dist: 0, legs, halted: null, clearSince: 0, lastEvent: -9999,
   };
 }
 
 export function startHazard(w: World, id: string): void {
   const h = w.hazards.find((x) => x.id === id);
+  if (h?.phase === 'done' && h.def.again && h.path !== h.def.again) {
+    h.path = h.def.again;
+    h.legs = measure(h.path);
+    h.dist = h.progress = 0;
+    h.phase = 'idle';
+  }
   if (h && h.phase === 'idle') h.launch = w.tick + seconds(h.def.warning ?? DEFAULT_WARNING);
 }
 
@@ -57,6 +68,7 @@ function local(h: HazardState, x: number, y: number): { along: number; across: n
 
 /** Distance from a point to the outline of the machine, 0 underneath it. */
 export function hazardDistance(h: HazardState, x: number, y: number): number {
+  if (h.kind === 'vacuum') return Math.max(0, hypot(x - h.x, y - h.y) - h.width / 2);
   const p = local(h, x, y);
   return hypot(Math.max(0, Math.abs(p.along) - h.length / 2), Math.max(0, Math.abs(p.across) - h.width / 2));
 }
@@ -89,6 +101,8 @@ export function updateHazards(w: World): void {
     h.prevX = h.x;
     h.prevY = h.y;
     h.prevFacing = h.facing;
+    // Nobody stands inside a vacuum in its dock, before or after its round.
+    if (h.kind === 'vacuum' && h.phase !== 'running') standClear(w, h);
     if (h.phase === 'done') continue;
     if (h.phase === 'idle') {
       if (h.launch < 0 || w.tick < h.launch - seconds(h.def.warning ?? DEFAULT_WARNING)) continue;
@@ -135,13 +149,13 @@ function checkEscort(w: World, h: SimHazard): void {
 }
 
 function advance(w: World, h: SimHazard): void {
-  const { legs, def } = h;
+  const { legs, def, path } = h;
   const total = legs[legs.length - 1];
   h.dist = Math.min(total, h.dist + def.speed * TICK_SECONDS);
   h.progress = total ? h.dist / total : 1;
   let i = 1;
   while (i < legs.length - 1 && legs[i] < h.dist) i++;
-  const a = def.path[i - 1], b = def.path[i];
+  const a = path[i - 1], b = path[i];
   const t = legs[i] > legs[i - 1] ? (h.dist - legs[i - 1]) / (legs[i] - legs[i - 1]) : 1;
   h.x = a.x + (b.x - a.x) * t;
   h.y = a.y + (b.y - a.y) * t;
@@ -196,12 +210,35 @@ function mow(w: World, h: SimHazard, reach: number): void {
   if (changed) w.state.mownVersion++;
 }
 
+/** Out of a round machine, and along its rim for whoever wants to get past. */
+function goAround(w: World, h: SimHazard, u: SimUnit, step: number): void {
+  const d = hypot(u.x - h.x, u.y - h.y), gap = h.width / 2 + u.radius - d;
+  if (gap <= 0) return;
+  const nx = d > 0.01 ? (u.x - h.x) / d : 0, ny = d > 0.01 ? (u.y - h.y) / d : 1;
+  const m = Math.min(step, gap);
+  let dx = nx * m, dy = ny * m;
+  const fx = cos(u.facing), fy = sin(u.facing);
+  if (u.moving && fx * nx + fy * ny < 0) {
+    const along = fy * nx - fx * ny;
+    const k = Math.abs(along) < 0.05 ? (u.id % 2 ? 1 : -1) : along < 0 ? -1 : 1;
+    dx -= ny * k * step;
+    dy += nx * k * step;
+  }
+  if (!w.nav.circleFree(u.x + dx, u.y + dy, u.radius * 0.98)) return;
+  u.x += dx;
+  u.y += dy;
+}
+
 /** Friends step aside for a machine that is on their side, and nobody stands inside it. */
 function standClear(w: World, h: SimHazard): void {
-  if (h.phase === 'done') return;
+  if (h.phase === 'done' && h.kind !== 'vacuum') return;
   const step = PUSH * TICK_SECONDS;
   for (const u of w.near(h.x, h.y, hypot(h.width, h.length) / 2 + 1, near)) {
     if (u.air || u.dead || (u.faction === 'ants' && h.phase === 'running')) continue;
+    if (h.kind === 'vacuum') {
+      goAround(w, h, u, step);
+      continue;
+    }
     const p = local(h, u.x, u.y);
     const gapAcross = h.width / 2 + u.radius - Math.abs(p.across), gapAlong = h.length / 2 + u.radius - Math.abs(p.along);
     if (gapAcross <= 0 || gapAlong <= 0) continue;

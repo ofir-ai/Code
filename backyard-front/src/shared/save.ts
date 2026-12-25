@@ -1,6 +1,6 @@
 import type { Difficulty } from './mission';
 
-export const MISSION_COUNT = 20;
+export const MISSION_COUNT = 25;
 export const SAVE_KEY = 'backyard-front.save.v1';
 
 export interface MissionRecord {

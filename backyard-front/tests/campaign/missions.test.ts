@@ -11,6 +11,7 @@ const TITLES = [
   'Sandbox Outpost', 'Beneath the Flowerpot', 'Stepping Stones', 'The Garden Hose', 'Block Fort', 'Under the Bench', 'Tall Grass', 'Sprinkler Surge',
   'Compost Corner', 'The Rescue Run', 'Planter Pass', 'Backyard After Dark', 'The Anthill', 'The Long Siege', 'The Nest Gate',
   'Do Not Wake Them', 'Mowing Day', 'The Dark Below', 'The Quiet Colony', 'The Last Light',
+  'Wrong Colour', 'Mind Your Step', 'Breakfast War', 'The Late Show', 'One Toy Box',
 ];
 
 const actions = (m: MissionDef): TriggerAction[] => m.triggers.flatMap((t) => t.do);
@@ -60,6 +61,8 @@ describe('the later roster', () => {
     const debut: Record<number, string[]> = {};
     const note = (what: string, id: number) => (expect(id, `${what} never appears`).toBeLessThanOrEqual(MISSION_COUNT), (debut[id] ??= []).push(what));
     for (const u of units) note(u, firstWith((m) => meets(m, u)));
+    const soldiers: UnitType[] = ['marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper', 'sprue', 'dash', 'mold'];
+    for (const u of soldiers) expect(firstWith((m) => meets(m, u)), u).toBeGreaterThan(20), note(u, firstWith((m) => meets(m, u)));
     for (const b of ['tower', 'bunker'] as BuildingType[]) note(b, firstWith((m) => (m.rules.buildings as BuildingType[]).includes(b)));
     for (const u of UPGRADES) note(u, firstWith((m) => !!m.rules.upgrades?.includes(u)));
     for (const s of SUPPORTS) note(s, firstWith((m) => !!m.rules.support?.includes(s)));
@@ -97,8 +100,8 @@ describe('the later roster', () => {
   });
 });
 
-describe('the last five missions', () => {
-  const [shed, mowing, below, quiet, last] = MISSIONS.slice(15);
+describe('missions 16 to 20', () => {
+  const [shed, mowing, below, quiet, last] = MISSIONS.slice(15, 20);
 
   it('play five different ways', () => {
     expect(shed.objectives.some((o) => o.kind === 'quiet')).toBe(true);
@@ -109,7 +112,7 @@ describe('the last five missions', () => {
     expect(quiet.objectives.filter((o) => o.kind === 'destroy' && !o.optional)).toHaveLength(3);
     expect(last.objectives.some((o) => o.kind === 'drive')).toBe(true);
     // Two of them come without a base.
-    expect(MISSIONS.slice(15).filter((m) => !hqOf(m)).map((m) => m.id)).toEqual([16, 18]);
+    expect(MISSIONS.slice(15, 20).filter((m) => !hqOf(m)).map((m) => m.id)).toEqual([16, 18]);
   });
 
   it('give the player something that keeps Hollow Ants down wherever they appear', () => {
@@ -121,12 +124,12 @@ describe('the last five missions', () => {
     }
   });
 
-  it('leave the lanes of the mower free of anything it could not drive over', () => {
-    for (const m of [mowing, last]) {
+  it('leave the lanes of all machines free of anything they could not drive over', () => {
+    for (const m of [mowing, last, MISSIONS[23]]) {
       const { blocked } = inspectMap(m).terrain;
-      for (const h of m.hazards!) {
-        for (let i = 1; i < h.path.length; i++) {
-          const [a, b] = [h.path[i - 1], h.path[i]];
+      for (const path of m.hazards!.flatMap((h) => [h.path, h.again ?? []])) {
+        for (let i = 1; i < path.length; i++) {
+          const [a, b] = [path[i - 1], path[i]];
           const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
           for (let s = 0; s <= n; s++) {
             const x = Math.floor(a.x + ((b.x - a.x) * s) / n), y = Math.floor(a.y + ((b.y - a.y) * s) / n);
@@ -138,6 +141,47 @@ describe('the last five missions', () => {
           }
         }
       }
+    }
+  });
+});
+
+describe('missions 21 to 25', () => {
+  const house = MISSIONS.slice(20);
+  const [colour, step, breakfast, show, box] = house;
+
+  it('are all about the Tan army, and nothing before them is', () => {
+    expect(house.every((m) => m.tan && allUnits(m).some((u) => u.faction === 'tan'))).toBe(true);
+    expect(MISSIONS.slice(0, 20).some((m) => m.tan)).toBe(false);
+  });
+
+  it('play five different ways', () => {
+    expect(colour.objectives.map((o) => o.kind)).toEqual(expect.arrayContaining(['upgrade', 'capture', 'conquer']));
+    expect(step.start.mines!.length).toBeGreaterThan(30);
+    expect(step.objectives.some((o) => o.kind === 'escort')).toBe(true);
+    expect(breakfast.tan!.commander!.style).toBe('full');
+    expect(breakfast.start.buildings.filter((b) => b.faction === 'tan' && b.building === 'hq')).toHaveLength(2);
+    expect(breakfast.start.buildings.some((b) => b.building === 'burrow')).toBe(true);
+    expect(show.hazards!.map((h) => h.kind)).toEqual(['vacuum']);
+    expect(show.start.units.filter((u) => u.tag === 'hero').map((u) => u.unit)).toEqual(['sprue', 'dash', 'mold']);
+    expect(box.start.buildings.filter((b) => b.faction === 'tan' && b.building === 'hq')).toHaveLength(3);
+    expect(house.filter((m) => !hqOf(m)).map((m) => m.id)).toEqual([22, 24]);
+  });
+
+  it('leave the garden for the house', () => {
+    expect(new Set(house.map((m) => m.map.base)).size).toBeGreaterThanOrEqual(4);
+    expect(house.slice(1).every((m) => ['lounge', 'kitchen', 'playroom'].includes(m.map.backdrop))).toBe(true);
+  });
+
+  it('never bury a mine under the feet of those who start there, and always send somebody who can see it', () => {
+    for (const m of house) {
+      if (!m.start.mines) continue;
+      const { blocked } = inspectMap(m).terrain;
+      const ours = m.start.units.filter(isPlayerUnit);
+      for (const x of m.start.mines) {
+        expect(blocked[Math.floor(x.y) * m.map.width + Math.floor(x.x)], `${m.title}: mine at ${x.x},${x.y}`).toBe(0);
+        for (const u of ours) if (!u.stranded) expect(Math.hypot(u.x - x.x, u.y - x.y), `${m.title}: ${u.unit}`).toBeGreaterThan(5);
+      }
+      expect(ours.some((u) => UNIT_DEFS[u.unit].detects), m.title).toBe(true);
     }
   });
 });

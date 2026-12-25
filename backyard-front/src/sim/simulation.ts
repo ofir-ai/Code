@@ -12,7 +12,7 @@ import { updateBuilding, updateCounters } from './economy';
 import { Fog, updateSpotted } from './fog';
 import { startHazard, updateHazards } from './hazards';
 import { isLit } from './light';
-import { updateMines } from './mines';
+import { buryMine, updateMines } from './mines';
 import { moveUnits } from './movement';
 import { updateSleepers } from './sleepers';
 import { convertTag, convoyTick, updateAuras, updatePads, updateStranded, updateSupport, updateZones, Water } from './special';
@@ -41,6 +41,7 @@ export class GameSimulation implements Simulation {
     w.spawnBuildings(mission.start.buildings);
     for (const z of mission.zones) w.createZone(z);
     w.spawnUnits(mission.start.units, 'start');
+    for (const m of mission.start.mines ?? []) buryMine(w, m.faction ?? 'tan', m.x, m.y);
     this.water = new Water(w);
     this.colony = new Colony(w);
     const lead = mission.tan?.commander;

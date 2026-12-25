@@ -2,10 +2,12 @@
 // The debug hook is used only to read state, to find screen positions, and to
 // speed up waiting. Part 1 wins Mission 1; part 2 covers construction,
 // recruitment, waves, defeat and retry in Mission 2; part 3 covers the remaining
-// keys and loads all 20 missions in a row; part 4 uses the late-game kit in
+// keys and loads all 25 missions in a row; part 4 uses the late-game kit in
 // Mission 20: upgrades, support calls, Toy Dozer, Lookout Tower line, sticker
-// pads, foam burst, helicopter, and light against a Spore Cap.
-// Usage: node tests/browser/controls.cjs [1|2|3|4]
+// pads, foam burst, helicopter, and light against a Spore Cap; part 5 goes
+// indoors: snap-cap mines in Mission 22, the robot vacuum in Mission 24, and
+// specialists and heroes from the queue in Mission 25.
+// Usage: node tests/browser/controls.cjs [1|2|3|4|5]
 const { open, check } = require('./harness.cjs');
 
 const results = [];
@@ -326,7 +328,7 @@ async function part3() {
   ok('Second Delete dismantles', !(await h.building('depot')));
 
   // Every mission starts, renders and can be left again.
-  await page.evaluate(() => { for (let i = 1; i < 20; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 }); });
+  await page.evaluate(() => { for (let i = 1; i < 25; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 }); });
 
   // In a small window the longest description must not push the parts around under the pointer.
   await page.setViewportSize({ width: 960, height: 540 });
@@ -334,7 +336,7 @@ async function part3() {
   await game.action('mission-select'); await game.screen('mission-select');
   const boards = new Set();
   let described = 0;
-  for (let id = 1; id <= 20; id++) {
+  for (let id = 1; id <= 25; id++) {
     const c = await page.evaluate((n) => { const r = document.querySelector(`[data-mission="${n}"]`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, id);
     await page.mouse.move(c.x, c.y);
     await h.frames(1);
@@ -342,20 +344,20 @@ async function part3() {
     boards.add(seen.board);
     if (seen.text === `Mission ${id}`) described++;
   }
-  ok('Mission select stays still while the pointer moves over it', boards.size === 1 && described === 20, `${described}/20 described, ${boards.size} layout`);
+  ok('Mission select stays still while the pointer moves over it', boards.size === 1 && described === 25, `${described}/25 described, ${boards.size} layout`);
   await page.click('[data-mission="19"]');
   ok('A click on a part opens its briefing', !!(await game.screen('briefing').catch(() => null)));
   await page.setViewportSize({ width: 1280, height: 720 });
 
   const loaded = [];
-  for (let id = 1; id <= 20; id++) {
+  for (let id = 1; id <= 25; id++) {
     const t = Date.now();
     await page.evaluate((n) => window.__bf.startMission(n), id);
     await h.frames(3);
     console.log(`      mission ${id} on screen after ${((Date.now() - t) / 1000).toFixed(1)}s`);
     loaded.push(await h.state((s, n) => s.mission.id === n && s.runtime.outcome === 'playing' && s.state.units.size > 0 && document.querySelectorAll('#stage canvas').length > 0 && document.querySelectorAll('[data-objective]').length > 0, id));
   }
-  ok('All 20 missions load one after another', loaded.length === 20 && loaded.every(Boolean), `${loaded.filter(Boolean).length}/20`);
+  ok('All 25 missions load one after another', loaded.length === 25 && loaded.every(Boolean), `${loaded.filter(Boolean).length}/25`);
   ok('Part 3: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
   await game.close();
 }
@@ -504,12 +506,86 @@ async function part4() {
   await game.close();
 }
 
+// Indoors: mines, the vacuum, specialists and heroes.
+async function part5() {
+  const game = await open();
+  const { page } = game;
+  const h = await helpers(game);
+  const begin = async (id) => {
+    await page.evaluate((n) => {
+      window.__bf.progress.updateSettings({ quality: 'low', edgeScroll: false });
+      for (let i = 1; i < 25; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 });
+      window.__bf.startMission(n);
+    }, id);
+    await page.waitForSelector('[data-hud="minimap"]'); await h.frames(6);
+  };
+  const pick = async (id) => {
+    const u = await h.state((s, i) => { const u = s.state.units.get(i); return { x: u.x, y: u.y }; }, id);
+    // With nothing selected Esc would open the pause menu.
+    if ((await h.selected()).length) await h.key('Escape');
+    await h.look(u.x, u.y + 1);
+    await h.click(u.x, u.y);
+    return (await h.selected()).includes(id);
+  };
+
+  await begin(22);
+  // They stand in a crowd, so take the first one the pointer really gets.
+  let sweeper = null;
+  for (const u of await h.units('sweeper')) if (sweeper === null && (await pick(u.id))) sweeper = u.id;
+  ok('Clicking a Sweeper selects it', sweeper !== null);
+  const mine = await h.state((s, id) => {
+    const u = s.state.units.get(id);
+    return [...s.state.mines.values()].filter((m) => m.faction === 'tan').map((m) => ({ id: m.id, x: m.x, y: m.y, d: Math.hypot(m.x - u.x, m.y - u.y) })).sort((a, b) => a.d - b.d)[0];
+  }, sweeper);
+  await h.key('v');
+  await h.look(mine.x - 3, mine.y);
+  await h.click(mine.x - 1.5, mine.y);
+  await h.until('V and a click: the Sweeper finds the mine and takes it apart', (s, a) => !s.state.mines.has(a.mine) && s.state.units.has(a.unit), 60, { mine: mine.id, unit: sweeper });
+  await game.shot('controls-m22-swept');
+  await h.key('x');
+  const spot = await h.state((s, id) => { const u = s.state.units.get(id); return { x: u.x - 3, y: u.y }; }, sweeper);
+  await h.look(spot.x, spot.y);
+  await h.key('z');
+  await h.click(spot.x, spot.y);
+  await h.until('Z and a click lay a mine of our own', (s) => [...s.state.mines.values()].some((m) => m.faction === 'player'), 30);
+
+  await begin(24);
+  const heroes = await h.state((s) => [...s.state.units.values()].filter((u) => u.faction === 'player' && u.activity !== 'stranded').map((u) => u.type).sort().join());
+  ok('Mission 24 starts with the three heroes and a Patcher', heroes === 'dash,medic,mold,sprue', heroes);
+  // Four tanks beside the dock keep this short.
+  const zone = await h.state((s) => { const z = [...s.state.zones.values()].find((z) => z.id === 'dock'); return { x: z.x, y: z.y }; });
+  const [guard] = await h.state((s, z) => s.sim.script.spawnUnits([{ unit: 'tank', x: z.x - 2, y: z.y + 7, count: 4 }]), zone);
+  await h.frames(2);
+  await pick(guard);
+  await h.look(zone.x, zone.y + 3);
+  await h.click(zone.x, zone.y + 1, 'right');
+  await h.until('Standing on the button wakes the vacuum', (s) => s.state.hazards[0].phase !== 'idle', 90);
+  await h.until('It sets off on its round', (s) => s.state.hazards[0].phase === 'running' && s.state.hazards[0].progress > 0.05, 60);
+  const v = await h.state((s) => ({ x: s.state.hazards[0].x, y: s.state.hazards[0].y }));
+  await h.look(v.x, v.y); await h.frames(4);
+  await game.shot('controls-m24-vacuum');
+
+  await begin(25);
+  await h.state((s) => s.sim.script.grant(4000, 1500));
+  const barracks = await h.building('barracks');
+  await h.look(barracks.x, barracks.y);
+  await h.click(barracks.x, barracks.y);
+  const before = (await h.units('rocketeer')).length;
+  await h.key('c');
+  await h.until('C at the Barracks trains a Corker', (s, n) => [...s.state.units.values()].filter((u) => u.type === 'rocketeer' && u.faction === 'player').length > n, 60, before);
+  await h.look(barracks.x, barracks.y);
+  await game.shot('controls-m25-base');
+  ok('Part 5: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
+  await game.close();
+}
+
 (async () => {
   const which = process.argv[2];
   if (!which || which === '1') await part1();
   if (!which || which === '2') await part2();
   if (!which || which === '3') await part3();
   if (!which || which === '4') await part4();
+  if (!which || which === '5') await part5();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length ? 1 : 0);

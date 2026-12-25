@@ -19,6 +19,11 @@ import { mission17 } from './m17';
 import { mission18 } from './m18';
 import { mission19 } from './m19';
 import { mission20 } from './m20';
+import { mission21 } from './m21';
+import { mission22 } from './m22';
+import { mission23 } from './m23';
+import { mission24 } from './m24';
+import { mission25 } from './m25';
 
 /** All campaign missions in order. */
 export const MISSIONS: readonly MissionDef[] = [
@@ -42,4 +47,9 @@ export const MISSIONS: readonly MissionDef[] = [
   mission18,
   mission19,
   mission20,
+  mission21,
+  mission22,
+  mission23,
+  mission24,
+  mission25,
 ];

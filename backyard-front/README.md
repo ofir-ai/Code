@@ -1,6 +1,6 @@
 # Backyard Front
 
-A 3D real-time strategy game for desktop browsers. Lead a company of miniature plastic soldiers, build a base out of household junk, and push an ant colony back across a 20-mission single-player campaign. The last five missions go somewhere darker.
+A 3D real-time strategy game for desktop browsers. Lead a company of miniature plastic soldiers, build a base out of household junk, push an ant colony back across the garden, and then follow the Tan army into the house: a campaign of 25 missions, six battlefields for free play, and battles between two players over your own network.
 
 ## Play it
 
@@ -16,7 +16,22 @@ node serve.mjs
 
 The game opens at `http://localhost:4173`. Stop it with Ctrl+C. If the port is busy, pass another one: `node serve.mjs 5000`.
 
-Progress is saved in the browser you play in. The two options keep separate saves, so stick to one.
+Progress is saved in the browser you play in. The two options keep separate saves, so stick to one. Battles between two players need option B.
+
+## Two players
+
+One computer runs the game for both. On that computer:
+
+```bash
+node serve.mjs --lan
+```
+
+The window prints the address for the other computer, something like `http://192.168.1.20:4173`. Open it there in a browser. Then choose **Two players** on both: one opens a battle, the other joins it.
+
+- Both computers must be on the same network, and the firewall has to let Node.js accept connections.
+- Without `--lan` nobody but this computer can reach the game. With it, everybody on the network can, so stop the server when you are done.
+- Nothing leaves the network, and no account is needed.
+- To try it alone, open the game in two browser windows on one computer.
 
 ## Build from source
 
@@ -48,11 +63,18 @@ The build is written to `release/index.html`. For development with live reload, 
 | Build menu | B with a Hauler or Toy Dozer selected, then the letter on the button |
 | Upgrade a structure | U with it selected (Y for the Sky Zapper refit) |
 | Support calls | T (Airmail Crate) or F (Flare Kite) with the Command Post selected, then click the ground |
+| Mines | Z lays one (Sweeper, Lieutenant Mold), V sweeps around a spot (Sweeper) |
 | Special vehicles | C clears dirt (Toy Dozer), T lays a sticker pad (Sticker-Layer), R bursts (Pop-Up Bot) |
 | Dismantle a structure | Delete, twice |
 | Cancel, deselect, pause | Esc |
 
 The full list is in the game under **How to play**. The first missions introduce the controls one at a time. The game has no sound.
+
+## Ways to play
+
+- **Campaign.** 25 missions, one after the other. Missions 1 to 20 are fought in the garden, 21 to 25 at the back door and inside the house.
+- **Battle.** You against the Tan army on one of six maps, three in the garden and three in the house. Pick the commander (Easy, Normal, Hard), the plastic to start with, and whether ants join in.
+- **Two players.** The same battles against another person, see above.
 
 ## What is in the box
 
@@ -64,11 +86,11 @@ The full list is in the game under **How to play**. The first missions introduce
 | --- | --- | --- |
 | Toolbox Annex | Command Post | Snap-Lid Bunker, Gearworks |
 | Signal Mast | Command Post, after the Annex | Arc Coil and Sky Zapper refits, Airmail Crate and Flare Kite |
-| Specialist Locker | Barracks | Lobbers and Sprayers |
+| Specialist Locker | Barracks | Lobbers, Sprayers, Longshots, Rattlers, Corkers and Thumpers |
 | Gearworks | Workshop | Windup Helicopter, Sticker-Layer, Pop-Up Bot, Foam Mortar Cart |
 | Arc Coil or Sky Zapper | Zapper | Stronger ground defense, or anti-air. Each Zapper takes only one |
 
-**Ants and their counters.** The full list is under **How to play > Know your ants**.
+**Ants and their counters.** The full list is under **How to play > Know your enemies**.
 
 | Ant | What to do |
 | --- | --- |
@@ -77,6 +99,20 @@ The full list is in the game under **How to play**. The first missions introduce
 | Nest Guard | Attack from the side or behind, or lob foam over the head plate |
 | Ant Queen | Take the ground at the nest gate |
 | Hollow Ant | Beat it in the light, or finish it with water, sparks or foam. In the dark it gets up again |
+
+**Specialists.**
+
+| Soldier | Good for |
+| --- | --- |
+| Longshot | One target at a time, from far away |
+| Rattler | Holding a line against crowds |
+| Corker | Tanks, Crushers and helicopters |
+| Thumper | Shelling nests and towers from outside their reach |
+| Sweeper | Finding, removing and laying snap-cap mines |
+
+**Heroes.** Sergeant Sprue makes every soldier nearby hit harder, Corporal Dash sees far and spots mines, Lieutenant Mold breaks structures. There is one of each. A lost hero can be called back at the Command Post.
+
+**The Tan army** plays by your rules: it gathers, builds, trains, lays mines, takes supply points and answers what you bring. Its structures and vehicles are the same as yours.
 
 **Where things first matter.**
 
@@ -94,12 +130,18 @@ The full list is in the game under **How to play**. The first missions introduce
 | 17 Mowing Day | Timing: get everyone off the lawn before the mower takes the next lane |
 | 18 The Dark Below | Descent: lanterns, tunnels, and ants that do not stay down |
 | 19 The Quiet Colony | Light: Spore Caps in the mist that open only under a lamp |
-| 20 The Last Light | Finale: walk an old lawn mower across the garden until sunrise |
+| 20 The Last Light | Walk an old lawn mower across the garden until sunrise |
+| 21 Wrong Colour | The Tan army, supply points, Longshots, Rattlers and Corkers |
+| 22 Mind Your Step | Mines: Sweepers ahead, three trucks behind |
+| 23 Breakfast War | A Tan base that grows, Lieutenant Mold, Thumpers |
+| 24 The Late Show | Three heroes, a dark room, and a robot vacuum that is on nobody's side |
+| 25 One Toy Box | Finale: three posts, a fort of blocks, and everything you have |
 
 ## Good to know
 
 - Winning a mission unlocks the next one. Unlocked missions can be replayed at any time.
-- Progress, best times, medals and settings are saved automatically after each mission. A mission in progress is not saved.
+- Progress, best times, medals and settings are saved automatically after each mission.
+- A mission or a battle in progress can be saved from the pause menu (**Save game**) and picked up later under **Load game**. The game also saves on its own every two minutes. Battles between two players cannot be saved.
 - If the game runs slowly, set **Settings > Graphics** to Low, and check that hardware acceleration is on in the browser.
 - To delete all progress, use **Reset progress** in the main menu.
 
@@ -110,8 +152,10 @@ The full list is in the game under **How to play**. The first missions introduce
 | Command | What it does |
 | --- | --- |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | Unit tests, map validation, and scripted playthroughs of all 20 missions |
-| `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2 and of the late-game kit in mission 20, in Chromium, offline; also loads all 20 missions |
-| `node tests/browser/campaign.cjs` | Wins all 20 missions in the production build through the menus, reopening the browser after each |
+| `npm test` | Unit tests, map validation, and scripted playthroughs of all 25 missions |
+| `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2, of the late-game kit in mission 20 and of mines, vacuum and specialists in missions 22 to 25, in Chromium, offline; also loads all 25 missions |
+| `node tests/browser/campaign.cjs` | Wins all 25 missions in the production build through the menus, reopening the browser after each |
+| `node tests/browser/battle.cjs` | A battle outside the campaign, and saving and loading in the middle of a mission |
+| `node tests/browser/versus.cjs` | A battle between two browsers through `serve.mjs` |
 
 The browser checks need Playwright (`npm install --no-save playwright` and `npx playwright install chromium`) and a build in `release`. Add `?debug` to the page address to expose the app object as `window.__bf`; the checks rely on it.

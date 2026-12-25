@@ -22,7 +22,8 @@ The production build is one `release/index.html` with everything inlined.
 | `src/styles` | lead | Fonts and theme tokens |
 | `src/sim`, `tests/sim` | agent 1 | Deterministic 20 Hz simulation, no DOM, no three.js |
 | `src/present`, `tests/present` | agent 2 | Renderer, models, camera, input, HUD, minimap, fog |
-| `src/campaign`, `src/screens`, `tests/campaign` | agent 3 | Missions, objectives, triggers, progress, menus, playthrough bots |
+| `src/campaign`, `src/screens`, `tests/campaign` | agent 3 | Missions, battlefields, objectives, triggers, progress, menus, playthrough bots |
+| `src/net`, `relay.mjs`, `tests/net` | lead | Two players: lockstep over a small WebSocket relay |
 
 ## Mechanics worth knowing before you change something
 
@@ -30,9 +31,15 @@ The production build is one `release/index.html` with everything inlined.
 - **Air units** (`UnitDef.air`) ignore terrain, other units and barricades. A weapon hits them only if `canReach` says so. They cannot hold zones.
 - **Resource nodes** are finite. Haulers and Scrap Haulers look for the next one of the same kind near the last.
 - **Tunnels** run through `SimState.digs`: soil heaves for a few seconds, then a `tunnel` building opens for at most `TUNNEL_GROUP` ants.
-- **Hazards** (`MissionDef.hazards`) are machines on a fixed path. A plain one flattens everything in its lane; one with `escort` spares the player, moves only beside soldiers and stops when ants cling to it.
+- **Hazards** (`MissionDef.hazards`) are machines on a fixed path. A plain one flattens everything in its lane; one with `escort` spares the player, moves only beside soldiers and stops when ants cling to it. `kind: 'vacuum'` is round, stands solid in its dock, and may drive a second path (`again`) when a script starts it once more.
 - **Hollow Ants** fall instead of dying (`UnitState.fallen`) and rise after `rises.after` seconds unless light or a `cleans` weapon reaches them. "Light" is a finished Light Post, a Flare Kite, a lantern on the map or the headlight of an escorted machine; lamps on helmets are for show.
 - **Ambient** (`SimState.ambient`) lets a mission change lighting and sight on the way. `Stage.setLighting(kind, seconds)` blends the picture to match.
+- **Sides.** `player` and `tan` are both toy sides with their own economy, fog and upgrades (`SideId`). `src/sim/commander.ts` plays `tan` through the same `issue` a person uses. Factions `ants` and `ally` belong to nobody.
+- **Heroes** (`UnitDef.hero`) exist once per side. Losing one frees the place in the Command Post.
+- **Mines** (`SimState.mines`) are hidden from the other side until a unit that detects them comes near. `MineState.known` says whether that has happened; rendering, bots and tests must respect it.
+- **Convoys** move only with an escort nearby. With `column`, trucks follow each other, stay behind their escort and stop for known mines and for gun positions in reach.
+- **Saved games** are the mission, the seed and the list of commands with their ticks. Loading replays them at full speed, so a change to the rules makes old saves invalid. `src/app/saves.ts` compares a hash of the state at the end.
+- **Two players** run the same simulation on both computers and exchange only commands and a hash of the state. Anything that is not deterministic shows up as "out of step".
 - **`rules.eerie`** is presentation only: soldiers carry small lamps, and eyes open in the dark where nobody can see.
 
 ## Rules

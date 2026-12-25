@@ -132,6 +132,17 @@ describe('mines', () => {
     expect(r.units('trooper', 'player').length).toBeLessThan(2);
   });
 
+  it('can lie there from the start, without a sound', () => {
+    const r = both({ mines: [{ x: 30, y: 30 }, { x: 50, y: 30, faction: 'player' }], units: [{ unit: 'trooper', x: 40, y: 30 }] });
+    expect(r.count('minePlaced')).toBe(0);
+    expect([...r.sim.state.mines.values()].map((m) => [m.faction, m.armed, m.known])).toEqual([['tan', true, false], ['player', true, false]]);
+    r.sim.issue({ type: 'move', units: r.units('trooper').map((u) => u.id), x: 56, y: 30 });
+    r.run(8);
+    expect(r.count('mineBlown')).toBe(0);
+    r.sim.issue({ type: 'move', units: r.units('trooper').map((u) => u.id), x: 30, y: 30 });
+    r.until(() => r.count('mineBlown') === 1, 15, 'the bang');
+  });
+
   it('do not care about friends, and a Sweeper finds and clears those of others', () => {
     const r = both({ units: [{ unit: 'sweeper', faction: 'tan', x: 30, y: 30 }] });
     const s = r.units('sweeper', 'tan')[0];

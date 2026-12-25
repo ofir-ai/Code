@@ -10,7 +10,7 @@ describe.each(FIELDS.map((f) => [f.name, f] as const))('battlefield %s', (_name,
   const m = battleMission(setup(f.id, { ants: 'many' }));
   const { width: w, height: h } = m.map;
   const check = inspectMap(m);
-  const hqs = m.start.buildings.filter((b) => b.building === 'hq').map((b) => ({ x: b.tx + 1.5, y: b.ty + 1.5 }));
+  const hqs = m.start.buildings.filter((b) => b.building === 'hq').map((b) => ({ x: b.tx + BUILDING_DEFS.hq.size / 2, y: b.ty + BUILDING_DEFS.hq.size / 2 }));
 
   it('is the same for both armies', () => {
     const { blocked } = check.terrain;

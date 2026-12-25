@@ -3,6 +3,7 @@ import type {
   BuildingType,
   EntityId,
   Faction,
+  HazardKind,
   Lighting,
   NodeType,
   PlayerBuildingType,
@@ -59,8 +60,10 @@ export interface ConvoyDef {
   path: Vec2[];
   /** Only advance while a player combat unit is within this many tiles. */
   escortRadius?: number;
-  /** Halt while ants are within this many tiles. */
+  /** Halt while enemies are within this many tiles. */
   haltRadius?: number;
+  /** The first vehicle stays behind its escort, and the others follow it as long as it is close. */
+  column?: boolean;
 }
 
 export interface BuildingSpawn {
@@ -81,6 +84,14 @@ export interface NodeSpawn {
   y: number;
   amount: number;
   tag?: string;
+}
+
+/** A snap-cap mine that already lies there. */
+export interface MineSpawn {
+  x: number;
+  y: number;
+  /** Default: the Tan army. */
+  faction?: SideId;
 }
 
 export interface ZoneDef {
@@ -196,7 +207,11 @@ export interface CommanderDef {
 export interface HazardDef {
   id: string;
   label: string;
+  /** Default 'mower'. A robot vacuum is round and waits in its dock in plain sight. */
+  kind?: HazardKind;
   path: Vec2[];
+  /** A second round, from where the first one ended, when the script starts it again. */
+  again?: Vec2[];
   /** Tiles per second. */
   speed: number;
   /** Mission time it sets off; omit when the script starts it. */
@@ -213,7 +228,7 @@ export interface HazardDef {
   escort?: { radius: number; jam: number };
 }
 
-export type SpeakerId = 'command' | 'engineer' | 'scout' | 'field' | 'unknown';
+export type SpeakerId = 'command' | 'engineer' | 'scout' | 'field' | 'rival' | 'unknown';
 
 export interface MissionRules {
   buildings: PlayerBuildingType[];
@@ -383,6 +398,7 @@ export interface MissionDef {
     units: UnitSpawn[];
     buildings: BuildingSpawn[];
     nodes: NodeSpawn[];
+    mines?: MineSpawn[];
   };
   zones: ZoneDef[];
   /** The rival toy army, if it takes part. */

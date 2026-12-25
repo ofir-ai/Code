@@ -501,7 +501,7 @@ export class Hud {
       }
       case 'convoyHalted': {
         const u = this.ctx.session.state.units.get(e.id);
-        if (u) this.alert(e.reason === 'noEscort' ? 'Convoy waiting for an escort' : 'Convoy stopped: enemies ahead', 'warning', u.x, u.y, 6);
+        if (u) this.alert({ noEscort: 'Convoy waiting for an escort', enemies: 'Convoy stopped: enemies ahead', mines: 'Convoy stopped: mine on the road' }[e.reason], 'warning', u.x, u.y, 6);
         break;
       }
       case 'unitRescued':

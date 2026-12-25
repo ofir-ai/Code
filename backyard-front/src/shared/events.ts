@@ -31,7 +31,7 @@ export type SimEvent =
   | { type: 'zoneCaptured'; zone: string; owner: ZoneOwner }
   | { type: 'zoneSupply'; zone: string; faction: SideId; plastic: number; x: number; y: number }
   | { type: 'convoyArrived'; id: EntityId; tag: string | null }
-  | { type: 'convoyHalted'; id: EntityId; reason: 'noEscort' | 'enemies' }
+  | { type: 'convoyHalted'; id: EntityId; reason: 'noEscort' | 'enemies' | 'mines' }
   | { type: 'convoyResumed'; id: EntityId }
   | { type: 'upgradeStarted'; id: EntityId; faction: Faction; upgrade: UpgradeId; x: number; y: number }
   | { type: 'upgradeCompleted'; id: EntityId; faction: Faction; upgrade: UpgradeId; x: number; y: number }

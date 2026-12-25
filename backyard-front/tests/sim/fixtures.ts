@@ -1,4 +1,4 @@
-import type { AntColonyDef, HazardDef, MissionDef, NodeSpawn, BuildingSpawn, TanDef, UnitSpawn, ZoneDef } from '../../src/shared/mission';
+import type { AntColonyDef, HazardDef, MissionDef, NodeSpawn, BuildingSpawn, MineSpawn, TanDef, UnitSpawn, ZoneDef } from '../../src/shared/mission';
 import type { MapDef } from '../../src/shared/terrain';
 import type { SimEvent } from '../../src/shared/events';
 import type { UnitState, UnitType } from '../../src/shared/types';
@@ -13,6 +13,7 @@ export interface FixtureOptions {
   units?: UnitSpawn[];
   buildings?: BuildingSpawn[];
   nodes?: NodeSpawn[];
+  mines?: MineSpawn[];
   zones?: ZoneDef[];
   ants?: Partial<AntColonyDef>;
   hazards?: HazardDef[];
@@ -53,6 +54,7 @@ export function mission(o: FixtureOptions = {}): MissionDef {
       units: o.units ?? [],
       buildings: o.buildings ?? [],
       nodes: o.nodes ?? [],
+      mines: o.mines,
     },
     zones: o.zones ?? [],
     ants: { waves: [], ...o.ants },

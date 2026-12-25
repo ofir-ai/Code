@@ -21,6 +21,12 @@ export function layMine(w: World, side: SideId, x: number, y: number): SimMine {
   return m;
 }
 
+/** A mine from before the mission. Nobody hears it being laid. */
+export function buryMine(w: World, side: SideId, x: number, y: number): void {
+  const id = w.newId();
+  w.mines.set(id, { id, faction: side, x, y, armed: true, known: false, armTick: 0 });
+}
+
 export function clearMine(w: World, m: SimMine): void {
   w.mines.delete(m.id);
   w.emit({ type: 'mineCleared', id: m.id, faction: m.faction, x: m.x, y: m.y });

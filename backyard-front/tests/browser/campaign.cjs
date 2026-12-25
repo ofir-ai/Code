@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SPEED = Number(process.env.BF_SPEED || 40);
-const LAST = 20;
+const LAST = 25;
 
 (async () => {
   const from = Number(process.argv[2] || 1);

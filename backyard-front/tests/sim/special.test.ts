@@ -54,6 +54,59 @@ describe('convoys', () => {
   });
 });
 
+describe('a column', () => {
+  const column = { path: [{ x: 58, y: 30 }], escortRadius: 9, haltRadius: 9.5, column: true };
+  const trucks = (x = 20) => [0, 3.5].map((lead) => ({ unit: 'truck' as const, x: x - lead, y: 30, convoy: column, tag: 'convoy' }));
+
+  it('stays behind its escort and follows the first vehicle', () => {
+    const g = rig({ units: [...trucks(), { unit: 'trooper', x: 27, y: 33 }] });
+    const [first, second] = g.units('truck');
+    g.run(12);
+    // The soldier stands still: the first truck pulls up beside him and no further.
+    expect(first.x).toBeGreaterThan(23);
+    expect(first.x).toBeLessThan(28.5);
+    expect(second.x).toBeGreaterThan(19);
+    expect(first.x - second.x).toBeLessThan(6);
+    // He walks on, a stretch at a time.
+    for (const x of [33, 39, 45, 51, 57, 61]) {
+      g.sim.issue({ type: 'move', units: g.units('trooper').map((u) => u.id), x, y: 33 });
+      g.run(4);
+    }
+    g.until(() => g.count('convoyArrived') === 2, 60, 'both trucks arrive');
+  });
+  it('does not follow Sweepers or Medics, who are no protection', () => {
+    const g = rig({ units: [...trucks(), { unit: 'medic', x: 27, y: 30 }, { unit: 'sweeper', x: 27, y: 32 }] });
+    const x = g.units('truck')[0].x;
+    g.run(6);
+    expect(g.units('truck')[0].x - x).toBeLessThan(0.6);
+  });
+  it('stops for a mine that was found, and rolls over one that was not', () => {
+    const mine = { x: 34, y: 30 };
+    const run = (scout: boolean) => {
+      const g = rig({ tan: { plastic: 0, power: 0 }, mines: [mine], units: [...trucks(), { unit: 'trooper', x: 44, y: 34 }, { unit: 'trooper', x: 26, y: 34 }, { unit: 'trooper', x: 30, y: 34 }, { unit: 'trooper', x: 35, y: 34 }, ...(scout ? [{ unit: 'dash' as const, x: 34, y: 36 }] : [])] });
+      g.run(20);
+      return g;
+    };
+    const blind = run(false);
+    expect(blind.count('mineBlown')).toBe(1);
+    const seen = run(true);
+    expect(seen.count('mineFound')).toBe(1);
+    expect(seen.count('mineBlown')).toBe(0);
+    expect(seen.of('convoyHalted').some((e) => e.reason === 'mines')).toBe(true);
+    expect(Math.max(...seen.units('truck').map((u) => u.x))).toBeLessThan(mine.x);
+  });
+  it('waits outside the reach of a Tan gun position', () => {
+    const lone = { ...trucks()[0], convoy: { ...column, escortRadius: 0 } };
+    const g = rig({ tan: { plastic: 0, power: 0 }, units: [lone], buildings: [{ building: 'gunnest', tx: 44, ty: 29, faction: 'tan' }] });
+    g.run(15);
+    const [first] = g.units('truck');
+    expect(first.hp).toBe(first.maxHp);
+    expect(first.x).toBeGreaterThan(30);
+    expect(first.x).toBeLessThan(36);
+    expect(g.of('convoyHalted').some((e) => e.reason === 'enemies')).toBe(true);
+  });
+});
+
 describe('stranded soldiers', () => {
   it('join when a player unit comes close and keep their tag', () => {
     const g = rig({ unitCap: 1, units: [{ unit: 'scout', x: 10, y: 10 }, { unit: 'worker', x: 30, y: 10, stranded: true, tag: 'lost', count: 2 }, { unit: 'antSoldier', x: 33, y: 10, guard: { radius: 1 } }] });

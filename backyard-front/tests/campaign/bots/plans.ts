@@ -695,4 +695,238 @@ export const PLANS: Record<number, Plan> = {
       p.send('main', near ?? part.spot);
     };
   },
+
+  // Wrong Colour: hold the base, take both supply points, then the doorstep.
+  21: (p) => {
+    p.workerGoal = 11;
+    p.scrapGoal = 1;
+    p.armyGoal = 44;
+    p.mix = { trooper: 3, gunner: 2, rocketeer: 2, medic: 0.8, marksman: 1, tank: 1, lobber: 0.6 };
+    p.patient = true;
+    p.wishes = [
+      { upgrade: 'locker' },
+      { type: 'power' },
+      { type: 'workshop', radius: 14, workers: 3 },
+      { type: 'gunnest', near: at(29, 66), radius: 6 },
+      { type: 'barracks', count: 2 },
+      { type: 'power', count: 2 },
+    ];
+    return conquest(p, {
+      home: at(23, 62),
+      min: 14,
+      stages: () => [
+        { done: () => p.done('supply') || p.zone('tap').owner === 'player', path: [at(32, 50)], spot: at(37, 41) },
+        { done: () => p.done('supply') || p.zone('herbs').owner === 'player', path: [at(50, 66), at(68, 60)], spot: at(79, 54) },
+        ...(p.thorough ? [{ done: () => p.done('lookouts'), path: [at(90, 50)], spot: at(95, 46), lost: true }] : []),
+        { done: () => p.done('conquer'), min: 22, path: [at(76, 52), at(84, 36)], spot: at(84, 9) },
+      ],
+    });
+  },
+
+  // Mind Your Step: Sweepers one stretch ahead, the escort at the last clean spot.
+  22: (p) => {
+    const road = [at(18, 28), at(23, 28.5), at(29, 28), at(35, 30), at(42, 31), at(50, 29), at(56, 28), at(63, 28), at(70, 30), at(76, 31), at(82, 30), at(88, 29), at(95, 28), at(102, 28), at(110, 29), at(117, 29)];
+    let k = 0;
+    let hold = 0;
+    /** The trucks must not be left behind. */
+    const trucks = () => [...p.state.units.values()].filter((u) => u.type === 'truck').map((u) => u.x);
+    const lead = () => (p.time < 72 ? 40 : Math.max(...trucks()) + 7);
+    return () => {
+      p.runField();
+      if (p.squad('sweep').length < p.own('sweeper').length) p.assign('sweep', p.own('sweeper'));
+      const van = p.squad('main');
+      if (!van.length) return;
+      const c = centre(van);
+      const crew = p.squad('sweep');
+      const cargo = trucks().length ? at(Math.max(...trucks()), 29) : c;
+      const near = p.threat(c, 13) ?? p.threat(crew.length ? centre(crew) : c, 10) ?? p.threat(cargo, 12);
+      const post = p.strongpoint(c, 15, ['gunnest']);
+      if (near || post) {
+        hold = p.time + 3;
+        p.send('sweep', road[Math.max(0, k - 1)], 'move', 2);
+        // Marksmen, rockets and Dash reach further than anybody posted here.
+        const open = p.mines(near ?? post!, 60).some((m) => dist(m, c) < 12 && m.x > c.x - 1);
+        if (near && !open) p.send('main', near);
+        else if (near) {
+          const guns = van.filter((u) => u.type === 'dash' || u.type === 'marksman');
+          const foe = p.ants(c, 16).sort((a, b) => dist(a, c) - dist(b, c))[0];
+          if (guns.length && foe && p.every(1)) p.session.issue({ type: 'attack', units: guns.map((u) => u.id), target: foe.id });
+          else p.send('main', road[k], 'attackMove', 3);
+        }
+        else if (!open) p.attack('main', post!.id);
+        else p.send('main', road[k], 'attackMove', 3);
+        if (!open || near) return;
+      }
+      while (k && road[k].x > lead()) k--;
+      if (p.time < hold || (p.health('main') < 0.75 && van.some((u) => u.type === 'medic'))) return p.send('main', road[k], 'attackMove', 3);
+      if (p.thorough && k >= 9 && !p.done('sergeant')) {
+        if (!p.sweep('sweep', at(71, 41), 8)) return;
+        return p.send('main', p.strandedInSight()[0] ?? at(70, 44), 'move', 1);
+      }
+      if (k >= road.length - 1) return p.send('main', road[k]);
+      const cap = p.mines(road[k + 1], 7)[0];
+      if (!p.squad('sweep').length && cap && p.time > 72) {
+        // Nobody left who knows how: somebody has to put a foot on it.
+        const brave = van.find((u) => u.type === 'trooper') ?? van[0];
+        if (p.every(3)) p.session.issue({ type: 'move', units: [brave.id], x: cap.x, y: cap.y });
+        return;
+      }
+      const swept = road[k + 1].x < lead() + 4 && p.sweep('sweep', road[k + 1], 5.5);
+      p.send('main', road[k], 'attackMove', 3);
+      if (swept && p.at('main', road[k], 5)) k++;
+    };
+  },
+
+  // Breakfast War: the sink, the table, the fridge, and the main base last.
+  23: (p) => {
+    p.workerGoal = 13;
+    p.scrapGoal = 1;
+    p.armyGoal = 52;
+    p.heroes = ['sprue', 'mold', 'dash'];
+    p.mix = { trooper: 3, gunner: 2, rocketeer: 2, medic: 0.8, thumper: 1.2, sprayer: 0.6, tank: 1.4 };
+    p.wishes = [
+      { type: 'gunnest', near: at(89, 66), radius: 6 },
+      { type: 'workshop', radius: 14, workers: 3 },
+      { type: 'zapper', near: at(92, 65), radius: 6 },
+      { type: 'barracks', count: 2 },
+      { type: 'gunnest', near: at(96, 62), radius: 6 },
+      { type: 'power', count: 2 },
+      { type: 'depot', near: at(80, 72), radius: 6 },
+      { type: 'tower', near: at(100, 64), radius: 8 },
+      { upgrade: 'mast' },
+    ];
+    return conquest(p, {
+      home: at(91, 67),
+      min: 16,
+      stages: () => [
+        { done: () => p.done('supply') || p.zone('sink').owner === 'player', path: [at(76, 68)], spot: at(58, 71) },
+        ...(p.thorough ? [{ done: () => p.done('pantry'), min: 18, path: [at(98, 50), at(100, 34)], spot: at(106, 10) }] : []),
+        { done: () => p.done('table'), min: 24, path: [at(60, 68), at(42, 62)], spot: at(23, 50) },
+        { done: () => p.done('supply') || p.zone('fridge').owner === 'player', min: 22, path: [at(76, 46), at(74, 38)], spot: at(57, 16) },
+        { done: () => p.done('conquer'), min: 26, path: [at(74, 38), at(56, 18), at(38, 22)], spot: at(17, 13) },
+      ],
+    });
+  },
+
+  // The Late Show: around the west wall to the dock, watch, then the two that are left.
+  24: (p) => {
+    let k = 0;
+    const legs: { path: Vec2[]; done: () => boolean; spot: Vec2; rest?: number }[] = [
+      ...(p.thorough ? [{ path: [at(28, 80), at(44, 74)], done: () => p.done('crew'), spot: at(47, 67) }] : []),
+      { path: [at(8, 54), at(7, 36), at(6, 25)], done: () => p.done('wake'), spot: at(11, 18.4) },
+      // Out of the way until the machine has been through.
+      { path: [], done: () => p.state.hazards[0].phase === 'done', spot: at(6, 26) },
+      { path: [at(24, 21), at(44, 18), at(62, 18), at(80, 21)], done: () => !station(at(98, 14)), spot: at(97, 15) },
+      { path: [at(88, 30), at(94, 44), at(98, 54)], done: () => !station(at(101, 73)), spot: at(100, 71) },
+      { path: [], done: () => p.done('stations'), spot: at(58, 41) },
+      { path: [], done: () => false, spot: at(107, 44) },
+    ];
+    const station = (near: Vec2) => [...p.state.buildings.values()].some((b) => b.tag === 'station' && dist(b, near) < 6);
+    return () => {
+      p.runField();
+      const c = centre(p.squad('main'));
+      while (legs[k].done()) k++;
+      const leg = legs[k];
+      if (leg.spot.x === 107) return p.send('main', leg.spot, 'move', 1);
+      const near = p.threat(c, 11);
+      if (near && p.health('main') > 0.3) return p.send('main', near);
+      if (leg.path.length && !p.march('main', leg.path, { key: `leg${k}`, rest: 0.7 })) return;
+      const target = p.strongpoint(leg.spot, 9);
+      if (p.done('crew') || !p.strandedInSight().length || !p.thorough) {
+        if (target) return p.attack('main', target.id);
+        return p.send('main', leg.spot, 'attackMove', 1.5);
+      }
+      p.send('main', p.strandedInSight()[0], 'move', 1);
+    };
+  },
+
+  // One Toy Box: the box first, then the shelf, the track and the fort.
+  25: (p) => {
+    p.workerGoal = 14;
+    p.scrapGoal = 2;
+    p.armyGoal = 62;
+    p.heroes = ['sprue', 'mold', 'dash'];
+    p.mix = { trooper: 3, gunner: 2, rocketeer: 2.4, medic: 0.8, thumper: 1.2, tank: 1.6, mortar: 0.8 };
+    p.wishes = [
+      { type: 'gunnest', near: at(30, 72), radius: 6 },
+      { type: 'workshop', radius: 14, workers: 3 },
+      { type: 'zapper', near: at(28, 76), radius: 6 },
+      { type: 'power', count: 2 },
+      { type: 'barracks', count: 2 },
+      { type: 'depot', near: at(37, 79), radius: 6 },
+      { type: 'tower', near: at(18, 70), radius: 8 },
+      { upgrade: 'mast' },
+      { upgrade: 'gearworks' },
+      { type: 'gunnest', near: at(22, 68), radius: 6 },
+    ];
+    const step = conquest(p, {
+      home: at(27, 74),
+      min: 14,
+      stages: () => [
+        { done: () => p.done('box'), path: [at(42, 62)], spot: at(60, 46) },
+        { done: () => p.done('shelf'), min: 26, path: [at(38, 52), at(37, 34), at(37, 18)], spot: at(14, 15), sweep: true },
+        { done: () => p.done('track'), min: 28, path: [at(50, 66), at(76, 70)], spot: at(101, 71) },
+        ...(p.thorough ? [{ done: () => p.done('racer'), path: [], spot: at(104, 84) }] : []),
+        { done: () => p.done('conquer'), min: 34, path: [at(60, 56), at(78, 38), at(80, 16)], spot: at(106, 13) },
+      ],
+    });
+    return () => {
+      if (!p.squad('sweep').length && p.own('sweeper').length) p.assign('sweep', p.own('sweeper'));
+      step();
+    };
+  },
 };
+
+interface Stage {
+  done: () => boolean;
+  /** Regroup at each of these on the way. */
+  path: Vec2[];
+  spot: Vec2;
+  /** Soldiers wanted before setting out. */
+  min?: number;
+  /** Lost soldiers wait here. */
+  lost?: boolean;
+  /** Sweepers go first over the last stretch. */
+  sweep?: boolean;
+}
+
+/** Hold the base, gather a proper force, then take one place after the other. */
+function conquest(p: AutoPlayer, plan: { home: Vec2; min: number; stages: () => Stage[] }): () => void {
+  const { home, stages } = { home: plan.home, stages: plan.stages() };
+  let k = 0;
+  let out = false;
+  let since = 0;
+  return () => {
+    p.runBase(p.state.economy.power > 160 ? 0 : 1);
+    const next = stages.findIndex((s) => !s.done());
+    if (next < 0) return p.guard('main', home, home, 20);
+    if (next !== k) (k = next), (out = p.squad('main').length >= (stages[k].min ?? plan.min) * 0.7);
+    const stage = stages[k];
+    const size = p.squad('main').length;
+    if (!size) return void (out = false);
+    const threat = p.threat(home, 20);
+    if (out) since = p.time;
+    else {
+      // Nobody waits forever for the last few recruits.
+      const wanted = (stage.min ?? plan.min) * Math.max(0.6, 1 - (p.time - since) / 300);
+      if (size >= wanted && !threat) out = true;
+      else return p.send('main', threat ?? home);
+    }
+    if (size < Math.max(6, (stage.min ?? plan.min) * 0.35)) {
+      out = false;
+      return p.send('main', home, 'move');
+    }
+    if (!p.march('main', stage.path, { key: `stage${k}`, rest: 0.6 })) return;
+    if (stage.sweep && p.squad('sweep').length && !p.sweep('sweep', at((stage.path.at(-1)!.x + stage.spot.x) / 2, (stage.path.at(-1)!.y + stage.spot.y) / 2), 12)) {
+      const c = centre(p.squad('main'));
+      return p.send('main', p.threat(c, 9) ?? stage.path.at(-1)!);
+    }
+    const near = p.threat(centre(p.squad('main')), 10);
+    if (near) return p.send('main', near);
+    const lost = stage.lost && p.strandedInSight()[0];
+    if (lost) return p.send('main', lost, 'move', 1);
+    const target = p.strongpoint(stage.spot, 14);
+    if (target && dist(centre(p.squad('main')), target) < 16) p.attack('main', target.id);
+    else p.send('main', stage.spot);
+  };
+}

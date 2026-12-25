@@ -429,7 +429,7 @@ export const BUILDING_DEFS: Record<BuildingType, BuildingDef> = {
     weapon: null, dropOff: true, trains: [], requires: ['hq'], hotkey: 'E', constructible: true,
   },
   barracks: {
-    name: 'Barracks', role: 'Trains infantry', description: 'Trains Troopers, Skaters and Patchers. A Specialist Locker adds Lobbers and Sprayers.',
+    name: 'Barracks', role: 'Trains infantry', description: 'Trains Troopers, Skaters and Patchers. A Specialist Locker adds Lobbers, Sprayers and other specialists.',
     cost: { plastic: 150, power: 0 }, buildTime: 20, hp: 950, armor: 1, size: 3, vision: 8,
     weapon: null, dropOff: false, trains: ['trooper', 'scout', 'medic', 'lobber', 'sprayer', 'marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper'], requires: ['hq'], hotkey: 'B', constructible: true,
   },
@@ -523,7 +523,7 @@ export const UPGRADE_DEFS: Record<UpgradeId, UpgradeDef> = {
   },
   locker: {
     name: 'Specialist Locker', role: 'Barracks upgrade', building: 'barracks',
-    description: 'Shelves full of odd equipment. Lets this and every other Barracks train Lobbers and Sprayers.',
+    description: 'Shelves full of odd equipment. Lets this and every other Barracks train Lobbers, Sprayers, Longshots, Rattlers, Corkers and Thumpers.',
     cost: { plastic: 80, power: 0 }, time: 12, requires: [], hp: 150, hotkey: 'U',
   },
   gearworks: {
@@ -634,5 +634,6 @@ export const SPEAKERS = {
   engineer: 'Sergeant Sprue',
   scout: 'Corporal Dash',
   field: 'Lieutenant Mold',
+  rival: 'Colonel Umber',
   unknown: 'Unknown sender',
 } as const;

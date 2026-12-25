@@ -63,11 +63,15 @@ export class AutoPlayer {
   dozerGoal = 0;
   /** Wanted share of each unit type in the army. */
   mix: Partial<Record<PlayerUnitType, number>> = { trooper: 1 };
+  /** Heroes to call in, most wanted first. */
+  heroes: PlayerUnitType[] = [];
   /** Structures in order of importance; earlier ones are paid for first. */
   wishes: (BuildWish | UpgradeWish)[] = [];
   /** Plastic that recruiting must leave untouched. */
   reserve = 0;
   armyGoal = 40;
+  /** Rather waits for the soldier it wants than takes a cheaper one. */
+  patient = false;
   private readonly lastOrder = new Map<string, { x: number; y: number; at: number; mode: string }>();
   private readonly builders = new Map<EntityId, number>();
   /** Which pile each Hauler was last sent to. */
@@ -131,16 +135,16 @@ export class AutoPlayer {
   hq(): BuildingState | undefined {
     return this.buildings('hq').find((b) => b.complete) ?? this.buildings('hq')[0];
   }
-  /** Ants on screen that are up and about: in sight and not hidden by grass. */
+  /** Enemies on screen that are up and about: in sight and not hidden by grass. */
   ants(near?: Vec2, radius = Infinity): UnitState[] {
-    return [...this.state.units.values()].filter((u) => u.faction === 'ants' && !u.concealed && !u.asleep && u.fallen <= 0 && this.fogAt(u) === FOG_VISIBLE && (!near || dist(u, near) <= radius));
+    return [...this.state.units.values()].filter((u) => (u.faction === 'ants' || u.faction === 'tan') && !u.concealed && !u.asleep && u.fallen <= 0 && this.fogAt(u) === FOG_VISIBLE && (!near || dist(u, near) <= radius));
   }
   /** Lost soldiers standing in a spot we can see. */
   strandedInSight(): UnitState[] {
     return [...this.state.units.values()].filter((u) => u.activity === 'stranded' && this.fogAt(u) === FOG_VISIBLE);
   }
   antBuildings(): BuildingState[] {
-    return [...this.state.buildings.values()].filter((b) => b.faction === 'ants' && this.fogAt(b) !== FOG_HIDDEN);
+    return [...this.state.buildings.values()].filter((b) => (b.faction === 'ants' || b.faction === 'tan') && this.fogAt(b) !== FOG_HIDDEN);
   }
   nodes(resource: ResourceKind): NodeState[] {
     return [...this.state.nodes.values()].filter((n) => n.resource === resource && n.amount > 0 && this.fogAt(n) !== FOG_HIDDEN);
@@ -259,6 +263,37 @@ export class AutoPlayer {
     }
   }
 
+  /** Mines of the other army that somebody has spotted. */
+  mines(near: Vec2, radius: number): Vec2[] {
+    return [...this.state.mines.values()].filter((m) => m.faction !== 'player' && m.known && dist(m, near) <= radius);
+  }
+  /**
+   * Sweepers walk ahead to `front`, take apart what they find within `radius` of
+   * it and stay out of fights. True when no known mine is left there.
+   */
+  sweep(name: string, front: Vec2, radius: number): boolean {
+    const crew = this.squad(name);
+    if (!crew.length) return true;
+    const c = centre(crew);
+    if (this.ants(c, 9).length) return false; // the others go first
+    const left = this.mines(front, radius);
+    if (!left.length) {
+      this.send(name, front, 'move', 1.5);
+      return this.at(name, front, 3);
+    }
+    for (const u of crew) {
+      if (u.activity === 'sweeping' || u.orders.some((o) => o.kind === 'sweep')) continue;
+      const m = left.sort((a, b) => dist(a, u) - dist(b, u))[0];
+      this.session.issue({ type: 'sweep', units: [u.id], x: m.x, y: m.y });
+    }
+    return false;
+  }
+  /** The closest visible hostile structure of one of these types. */
+  strongpoint(near: Vec2, radius: number, types?: readonly string[]): BuildingState | null {
+    const list = this.antBuildings().filter((b) => dist(b, near) <= radius && (!types || types.includes(b.type)));
+    return list.sort((a, b) => dist(a, near) - dist(b, near))[0] ?? null;
+  }
+
   /** A Toy Dozer or the nearest soldiers close a Tunnel Exit. */
   plugTunnels(name: string): boolean {
     const hole = this.antBuildings().find((b) => b.type === 'tunnel' && this.fogAt(b) === FOG_VISIBLE);
@@ -293,7 +328,7 @@ export class AutoPlayer {
   // --- base -------------------------------------------------------------------
 
   private dropOffs(): BuildingState[] {
-    return [...this.state.buildings.values()].filter((b) => b.faction !== 'ants' && b.complete && BUILDING_DEFS[b.type].dropOff);
+    return [...this.state.buildings.values()].filter((b) => (b.faction === 'player' || b.faction === 'ally') && b.complete && BUILDING_DEFS[b.type].dropOff);
   }
 
   /** Sends idle Haulers to the pile with the shortest haul. */
@@ -469,6 +504,10 @@ export class AutoPlayer {
         break;
       }
     }
+    if (hq?.complete && hq.queue.length < 2) {
+      const hero = this.heroes.find((h) => units.includes(h) && !this.own(h).length && !hq.queue.some((q) => q.unit === h) && !this.session.sim.trainBlocker(hq.id, h));
+      if (hero && eco.plastic >= UNIT_DEFS[hero].cost.plastic + 100) this.session.issue({ type: 'train', building: hq.id, unit: hero });
+    }
     const army = this.army();
     const queued = this.buildings().flatMap((b) => b.queue.map((q) => q.unit)).filter((u) => (COMBAT_UNITS as UnitType[]).includes(u));
     if (army.length + queued.length >= this.armyGoal) return;
@@ -487,6 +526,7 @@ export class AutoPlayer {
         if (eco.plastic - cost.plastic < held || (this.savingPower && cost.power > 0)) {
           const others = (Object.keys(this.mix) as PlayerUnitType[]).filter((o) => o !== t && this.mix[o]);
           if (b.type === 'workshop' && eco.power >= cost.power && others.some((o) => share(o) >= share(t))) kitty = cost.plastic;
+          if (this.patient && !this.saving && !kitty && eco.power >= cost.power) break;
           continue;
         }
         this.session.issue({ type: 'train', building: b.id, unit: t });

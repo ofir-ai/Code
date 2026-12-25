@@ -653,7 +653,7 @@ describe('tips', () => {
 
 describe('night missions', () => {
   const hazard = (progress: number) => ({
-    id: 'mower', label: 'The mower', x: 5, y: 5, prevX: 5, prevY: 5, facing: 0, prevFacing: 0, width: 8, length: 8,
+    id: 'mower', kind: 'mower' as const, label: 'The mower', x: 5, y: 5, prevX: 5, prevY: 5, facing: 0, prevFacing: 0, width: 8, length: 8,
     phase: 'running' as const, eta: 0, progress, path: [{ x: 5, y: 5 }, { x: 30, y: 5 }], escorted: true,
   });
   const woke = (id: number, tag: string) => ({ type: 'antWoke' as const, id, unit: 'antSoldier' as const, tag, x: 9, y: 9 });

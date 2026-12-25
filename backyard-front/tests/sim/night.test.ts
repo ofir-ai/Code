@@ -126,6 +126,40 @@ describe('Spore Caps', () => {
   });
 });
 
+describe('the robot vacuum', () => {
+  const vacuum: HazardDef = { id: 'v', kind: 'vacuum', label: 'The vacuum', path: [{ x: 12, y: 30 }, { x: 50, y: 30 }], again: [{ x: 50, y: 30 }, { x: 50, y: 55 }], speed: 4, warning: 3, width: 8, length: 8 };
+
+  it('sleeps in its dock, takes everything on its way and can be started once more', () => {
+    const g = rig({ hazards: [vacuum], units: [{ unit: 'trooper', x: 30, y: 31, count: 2 }, { unit: 'trooper', x: 30, y: 42 }, { unit: 'antSoldier', x: 50, y: 46, count: 2, asleep: true }] });
+    const [v] = g.sim.state.hazards;
+    expect(v.kind).toBe('vacuum');
+    g.run(5);
+    expect([v.phase, v.x, v.y]).toEqual(['idle', 12, 30]);
+    g.sim.script.startHazard('v');
+    g.until(() => v.phase === 'done', 20, 'the first round');
+    expect(g.units('trooper')).toHaveLength(1);
+    expect(g.units('antSoldier')).toHaveLength(2);
+    g.sim.script.startHazard('v');
+    g.until(() => v.phase === 'running', 5, 'the second start');
+    expect(Math.hypot(v.x - 50, v.y - 30)).toBeLessThan(1);
+    g.until(() => v.phase === 'done', 20, 'the second round');
+    expect(g.units('antSoldier')).toHaveLength(0);
+    expect(v.y).toBeCloseTo(55, 0);
+    // There is no third round.
+    g.sim.script.startHazard('v');
+    g.run(5);
+    expect(v.phase).toBe('done');
+  });
+  it('is round and solid while it sleeps', () => {
+    const g = rig({ hazards: [vacuum], units: [{ unit: 'trooper', x: 4, y: 30 }] });
+    g.sim.issue({ type: 'move', units: g.units('trooper').map((u) => u.id), x: 22, y: 30 });
+    let closest = 99;
+    g.run(10, () => (closest = Math.min(closest, Math.hypot(g.units('trooper')[0].x - 12, g.units('trooper')[0].y - 30))));
+    expect(closest).toBeGreaterThan(3.4);
+    expect(g.units('trooper')[0].x).toBeGreaterThan(18);
+  });
+});
+
 describe('the mower', () => {
   const lane = (more: Partial<HazardDef> = {}): HazardDef => ({ id: 'lane', label: 'Mower', path: [{ x: -10, y: 30 }, { x: 74, y: 30 }], speed: 6, at: 10, warning: 5, ...more });
   it('announces itself, then flattens everything in its lane and nothing beside it', () => {

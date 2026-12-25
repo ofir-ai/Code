@@ -1,3 +1,4 @@
+import { BUILDING_DEFS } from '../../shared/catalog';
 import type { AntColonyDef, NodeSpawn, ZoneDef } from '../../shared/mission';
 import type { HillDef, HoseDef, MapDef, PatchDef, PropDef } from '../../shared/terrain';
 import type { Lighting, Vec2 } from '../../shared/types';
@@ -41,9 +42,9 @@ interface Half {
   loose?: PropDef[];
 }
 
-/** HQ footprint, to turn a base around. */
-export const HQ_SIZE = 3;
-const BURROW_SIZE = 3;
+/** Footprints, to turn a base around. */
+export const HQ_SIZE = BUILDING_DEFS.hq.size;
+const BURROW_SIZE = BUILDING_DEFS.burrow.size;
 
 export const turn = (w: number, h: number, p: Vec2): Vec2 => ({ x: w - p.x, y: h - p.y });
 

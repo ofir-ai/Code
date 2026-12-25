@@ -1,9 +1,10 @@
 import { cos, hypot, sin } from '../shared/dmath';
-import { SUPPORTS, SUPPORT_DEFS } from '../shared/catalog';
+import { SUPPORTS, SUPPORT_DEFS, buildingWeapon } from '../shared/catalog';
 import { TICK_SECONDS, type Faction } from '../shared/types';
 import { applyDamage, foes, fireInPassing, hostile, slowDown, spottedBy } from './combat';
-import { isPlayerSide, isUp, sameSide, type SimUnit } from './entities';
+import { isPlayerSide, isUp, sameSide, sideOf, type SimUnit } from './entities';
 import { settleSpot } from './formation';
+import { knowsMine } from './mines';
 import { goPoint, halt } from './movement';
 import { seconds, type World } from './world';
 
@@ -149,9 +150,10 @@ export function convoyTick(w: World, u: SimUnit): void {
 function checkEscort(w: World, u: SimUnit): void {
   const c = u.convoy!;
   const escort = c.def.escortRadius ?? 7, danger = c.def.haltRadius ?? 5;
-  let reason: 'noEscort' | 'enemies' | null = null;
-  if (danger > 0 && w.near(u.x, u.y, danger, near).some((v) => hostile(u, v) && spottedBy(u.faction, v) && isUp(v))) reason = 'enemies';
-  else if (escort > 0 && !w.near(u.x, u.y, escort, near).some((v) => v.faction === 'player' && isFighter(v) && !v.stranded)) reason = 'noEscort';
+  let reason: 'noEscort' | 'enemies' | 'mines' | null = null;
+  if (danger > 0 && (w.near(u.x, u.y, danger, near).some((v) => hostile(u, v) && spottedBy(u.faction, v) && isUp(v)) || underGuns(w, u, danger))) reason = 'enemies';
+  else if (escort > 0 && !led(w, u) && !w.near(u.x, u.y, escort, near).some((v) => v.faction === 'player' && isFighter(v) && !v.stranded && (!c.def.column || (v.def.weapon && !behind(u, v))))) reason = 'noEscort';
+  if (!reason && minesAhead(w, u)) reason = 'mines';
   if (reason) {
     c.clearSince = w.tick;
     if (!c.halted) {
@@ -169,6 +171,30 @@ function checkEscort(w: World, u: SimUnit): void {
       w.emit({ type: 'convoyResumed', id: u.id });
     }
   }
+}
+
+/** A column lets its escort go first. */
+const behind = (u: SimUnit, v: SimUnit): boolean => (v.x - u.x) * cos(u.facing) + (v.y - u.y) * sin(u.facing) < 0.5;
+
+/** A finished Tan gun position covers this stretch of road. */
+function underGuns(w: World, u: SimUnit, reach: number): boolean {
+  for (const b of w.buildings.values()) if (b.faction === 'tan' && b.complete && !b.dead && buildingWeapon(b) && hypot(b.x - u.x, b.y - u.y) < reach + b.size / 2) return true;
+  return false;
+}
+
+/** Somebody of the same column drives a little way ahead. */
+const led = (w: World, u: SimUnit): boolean =>
+  !!u.convoy!.def.column && w.near(u.x, u.y, 10, near).some((v) => v !== u && v.convoy && v.tag === u.tag && !v.convoy.arrived && aheadOf(v, u));
+
+/** Drivers do not roll over a mine that somebody has already found. */
+function minesAhead(w: World, u: SimUnit): boolean {
+  for (const m of w.mines.values()) {
+    if (sideOf(u.faction) === m.faction || !knowsMine(u.faction, m)) continue;
+    const dx = m.x - u.x, dy = m.y - u.y;
+    const ahead = dx * cos(u.facing) + dy * sin(u.facing);
+    if (ahead > -0.5 && ahead < 6 && Math.abs(-dx * sin(u.facing) + dy * cos(u.facing)) < u.radius + 1.6) return true;
+  }
+  return false;
 }
 
 /** Stop for ants on the road and for the truck in front. */

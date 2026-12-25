@@ -1,7 +1,7 @@
 import { h, svg } from './dom';
 
 /**
- * The twenty kit parts, one per mission, drawn in a 100 x 80 box. Classes:
+ * The twenty-five kit parts, one per mission, drawn in a 100 x 80 box. Classes:
  * a/b/c are surfaces, l is a raised line. On the sprue they are all one colour
  * of plastic; a finished part is painted.
  */
@@ -46,6 +46,16 @@ const PARTS: string[] = [
   `<path class="b" d="M42 46h16l5 30H37z"/><path class="a" d="M8 46C8 20 26 6 50 6s42 14 42 40c0 5-14 8-42 8S8 51 8 46z"/><circle class="c" cx="34" cy="24" r="6"/><circle class="c" cx="60" cy="18" r="5"/><circle class="c" cx="74" cy="34" r="7"/><circle class="c" cx="48" cy="38" r="6"/><circle class="c" cx="21" cy="40" r="4"/><path class="l" d="M20 64l-6-4M80 62l7-5M26 74l-9 1M75 73l9 1" fill="none"/>`,
   // 20 sunrise over the hedge
   `<path class="c" d="M50 14a28 28 0 0128 28v6H22v-6a28 28 0 0128-28z"/><path class="l" d="M50 8V1M27 17l-6-6M73 17l6-6M15 38H6M85 38h9" fill="none"/><path class="a" d="M4 76V54c0-8 10-12 15-6 3-9 16-9 19 0 4-8 18-8 22 0 4-9 17-9 20 0 6-5 16-1 16 7v21z"/><path class="b" d="M4 66h92v10H4z"/>`,
+  // 21 two helmets, one mould
+  `<path class="a" d="M4 40C4 20 14 10 27 10s22 9 23 26l4 6H4z"/><path class="b" d="M96 66c0-20-10-30-23-30S51 45 50 62l-4 6h50z"/><path class="c" d="M12 42h26l-3 12H15zM62 68h26l-3 9H65z"/><path class="l" d="M8 34h38M54 60h38M27 10v-5M73 36v-5M14 20c3-3 6-5 10-5M60 46c3-3 6-5 10-5" fill="none"/>`,
+  // 22 a slipper above a snap-cap mine
+  `<path class="a" d="M8 30c0-10 8-14 20-12l26 4c16 2 36 4 38 14 1 7-6 10-14 10H20C12 46 8 40 8 30z"/><path class="b" d="M10 42h80c3 0 4 8-1 8H14c-5 0-7-8-4-8z"/><path class="c" d="M46 22c14 1 32 4 38 9-10 6-30 5-40 1-3-3-2-8 2-10z"/><path class="b" d="M34 74l4-9h24l4 9z"/><circle class="c" cx="50" cy="63" r="4"/><path class="l" d="M30 60l-7-4M70 60l7-4M28 74h44M16 28c4 3 14 5 24 4" fill="none"/>`,
+  // 23 cereal bowl with a spoon
+  `<path class="b" d="M66 32L88 4l7 5-22 28z"/><path class="a" d="M6 36h88c0 20-14 32-28 36H34C20 68 6 56 6 36z"/><ellipse class="c" cx="50" cy="36" rx="44" ry="9"/><path class="b" d="M34 72h32v5H34z"/><circle class="b" cx="30" cy="35" r="4.5"/><circle class="b" cx="46" cy="39" r="4.5"/><circle class="b" cx="58" cy="33" r="4.5"/><circle class="b" cx="42" cy="31" r="3.5"/><path class="l" d="M18 52c4 8 9 12 16 15" fill="none"/>`,
+  // 24 robot vacuum in the dark
+  `<ellipse class="b" cx="50" cy="56" rx="44" ry="19"/><ellipse class="a" cx="50" cy="46" rx="44" ry="19"/><ellipse class="b" cx="50" cy="42" rx="20" ry="8"/><circle class="c" cx="50" cy="41" r="5"/><path class="c" d="M12 58l-9 8 12-2zM88 58l9 8-12-2zM36 65h28v6H36z"/><path class="l" d="M12 47c6 8 20 13 38 13s32-5 38-13M50 18V8M34 21l-5-9M66 21l5-9" fill="none"/>`,
+  // 25 the toy box, open
+  `<path class="b" d="M10 34L20 6h70l-10 28z"/><path class="a" d="M8 36h76v38H8z"/><path class="b" d="M84 36l10-8v36l-10 10z"/><path class="c" d="M50 47l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z"/><path class="c" d="M24 36c0-9 4-13 9-13s9 4 9 13zM54 36c0-8 4-11 8-11s8 3 8 11z"/><path class="l" d="M26 13h54M14 42h64" fill="none"/>`,
 ];
 
 /** Paint for finished parts: surfaces a, b, c. */
@@ -70,6 +80,11 @@ const PAINT: [string, string, string][] = [
   ['#f2b92e', '#3a2c22', '#ead9a4'],
   ['#4a3352', '#b9ad92', '#6fbf4a'],
   ['#4f7a35', '#7a5a34', '#f2a02e'],
+  ['#668a3d', '#c2a878', '#ead9a4'],
+  ['#b04a3c', '#3a2c22', '#f2b92e'],
+  ['#3f8fc4', '#f2b92e', '#f4efe0'],
+  ['#3c424c', '#22262d', '#7de05a'],
+  ['#c4372c', '#8f2a22', '#f2b92e'],
 ];
 
 /** `paint` shows the finished look; otherwise the part keeps the sprue's plastic. */

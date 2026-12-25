@@ -8,7 +8,7 @@ import type { UnitType } from '../shared/types';
 import type { Lobby } from '../shared/play';
 import type { CreateScreens, MissionResult, Screens } from '../shared/ui';
 import { battleForm, legend } from './battle';
-import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, battleTips, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
+import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, TAN_GUIDE, battleTips, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
 import { drawDiagram } from './diagram';
 import { button, formatTime, h } from './dom';
 import { moveFocus } from './focus';
@@ -103,7 +103,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'main-menu',
       'sheet-menu',
       [
-        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Twenty missions. Some assembly required.')),
+        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Twenty-five missions. Some assembly required.')),
         menu,
         h('footer.menu-foot', null, partArt(done ? MISSION_COUNT : next.id, wins() >= next.id), h('p', null, h('strong', null, `${wins()} of ${missions.length}`), ` missions won`, h('br'), h('strong', null, totalMedals()), ' medals earned')),
       ],
@@ -534,7 +534,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
         h('ol.shelf', null, missions.map((m) => h('li', null, partArt(m.id, true), h('span', null, m.title), medalPips(progress.data.missions[m.id]?.medals ?? 0)))),
         h('div.complete-text', null,
           h('div', null,
-            h('p.lead', null, 'The mist is gone, the frame is empty and every part has found its place. The ants have moved back under the hedge, and leave a crumb at the sandbox now and then. Nobody has asked them to. Nobody has asked them to stop.'),
+            h('p.lead', null, 'The frame is empty and every part has found its place. The ants have moved back under the hedge, and leave a crumb at the sandbox now and then. Green and tan share one box, and one lid. Colonel Umber has the left half. Colonel Resin says it is the smaller half.'),
             h('p', null, medals === MISSION_COUNT * 3
               ? 'Every medal earned. Colonel Resin has asked for a larger shelf.'
               : `Colonel Resin sends his thanks and a small reminder: ${MISSION_COUNT * 3 - medals} ${MISSION_COUNT * 3 - medals === 1 ? 'medal is' : 'medals are'} still in the box. Any mission can be replayed.`)),
@@ -618,25 +618,35 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
         const [camera, selecting, orders] = CONTROLS.map((c) => [h('h3', null, c.title), h('ul.keylist', null, c.rows.map(keys))]);
         const building = [h('h3', null, 'Building: B, then'), h('ul.keylist.two', null, buildKeys().map(keys))];
         const training = [h('h3', null, 'Training and upgrades'), ...trainKeys().map((t) => h('div.train', null, h('span', null, t.at), h('ul.keylist.inline', null, t.rows.map(keys))))];
-        return h('div.controls', null, h('section', null, camera, building), h('section', null, selecting), h('section', null, orders, training));
+        return h('div.controls', null, h('section', null, camera, building), h('section', null, selecting, training), h('section', null, orders));
       },
       kit: () =>
         h('div.kit', null, kitGuide().map((g) => h('section', null, h('h3', null, g.title), h('ul', null, g.entries.map((e) =>
           h('li', null, h('h4', null, e.name), h('p.kit-role', null, `${e.role} · ${[e.cost.plastic && `${e.cost.plastic} plastic`, e.cost.power && `${e.cost.power} power`].filter(Boolean).join(', ')}`), h('p', null, e.text))))))),
-      ants: () => h('ul.guide', null, FIELD_GUIDE.map((g) => h('li', null, h('h3', null, UNIT_DEFS[g.ant].name), h('p', null, UNIT_DEFS[g.ant].description), h('p.answer', null, g.answer)))),
+      ants: () => h('div', null,
+        h('h3.guide-head', null, 'The colony'),
+        h('ul.guide', null, FIELD_GUIDE.map((g) => h('li', null, h('h3', null, UNIT_DEFS[g.ant].name), h('p', null, UNIT_DEFS[g.ant].description), h('p.answer', null, g.answer)))),
+        h('h3.guide-head', null, 'The Tan army'),
+        h('ul.guide', null, TAN_GUIDE.map((g) => h('li.tan', null, h('h3', null, g.title), h('p', null, g.text), h('p.answer', null, g.answer))))),
     }[tab]();
     const tabButton = (id: typeof tab, label: string) =>
       h('button', { type: 'button', role: 'tab', class: 'tab', 'data-tab': id, 'aria-selected': String(id === tab), onclick: () => howToPlay(back, id) }, label);
+    const body = h('div.howto-body', null, panel);
+    /** The last lines fade while there is more below them. */
+    const fade = () => body.classList.toggle('more', body.scrollTop + body.clientHeight < body.scrollHeight - 6);
+    body.addEventListener('scroll', fade, { passive: true });
     show(
       'how-to-play',
       'sheet-wide sheet-howto',
       [
-        h('header.sheet-head', null, h('h2', null, 'How to play'), h('div.tabs', { role: 'tablist' }, tabButton('basics', 'Basics'), tabButton('controls', 'Controls'), tabButton('kit', 'Know your kit'), tabButton('ants', 'Know your ants'))),
-        h('div.howto-body', null, panel),
-        h('div.actions', null, button('back', 'Back', back, 'primary')),
+        h('header.sheet-head', null, h('h2', null, 'How to play'), h('div.tabs', { role: 'tablist' }, tabButton('basics', 'Basics'), tabButton('controls', 'Controls'), tabButton('kit', 'Know your kit'), tabButton('ants', 'Know your enemies'))),
+        body,
+        h('div.actions', null, button('back', 'Back', back, 'primary'), h('p.more-below', { 'aria-hidden': 'true' }, 'More below: scroll')),
       ],
       { label: 'How to play', onEscape: back, focus: `[data-tab="${tab}"]` },
     );
+    onResize = fade;
+    fade();
   }
 
   const api: Screens = {
