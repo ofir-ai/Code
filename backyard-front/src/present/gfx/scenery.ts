@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PROP_DEFS, smoothPath, type HoseDef, type MapDef, type PropDef, type PropShape, type TerrainGrid } from '../../shared/terrain';
 import { Instance, ModelBatch, composeMatrix } from './material';
 import { ModelBuilder, type V3 } from './geo';
-import { propKey, propSize } from './models-props';
+import { propKey, propSize, propVariant } from './models-props';
 import { PIECE, backdropPieces } from './models-backdrop';
 import { TOY } from './palette';
 import { cachedModel, propModel } from './cache';
@@ -32,6 +32,7 @@ interface PropGroup {
   batch: ModelBatch;
   items: Placed[];
   spins: boolean;
+  bench: boolean;
   /** Tall enough to hide a soldier standing behind it. */
   tall: boolean;
 }
@@ -42,6 +43,8 @@ const HOSE_COLORS = { green: '#2f8a48', yellow: '#dda61c', blue: '#2f74ad' } as 
 export class SceneryView {
   readonly group = new THREE.Group();
   readonly lamps: Lamp[] = [];
+  /** Bench lamps are switched on by the mission, not by the clock. */
+  private benchLight = false;
   private readonly props: PropGroup[] = [];
   private readonly backdrop: PropGroup[] = [];
   private readonly hoses: ModelBatch[] = [];
@@ -60,6 +63,7 @@ export class SceneryView {
           batch: new ModelBatch(model, world, { capacity: 4, transparent: seat, renderOrder: seat ? 9 : 4, castShadow: def.height > 0.15 }),
           items: [],
           spins: p.kind === 'sprinkler',
+          bench: p.kind === 'workLamp',
           tall: !seat && model.height * (p.scale ?? 1) > 2.3,
         };
         groups.set(key, g);
@@ -68,6 +72,8 @@ export class SceneryView {
       }
       g.items.push(this.place(p, g.batch.model.radius, g.batch.model.height));
       if (p.kind === 'lantern') this.lamps.push({ x: p.x, y: p.y, radius: 9 * (p.scale ?? 1), color: '#ffc878', strength: 0.75 });
+      // Spore light: enough to see by, no help against anything.
+      else if (p.kind === 'glowcap') this.lamps.push({ x: p.x, y: p.y, radius: 3.6 * (p.scale ?? 1), color: ['#2f8f68', '#4a8f3c', '#2a827c'][propVariant(p) % 3], strength: 0.75 });
     }
     map.hoses.forEach((h) => this.addHose(h));
     this.addBackdrop();
@@ -128,12 +134,14 @@ export class SceneryView {
 
   private addBackdrop(): void {
     const { map } = this;
+    const { backdrop } = map;
+    if (backdrop === 'earth') return;
     let built: ReturnType<typeof backdropPieces> | null = null;
-    const source = () => (built ??= backdropPieces(map.backdrop));
+    const source = () => (built ??= backdropPieces(backdrop));
     const make = (side: 'front' | 'side') =>
       [0, 1, 2].map((v): PropGroup => ({
-        batch: new ModelBatch(cachedModel(`bd:${map.backdrop}:${side}${v}`, () => source()[side][v]), this.world, { capacity: 4, castShadow: false }),
-        items: [], spins: false, tall: false,
+        batch: new ModelBatch(cachedModel(`bd:${backdrop}:${side}${v}`, () => source()[side][v]), this.world, { capacity: 4, castShadow: false }),
+        items: [], spins: false, bench: false, tall: false,
       }));
     const front = make('front');
     const side = make('side');
@@ -153,6 +161,12 @@ export class SceneryView {
       add(side[(i + map.seed) % 3], -gap - 1, y, -Math.PI / 2);
       add(side[(i + 1 + map.seed) % 3], map.width + gap + 1, y, Math.PI / 2);
     }
+  }
+
+  setBenchLight(on: boolean): void {
+    if (on === this.benchLight) return;
+    this.benchLight = on;
+    for (const p of this.map.props) if (p.kind === 'workLamp') this.lamps.push({ x: p.x + 1, y: p.y + 1, radius: 30, color: '#ffd9a0', strength: 0.9 });
   }
 
   /** `watch` lists x,y pairs that tall props must not hide. */
@@ -188,6 +202,7 @@ export class SceneryView {
         inst.opacity = p.opacity;
       }
       if (g.spins) inst.spin = time;
+      if (g.bench) inst.lamp = this.benchLight ? 1 : 0;
       g.batch.push(p.matrix, inst);
     }
     g.batch.end();

@@ -2,8 +2,10 @@
 // The debug hook is used only to read state, to find screen positions, and to
 // speed up waiting. Part 1 wins Mission 1; part 2 covers construction,
 // recruitment, waves, defeat and retry in Mission 2; part 3 covers the remaining
-// keys and loads all 15 missions in a row.
-// Usage: node tests/browser/controls.cjs [1|2|3]
+// keys and loads all 20 missions in a row; part 4 uses the late-game kit in
+// Mission 20: upgrades, support calls, Toy Dozer, Lookout Tower line, sticker
+// pads, foam burst, helicopter, and light against a Spore Cap.
+// Usage: node tests/browser/controls.cjs [1|2|3|4]
 const { open, check } = require('./harness.cjs');
 
 const results = [];
@@ -324,17 +326,144 @@ async function part3() {
   ok('Second Delete dismantles', !(await h.building('depot')));
 
   // Every mission starts, renders and can be left again.
-  await page.evaluate(() => { for (let i = 1; i < 15; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 }); });
+  await page.evaluate(() => { for (let i = 1; i < 20; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 }); });
   const loaded = [];
-  for (let id = 1; id <= 15; id++) {
+  for (let id = 1; id <= 20; id++) {
     const t = Date.now();
     await page.evaluate((n) => window.__bf.startMission(n), id);
     await h.frames(3);
     console.log(`      mission ${id} on screen after ${((Date.now() - t) / 1000).toFixed(1)}s`);
     loaded.push(await h.state((s, n) => s.mission.id === n && s.runtime.outcome === 'playing' && s.state.units.size > 0 && document.querySelectorAll('#stage canvas').length > 0 && document.querySelectorAll('[data-objective]').length > 0, id));
   }
-  ok('All 15 missions load one after another', loaded.every(Boolean), `${loaded.filter(Boolean).length}/15`);
+  ok('All 20 missions load one after another', loaded.length === 20 && loaded.every(Boolean), `${loaded.filter(Boolean).length}/20`);
   ok('Part 3: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
+  await game.close();
+}
+
+// The late-game kit, by mouse and hotkey. Only the units and the money are handed out.
+async function part4() {
+  const game = await open();
+  const { page } = game;
+  const h = await helpers(game);
+  await page.evaluate(() => {
+    window.__bf.progress.updateSettings({ quality: 'low', edgeScroll: false });
+    for (let i = 1; i < 20; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 });
+    window.__bf.startMission(20);
+  });
+  await page.waitForSelector('[data-hud="minimap"]'); await h.frames(6);
+  const hq = await h.building('hq');
+  await h.state((s, p) => { s.sim.script.grant(6000, 3000); s.sim.script.reveal(p.x + 8, p.y - 6, 34, 9999); }, hq);
+  const give = (building, x, y, upgrades = []) => h.state((s, a) => {
+    let best = null;
+    for (let j = -9; j <= 9; j++) for (let i = -9; i <= 9; i++) {
+      const tx = Math.round(a.x) + i, ty = Math.round(a.y) + j, d = Math.hypot(i, j);
+      if ((!best || d < best.d) && s.sim.checkPlacement(a.building, tx, ty).ok) best = { tx, ty, d };
+    }
+    const [id] = s.sim.script.spawnBuildings([{ building: a.building, tx: best.tx, ty: best.ty, upgrades: a.upgrades }]);
+    const b = s.state.buildings.get(id);
+    return { id, x: b.x, y: b.y };
+  }, { building, x, y, upgrades });
+  const enlist = (unit, x, y) => h.state((s, a) => s.sim.script.spawnUnits([{ unit: a.unit, x: a.x, y: a.y }])[0], { unit, x, y });
+  const where = (id) => h.state((s, i) => { const u = s.state.units.get(i) ?? s.state.buildings.get(i); return u ? { x: u.x, y: u.y } : null; }, id);
+  const pick = async (id) => { const p = await where(id); await h.look(p.x, p.y + 2); await h.click(p.x, p.y); return (await h.selected()).includes(id); };
+  const has = (cmd) => page.locator(`[data-cmd="${cmd}"]`).count().then((n) => n > 0);
+  const upgraded = (id, up) => h.state((s, a) => s.state.buildings.get(a.id).upgrades.includes(a.up), { id, up });
+
+  // Command Post upgrades, then a support call.
+  await pick(hq.id);
+  ok('The Command Post offers the Toolbox Annex, not yet the Signal Mast', (await has('upgrade:annex')) && !(await has('upgrade:mast')));
+  await h.key('u');
+  ok('U starts the upgrade in place', await h.state((s, id) => s.state.buildings.get(id).upgrading?.id === 'annex', hq.id));
+  await h.until('The Toolbox Annex is fitted', (s, id) => s.state.buildings.get(id).upgrades.includes('annex'), 60, hq.id);
+  await h.key('u');
+  await h.until('The Signal Mast is fitted next', (s, id) => s.state.buildings.get(id).upgrades.includes('mast'), 80, hq.id);
+  await pick(hq.id);
+  const stock = await h.res('plastic');
+  await h.key('t');
+  await h.click(hq.x + 6, hq.y + 2);
+  await h.until('T and a click call an Airmail Crate, and it pays out', (s, n) => s.state.economy.plastic > n, 40, stock, 3);
+  await h.key('t');
+  ok('A second call has to wait', !(await h.state((s) => s.sim.supportBlocker('airmail') === null)));
+
+  // Two ways to refit a Zapper.
+  const zapper = await give('zapper', hq.x + 7, hq.y - 7);
+  await pick(zapper.id);
+  ok('A Zapper offers a ground and an anti-air refit', (await has('upgrade:arcCoil')) && (await has('upgrade:skyZapper')));
+  await h.key('y');
+  await h.until('Y refits it as a Sky Zapper', (s, id) => s.state.buildings.get(id).upgrades.includes('skyZapper'), 60, zapper.id);
+  await pick(zapper.id);
+  ok('The other refit is gone for good', !(await has('upgrade:arcCoil')) && !(await upgraded(zapper.id, 'arcCoil')));
+
+  // Workshop refit.
+  const shop = await give('workshop', hq.x + 1, hq.y - 9);
+  await pick(shop.id);
+  ok('A plain Workshop builds the Windup Tank but refuses the helicopter', (await has('train:tank')) && (await page.getAttribute('[data-cmd="train:helicopter"]', 'aria-disabled')) === 'true');
+  await h.key('u');
+  await h.until('The Gearworks is fitted', (s, id) => s.state.buildings.get(id).upgrades.includes('gearworks'), 60, shop.id);
+  await pick(shop.id);
+  ok('Now the helicopter can be ordered', (await page.getAttribute('[data-cmd="train:helicopter"]', 'aria-disabled')) === 'false');
+
+  // Toy Dozer: a tower tied into a barricade line, then a Dirt Mound.
+  const free = await h.freeSpot('bunker', hq.x + 12, hq.y - 2);
+  const dozer = await enlist('dozer', free.tx, free.ty + 4);
+  await h.frames(2);
+  ok('A Toy Dozer can be selected', await pick(dozer));
+  await h.key('b');
+  await page.click('[data-cmd="build:tower"]'); await h.frames(2);
+  const spot = await h.freeSpot('tower', free.tx, free.ty);
+  await h.look(spot.tx + 1, spot.ty + 2);
+  await h.click(spot.tx + 1, spot.ty + 1);
+  const tower = await h.building('tower');
+  ok('The dozer places a Lookout Tower', !!tower);
+  await h.until('It drives there and builds it', (s, id) => s.state.buildings.get(id)?.complete, 60, tower?.id);
+  await pick(dozer);
+  await h.key('b');
+  await page.click('[data-cmd="build:barricade"]'); await h.frames(2);
+  const row = await h.state((s, a) => { const out = []; for (let i = 0; i < 5; i++) { const tx = a.tx - 1 - i; if (!s.sim.checkPlacement('barricade', tx, a.ty).ok) break; out.push(tx); } return out; }, spot);
+  const p0 = await h.at(spot.tx - 0.5, spot.ty + 0.5), p1 = await h.at(row.at(-1) + 0.5, spot.ty + 0.5);
+  await page.mouse.move(p0.x, p0.y); await page.mouse.down(); await page.mouse.move(p1.x, p1.y, { steps: 6 }); await h.frames(3); await page.mouse.up(); await h.frames(3);
+  const fence = await h.state((s) => [...s.state.buildings.values()].filter((b) => b.type === 'barricade').length);
+  ok('Dragging lays a row of Barricades against the tower', fence >= Math.min(3, row.length) && fence > 0, `${fence} of ${row.length}`);
+  await h.until('The line gets built', (s) => [...s.state.buildings.values()].filter((b) => b.type === 'barricade').every((b) => b.complete), 90);
+  await game.shot('controls-m20-line');
+
+  const mound = await h.state((s, a) => { const [id] = s.sim.script.spawnBuildings([{ building: 'mound', faction: 'ants', tx: a.tx, ty: a.ty }]); const b = s.state.buildings.get(id); return { id, x: b.x, y: b.y }; }, await h.freeSpot('bunker', spot.tx + 7, spot.ty + 2));
+  await pick(dozer);
+  await h.key('c');
+  await h.look(mound.x, mound.y);
+  await h.click(mound.x, mound.y);
+  await h.until('C and a click clear a Dirt Mound', (s, id) => !s.state.buildings.has(id), 90, mound.id);
+
+  // Special vehicles.
+  const layer = await enlist('stickerLayer', free.tx + 1, free.ty + 7);
+  await h.frames(2);
+  await pick(layer);
+  await h.key('t');
+  const l = await where(layer);
+  await h.click(l.x + 3, l.y + 1);
+  await h.until('T and a click lay a sticker pad', (s) => s.state.pads.size > 0, 40);
+  const bot = await enlist('popbot', free.tx + 5, free.ty + 8);
+  await h.frames(2);
+  await pick(bot);
+  await h.key('r'); await h.frames(8);
+  await h.until('R pops the bot, which is used up', (s, id) => !s.state.units.has(id), 10, bot, 1);
+  const heli = await enlist('helicopter', hq.x, hq.y - 6);
+  await h.frames(2);
+  await pick(heli);
+  const over = await h.state((s, p) => { const t = s.terrain; let best = null; for (let y = 4; y < t.height - 4; y++) for (let x = 4; x < t.width - 4; x++) { if (!t.blocked[y * t.width + x]) continue; const d = Math.hypot(x - p.x, y - p.y); if (d > 6 && d < 26 && (!best || d < best.d)) best = { x: x + 0.5, y: y + 0.5, d }; } return best; }, hq);
+  await h.look(over.x, over.y + 2);
+  await h.click(over.x, over.y, 'right');
+  await h.until('The helicopter hovers right over an obstacle', (s, a) => { const u = s.state.units.get(a.id); return u && Math.hypot(u.x - a.x, u.y - a.y) < 1.5; }, 40, { id: heli, ...over });
+
+  // Light opens a Spore Cap.
+  const cap = await h.state((s) => { const b = [...s.state.buildings.values()].find((b) => b.type === 'sporecap'); return { id: b.id, x: b.x, y: b.y, shut: b.shut }; });
+  ok('A Spore Cap stays closed in the dark', cap.shut);
+  await h.state((s, c) => s.sim.script.reveal(c.x, c.y, 14, 9999), cap);
+  await give('lightpost', cap.x + 3, cap.y + 2);
+  await h.until('A Light Post beside it opens it', (s, id) => s.state.buildings.get(id).shut === false, 20, cap.id, 2);
+  await h.look(cap.x, cap.y); await h.frames(12);
+  await game.shot('controls-m20-cap');
+  ok('Part 4: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
   await game.close();
 }
 
@@ -343,6 +472,7 @@ async function part3() {
   if (!which || which === '1') await part1();
   if (!which || which === '2') await part2();
   if (!which || which === '3') await part3();
+  if (!which || which === '4') await part4();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length ? 1 : 0);

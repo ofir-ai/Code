@@ -1,19 +1,25 @@
-import { COVER_DAMAGE_MULTIPLIER, type WeaponDef } from '../shared/catalog';
-import type { ShotKind } from '../shared/events';
+import { COVER_DAMAGE_MULTIPLIER, UNIT_DEFS, canReach, type WeaponDef } from '../shared/catalog';
 import { FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS } from '../shared/types';
-import { edgeDistance, isPlayerSide, type SimBuilding, type SimUnit, type Target } from './entities';
+import { edgeDistance, flies, isPlayerSide, isUp, weaponOf, type SimBuilding, type SimUnit, type Target } from './entities';
+import { isLit, openLine } from './light';
 import { angleDiff, goBuilding, goPoint, goUnit, halt, turnToward } from './movement';
+import { impactHeard, shotHeard, startle } from './sleepers';
 import { seconds, type World } from './world';
 
 const SCAN_TICKS = 5;
+/** Half the angle covered by a frontal shield. */
+const FRONT_ARC = 1.15;
 
 export function hostile(a: SimUnit | SimBuilding, b: Target): boolean {
   if (a.faction === 'ants') return isPlayerSide(b.faction) || (b.faction === 'neutral' && b.kind === 'unit' && b.vulnerable);
   return isPlayerSide(a.faction) && b.faction === 'ants';
 }
 
+const QUEEN = UNIT_DEFS.antQueen.aura!;
+
 /** Whether `a`'s side can currently see `t`. */
 export function canSee(w: World, a: SimUnit | SimBuilding, t: Target): boolean {
+  if (w.walled && !openLine(w, a.x, a.y, t.x, t.y)) return false;
   if (t.kind === 'unit') {
     if (a.faction === 'ants') return !t.concealed;
     return t.spotted;
@@ -27,7 +33,19 @@ export function buildingExplored(w: World, b: SimBuilding): boolean {
 }
 
 export function validTarget(w: World, a: SimUnit | SimBuilding, t: Target | null): t is Target {
-  return !!t && !t.dead && hostile(a, t) && canSee(w, a, t);
+  return !!t && !t.dead && hostile(a, t) && reaches(a, t) && worthShooting(weaponOf(a)!, t) && canSee(w, a, t);
+}
+
+/** Lets sleeping ants lie, and saves the ammunition where it does nothing. An order can still say otherwise. */
+export function worthShooting(weapon: WeaponDef, t: Target): boolean {
+  if (t.kind === 'building') return !t.shut && !t.def.crushOnly;
+  return !t.asleep && (t.fallen <= 0 || !!weapon.cleans);
+}
+
+/** Whether the gun of `a` can point that high (or that low). */
+export function reaches(a: SimUnit | SimBuilding, t: Target): boolean {
+  const weapon = weaponOf(a);
+  return !!weapon && canReach(weapon, flies(t));
 }
 
 const pool: SimUnit[] = [];
@@ -38,17 +56,23 @@ function threatScore(a: SimUnit | SimBuilding, weapon: WeaponDef, t: Target, d: 
   if (d > weapon.range) s += 1.5;
   if (weapon.minRange && d < weapon.minRange) s += 12;
   if (t.kind === 'building') {
-    if (a.faction === 'ants') return s + (t.def.weapon ? 0.5 : t.type === 'barricade' ? 7 : 3.5);
-    return s + 6;
+    // Flyers have better things to do than gnawing at walls.
+    if (flies(a)) return s + 6;
+    if (a.faction === 'ants') return s + (t.weapon ? 0.5 : t.type === 'barricade' ? 7 : 3.5);
+    return s + (t.type === 'tunnel' ? 1.5 : 6);
   }
   if (t.target === a.id) s -= 2.5;
   else if (t.target !== null) s -= 1.2;
   if (a.attacker === t.id) s -= 1.5;
   if (a.faction === 'ants') {
-    if (!t.def.weapon) s += t.convoy ? -0.5 : 1;
+    if (flies(a)) s += t.def.gatherPerSecond ? -3.5 : t.air ? -1 : 0;
+    else if (!t.def.weapon) s += t.convoy ? -0.5 : 1;
     else if (t.type === 'worker') s += 0.8;
   } else {
+    if (t.air) s += (weapon.vsAir ?? 1) > 1 ? -2.5 : (weapon.vsAir ?? 1) < 1 ? 1.5 : 0;
+    if (t.def.frontArmor) s += weapon.indirect ? -2.5 : 2;
     if (t.type === 'antWorker') s += 4;
+    if (t.fallen > 0) s += 1.5;
     if (t.def.armor >= 2 && (weapon.vsHeavy ?? 1) > 1) s -= 2.5;
     if (t.def.armor >= 2 && weapon.damage - t.def.armor < weapon.damage * 0.75) s += 1.5;
   }
@@ -61,7 +85,7 @@ function threatScore(a: SimUnit | SimBuilding, weapon: WeaponDef, t: Target, d: 
  * scans the current target is kept while it stays valid.
  */
 export function pickTarget(w: World, a: SimUnit | SimBuilding, radius: number, buildings: boolean): Target | null {
-  const weapon = a.def.weapon;
+  const weapon = weaponOf(a);
   if (!weapon) return null;
   let cur = w.target(a.target);
   const provoked = a.attackerTick > w.tick - seconds(3);
@@ -78,7 +102,7 @@ export function pickTarget(w: World, a: SimUnit | SimBuilding, radius: number, b
     }
   };
   for (const v of w.near(a.x, a.y, radius + 1, pool)) {
-    if (!hostile(a, v) || !canSee(w, a, v)) continue;
+    if (!hostile(a, v) || !canReach(weapon, v.air) || !worthShooting(weapon, v) || !canSee(w, a, v)) continue;
     const d = edgeDistance(a.x, a.y, v);
     if (d <= radius) consider(v, d);
   }
@@ -89,9 +113,9 @@ export function pickTarget(w: World, a: SimUnit | SimBuilding, radius: number, b
       if (d <= radius + 5) consider(t, d);
     }
   }
-  if (buildings) {
+  if (buildings && canReach(weapon, false)) {
     for (const b of w.buildingList) {
-      if (b.dead || b.type === 'mound' || !hostile(a, b)) continue;
+      if (b.dead || b.type === 'mound' || !hostile(a, b) || !worthShooting(weapon, b)) continue;
       const d = edgeDistance(a.x, a.y, b);
       if (d <= radius && canSee(w, a, b)) consider(b, d);
     }
@@ -123,13 +147,13 @@ export function engage(w: World, u: SimUnit, t: Target, chase: boolean): EngageR
     halt(u);
     return 'holding';
   }
-  if (d <= (wasAttacking ? range : range * 0.96)) {
+  if (d <= (wasAttacking ? range : range * 0.96) && (!w.walled || openLine(w, u.x, u.y, t.x, t.y))) {
     halt(u);
     u.anchored = true;
     u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
     u.activity = 'attacking';
-    const facing = u.type === 'tank' ? u.aim : u.facing;
-    if (u.cooldown <= 0 && angleDiff(facing, u.lookAt) < 0.45) {
+    const facing = u.def.turret ? u.aim : u.facing;
+    if (u.cooldown <= 0 && (weapon.selfDestruct || angleDiff(facing, u.lookAt) < 0.45)) {
       fire(w, u, weapon, t);
       u.cooldown = weapon.cooldown;
     }
@@ -155,7 +179,7 @@ export function fireInPassing(w: World, u: SimUnit, buildings: boolean): void {
   if (weapon.minRange && edgeDistance(u.x, u.y, t) < weapon.minRange) return;
   if (edgeDistance(u.x, u.y, t) > weapon.range) return;
   u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
-  if (u.cooldown <= 0 && (u.type !== 'tank' || angleDiff(u.aim, u.lookAt) < 0.3)) {
+  if (u.cooldown <= 0 && (!u.def.turret || angleDiff(u.aim, u.lookAt) < 0.3)) {
     fire(w, u, weapon, t);
     u.cooldown = weapon.cooldown;
   }
@@ -171,17 +195,30 @@ export function fire(w: World, a: SimUnit | SimBuilding, weapon: WeaponDef, t: T
   }
   const travel = weapon.projectileSpeed ? Math.max(0.05, Math.hypot(tx - a.x, ty - a.y) / weapon.projectileSpeed) : 0;
   w.emit({ type: 'shot', shot: weapon.shot, source: a.id, faction: a.faction, from: { x: a.x, y: a.y }, to: { x: tx, y: ty }, target: t.id, travel, splash: weapon.splash ?? 0 });
+  if (isPlayerSide(a.faction)) shotHeard(w, weapon.shot, a.x, a.y, a.id);
+  if (weapon.selfDestruct && a.kind === 'unit') return popFoam(w, a);
   if (travel === 0) {
-    if (weapon.splash) blast(w, weapon, a.faction, a.id, tx, ty, t);
-    else hurt(w, t, weaponDamage(weapon, t), weapon.shot, a.faction, a.id);
+    if (weapon.splash) blast(w, weapon, a.faction, a.id, tx, ty, t, a);
+    else hurt(w, t, weaponDamage(weapon, t), weapon, a.faction, a.id, a);
   } else {
     w.projectiles.push({ shot: weapon.shot, weapon, source: a.id, faction: a.faction, fromX: a.x, fromY: a.y, x: tx, y: ty, target: t.id, impactTick: w.tick + Math.max(1, Math.round(travel / TICK_SECONDS)) });
   }
 }
 
+/** A Pop-Up Bot opens its lid: one burst around itself, and it is spent. */
+export function popFoam(w: World, u: SimUnit): void {
+  const weapon = u.def.weapon!;
+  u.lastAttackTick = w.tick;
+  w.emit({ type: 'impact', shot: weapon.shot, x: u.x, y: u.y, splash: weapon.splash ?? 0 });
+  impactHeard(w, weapon.shot, u.x, u.y, u.id);
+  blast(w, weapon, u.faction, u.id, u.x, u.y, null, u);
+  w.expend(u);
+}
+
 function weaponDamage(weapon: WeaponDef, t: Target): number {
   let m = 1;
   if (t.kind === 'building') m = weapon.vsBuilding ?? 1;
+  else if (t.air) m = weapon.vsAir ?? 1;
   else if (t.def.armor >= 2) m = weapon.vsHeavy ?? 1;
   else if (t.def.armor === 0) m = weapon.vsLight ?? 1;
   return weapon.damage * m;
@@ -189,44 +226,119 @@ function weaponDamage(weapon: WeaponDef, t: Target): number {
 
 const splashPool: SimUnit[] = [];
 
-function blast(w: World, weapon: WeaponDef, faction: SimUnit['faction'], source: number, x: number, y: number, primary: Target | null): void {
+function blast(w: World, weapon: WeaponDef, faction: SimUnit['faction'], source: number, x: number, y: number, primary: Target | null, from: { x: number; y: number }): void {
   const r = weapon.splash!;
   const side = isPlayerSide(faction);
-  const hits = (t: Target) => (side ? t.faction === 'ants' : isPlayerSide(t.faction) || (t.kind === 'unit' && t.vulnerable));
+  const hits = (t: Target) => canReach(weapon, flies(t)) && (side ? t.faction === 'ants' : isPlayerSide(t.faction) || (t.kind === 'unit' && t.vulnerable));
   for (const v of [...w.near(x, y, r + 0.9, splashPool)]) {
     if (!hits(v)) continue;
     const d = edgeDistance(x, y, v);
     if (v !== primary && d > r) continue;
     const k = v === primary ? 1 : 1 - 0.55 * (d / r);
-    hurt(w, v, weaponDamage(weapon, v) * k, weapon.shot, faction, source);
+    hurt(w, v, weaponDamage(weapon, v) * k, weapon, faction, source, from);
   }
   for (const b of w.buildingList) {
     if (b.dead || !hits(b)) continue;
     const d = edgeDistance(x, y, b);
     if (b !== primary && d > r) continue;
-    hurt(w, b, weaponDamage(weapon, b) * (b === primary ? 1 : 0.5), weapon.shot, faction, source);
+    hurt(w, b, weaponDamage(weapon, b) * (b === primary ? 1 : 0.5), weapon, faction, source, from);
   }
 }
 
-export function hurt(w: World, t: Target, raw: number, shot: ShotKind, from: SimUnit['faction'], source: number): void {
+/** Sticky feet; the big ones pull free sooner. */
+export function slowDown(w: World, u: SimUnit, secs: number): void {
+  if (u.air || u.dead) return;
+  u.slowUntil = Math.max(u.slowUntil, w.tick + seconds(u.def.armor >= 3 ? secs * 0.5 : secs));
+}
+
+/** Does the head plate of `t` stand between it and a shot coming from there? */
+export function shielded(t: Target, weapon: WeaponDef, from: { x: number; y: number }): boolean {
+  if (t.kind !== 'unit' || !t.def.frontArmor || weapon.indirect) return false;
+  const away = Math.hypot(from.x - t.x, from.y - t.y);
+  return away > 0.05 && angleDiff(t.facing, Math.atan2(from.y - t.y, from.x - t.x)) < FRONT_ARC;
+}
+
+export function hurt(w: World, t: Target, raw: number, weapon: WeaponDef, faction: SimUnit['faction'], source: number, from: { x: number; y: number }): void {
   if (t.dead) return;
-  let dmg = raw * (from === 'ants' ? w.antDamage : 1);
-  if (t.kind === 'unit' && t.inCover && shot !== 'bite') dmg *= COVER_DAMAGE_MULTIPLIER;
+  if (t.kind === 'unit' ? t.fallen > 0 && !weapon.cleans : t.def.crushOnly) return t.kind === 'building' ? bounceOff(w, t) : undefined;
+  let dmg = raw * (faction === 'ants' ? w.antDamage : 1);
+  if (t.kind === 'unit') {
+    if (t.inCover && weapon.shot !== 'bite') dmg *= COVER_DAMAGE_MULTIPLIER;
+    if (t.empowered) dmg *= QUEEN.damageTaken;
+    if (t.asleep) {
+      // Caught in its sleep, and awake right after.
+      dmg *= 2;
+      startle(w, t, source, 2);
+    }
+    if (shielded(t, weapon, from)) {
+      dmg *= t.def.frontArmor!;
+      if (w.tick - t.deflectTick > 6) {
+        t.deflectTick = w.tick;
+        w.emit({ type: 'deflected', id: t.id, x: t.x, y: t.y, facing: t.facing });
+      }
+    }
+    if (weapon.slow && t.faction === 'ants') slowDown(w, t, weapon.slow);
+  }
+  if (w.units.get(source)?.empowered) dmg *= QUEEN.damageDealt;
   dmg = Math.max(1, dmg - t.def.armor);
+  if (t.kind === 'building' && t.shut) {
+    dmg = 0;
+    bounceOff(w, t);
+  }
   t.attacker = source;
   t.attackerTick = w.tick;
-  applyDamage(w, t, dmg);
+  applyDamage(w, t, dmg, !!weapon.cleans);
   w.underAttack(t);
 }
 
+/** Tell the player why nothing happens, now and then. */
+function bounceOff(w: World, b: SimBuilding): void {
+  if (w.tick < w.shutNotice) return;
+  w.shutNotice = w.tick + seconds(8);
+  w.emit({ type: 'capShut', id: b.id, x: b.x, y: b.y });
+}
+
 /** Damage without an attacker (water) also goes through here. */
-export function applyDamage(w: World, t: Target, amount: number): void {
+export function applyDamage(w: World, t: Target, amount: number, cleans = true): void {
   if (t.dead) return;
   t.hp -= amount;
   t.lastHitTick = w.tick;
   if (t.hp > 0) return;
-  if (t.kind === 'unit') w.killUnit(t);
-  else w.killBuilding(t);
+  if (t.kind === 'building') w.killBuilding(t);
+  else if (t.risesLeft > 0 && !cleans && !isLit(w, t.x, t.y)) fall(w, t);
+  else w.killUnit(t);
+}
+
+/** Down, but the thing on its back is not done with it. */
+function fall(w: World, u: SimUnit): void {
+  u.risesLeft--;
+  u.hp = 1;
+  u.fallen = 1;
+  u.riseTick = w.tick + seconds(u.def.rises!.after);
+  u.target = null;
+  u.activity = 'idle';
+  halt(u);
+  w.emit({ type: 'antFell', id: u.id, x: u.x, y: u.y });
+}
+
+/** Returns true while a Hollow Ant is on the ground. Light finishes it there. */
+export function lieDown(w: World, u: SimUnit): boolean {
+  if (u.fallen <= 0) return false;
+  halt(u);
+  u.activity = 'idle';
+  if ((w.tick + u.id) % 4 === 0 && isLit(w, u.x, u.y)) {
+    w.killUnit(u);
+    return true;
+  }
+  const { after, hp } = u.def.rises!;
+  u.fallen = Math.max(0.001, (u.riseTick - w.tick) / seconds(after));
+  if (w.tick < u.riseTick) return true;
+  u.fallen = 0;
+  u.hp = Math.round(u.maxHp * hp);
+  u.cooldown = 0.8;
+  u.attackerTick = -9999;
+  w.emit({ type: 'antRose', id: u.id, x: u.x, y: u.y });
+  return true;
 }
 
 export function updateProjectiles(w: World): void {
@@ -237,17 +349,32 @@ export function updateProjectiles(w: World): void {
   for (const p of due) {
     const t = w.target(p.target);
     // Hits a target that is still close to where the shot was aimed.
-    const near = t && edgeDistance(p.x, p.y, t) < (p.weapon.splash ? 0.8 : 1.1) ? t : null;
+    // Anti-air globs curve after their target; only leaving early helps.
+    const near = t && edgeDistance(p.x, p.y, t) < (p.weapon.targets === 'air' ? 6 : p.weapon.splash ? 0.8 : 1.1) ? t : null;
     const x = near && near.kind === 'unit' ? near.x : p.x, y = near && near.kind === 'unit' ? near.y : p.y;
     w.emit({ type: 'impact', shot: p.shot, x, y, splash: p.weapon.splash ?? 0 });
-    if (p.weapon.splash) blast(w, p.weapon, p.faction, p.source, x, y, near);
-    else if (near) hurt(w, near, weaponDamage(p.weapon, near), p.shot, p.faction, p.source);
+    if (isPlayerSide(p.faction)) impactHeard(w, p.shot, x, y, p.source);
+    const from = { x: p.fromX, y: p.fromY };
+    if (p.weapon.splash) blast(w, p.weapon, p.faction, p.source, x, y, near, from);
+    else if (near) hurt(w, near, weaponDamage(p.weapon, near), p.weapon, p.faction, p.source, from);
   }
 }
 
-/** Gun nests and zappers. */
+const lanes: SimUnit[] = [];
+
+/** Every other slit of a bunker picks its own target. */
+function sideGuns(w: World, b: SimBuilding, weapon: WeaponDef, first: Target): void {
+  const others = w
+    .near(b.x, b.y, weapon.range + 1.5, lanes)
+    .filter((v) => v !== first && validTarget(w, b, v) && edgeDistance(b.x, b.y, v) <= weapon.range)
+    .sort((x, y) => edgeDistance(b.x, b.y, x) - edgeDistance(b.x, b.y, y) || x.id - y.id)
+    .slice(0, weapon.multi! - 1);
+  for (const v of others) fire(w, b, weapon, v);
+}
+
+/** Gun nests, zappers, towers and bunkers. */
 export function updateEmplacement(w: World, b: SimBuilding): void {
-  const weapon = b.def.weapon;
+  const { weapon } = b;
   if (!weapon || !b.complete || b.flooded) return;
   if (b.cooldown > 0) b.cooldown -= TICK_SECONDS;
   const t = pickTarget(w, b, weapon.range, false);
@@ -255,8 +382,10 @@ export function updateEmplacement(w: World, b: SimBuilding): void {
   if (!t) return;
   const want = Math.atan2(t.y - b.y, t.x - b.x);
   b.aim = turnToward(b.aim, want, 7 * TICK_SECONDS);
-  if (b.cooldown <= 0 && edgeDistance(b.x, b.y, t) <= weapon.range && (weapon.shot === 'zap' || angleDiff(b.aim, want) < 0.3)) {
+  const anyAngle = weapon.shot === 'zap' || !!weapon.multi;
+  if (b.cooldown <= 0 && edgeDistance(b.x, b.y, t) <= weapon.range && (anyAngle || angleDiff(b.aim, want) < 0.3)) {
     fire(w, b, weapon, t);
+    if (weapon.multi) sideGuns(w, b, weapon, t);
     b.cooldown = weapon.cooldown;
   }
 }

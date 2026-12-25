@@ -1,4 +1,4 @@
-import { BUILDING_DEFS, MAX_QUEUE, NODE_DEFS, UNIT_DEFS } from '../../shared/catalog';
+import { BUILDING_DEFS, MAX_QUEUE, NODE_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName, buildingWeapon, type WeaponDef } from '../../shared/catalog';
 import type { BuildingState, NodeState, UnitActivity, UnitState, UnitType } from '../../shared/types';
 import { el, escapeHtml, setClass, setStyle, setText } from './dom';
 import type { HudContext } from './hud';
@@ -7,8 +7,12 @@ import { svg, type IconKey } from './icons';
 const DOING: Record<UnitActivity, string> = {
   idle: 'Waiting for orders', moving: 'On the move', attacking: 'Fighting', gathering: 'Gathering', returning: 'Hauling cargo home',
   building: 'Building', repairing: 'Repairing', healing: 'Healing', stranded: 'Stranded: send someone over',
+  clearing: 'Clearing dirt', laying: 'Laying a sticker pad', digging: 'Digging', retreating: 'Too damaged: flying home',
 };
 const CARGO = { plastic: 'plastic', power: 'power', food: 'crumbs' } as const;
+
+/** What a weapon can hit, when it is not simply the ground. */
+const REACH: Record<NonNullable<WeaponDef['targets']>, string | null> = { ground: null, air: 'Air only', both: 'Ground, air' };
 
 /** Middle panel: one entity in detail, or a mixed group by type. */
 export class SelectionPanel {
@@ -22,10 +26,11 @@ export class SelectionPanel {
   }
 
   private click(e: MouseEvent): void {
-    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-queue-index],[data-type],[data-focus]');
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-queue-index],[data-upgrade],[data-type],[data-focus]');
     if (!t) return;
     const { actions, selection, session, rig } = this.ctx;
     if (t.dataset.queueIndex !== undefined) actions.cancelTrain(Number(t.dataset.queueIndex));
+    else if (t.dataset.upgrade) actions.cancelUpgrade();
     else if (t.dataset.type) actions.select(selection.commandable(session.state).filter((u) => u.type === t.dataset.type).map((u) => u.id));
     else {
       const id = selection.ids[0];
@@ -90,7 +95,9 @@ export class SelectionPanel {
     const def = UNIT_DEFS[u.type];
     const rows: [string, string][] = [];
     if (def.heal) rows.push(['Heals', `${def.heal.perSecond}/s`], ['Range', `${def.heal.range}`]);
-    else if (def.weapon) rows.push(['Damage', `${def.weapon.damage}`], ['Range', def.weapon.range < 1.5 ? 'Melee' : `${def.weapon.range}`]);
+    else if (def.weapon) rows.push(['Damage', `${def.weapon.damage}`], ['Range', def.weapon.range < 1.5 ? 'Melee' : def.weapon.minRange ? `${def.weapon.minRange}-${def.weapon.range}` : `${def.weapon.range}`]);
+    const reach = def.weapon && REACH[def.weapon.targets ?? 'ground'];
+    if (reach) rows.push(['Hits', reach]);
     if (def.carry && u.faction === 'player') rows.push(['Load', `${def.carry}`]);
     rows.push(['Armour', `${def.armor}`], ['Speed', def.speed.toFixed(1)], ['Sight', `${def.vision}`]);
     this.rebuild(`u${u.id}${u.faction}`, () => this.head(`u:${u.type}`, def.name, def.role, '<p class="h-doing" data-r="doing"></p><div class="h-chips" data-r="chips"></div>') + this.stats(rows));
@@ -101,6 +108,11 @@ export class SelectionPanel {
     setText(this.ref('doing'), side + (u.faction === 'ants' ? def.description : doing));
     const chips: string[] = [];
     if (u.carrying && u.carrying.amount > 0) chips.push(`<span class="h-chip h-load">Carrying ${Math.floor(u.carrying.amount)} ${CARGO[u.carrying.resource]}</span>`);
+    if (u.charges) chips.push(`<span class="h-chip h-load">Pads: ${u.charges.left} / ${u.charges.max}</span>`);
+    if (def.air) chips.push('<span class="h-chip">Flying</span>');
+    if (u.skyward) chips.push('<span class="h-chip">Spits at flyers</span>');
+    if (u.slowed) chips.push('<span class="h-chip">Stuck to a pad</span>');
+    if (u.empowered) chips.push('<span class="h-chip">Strengthened by the Queen</span>');
     if (u.inCover) chips.push('<span class="h-chip">In cover</span>');
     if (u.concealed) chips.push('<span class="h-chip">Hidden in tall grass</span>');
     const html = chips.join('');
@@ -124,13 +136,19 @@ export class SelectionPanel {
     const def = BUILDING_DEFS[b.type];
     const own = b.faction === 'player';
     const trains = own && b.complete && def.trains.length > 0;
+    const name = buildingName(b);
+    const weapon = buildingWeapon(b);
+    const refit = b.upgrades.map((id) => UPGRADE_DEFS[id]).find((d) => d.renames);
+    const kit = b.upgrading ? UPGRADE_DEFS[b.upgrading.id] : null;
     const rows: [string, string][] = [];
-    if (def.weapon) rows.push(['Damage', `${def.weapon.damage}`], ['Range', `${def.weapon.range}`]);
+    if (weapon) rows.push(['Damage', `${weapon.damage}`], ['Range', `${weapon.range}`]);
+    if (weapon && REACH[weapon.targets ?? 'ground']) rows.push(['Hits', REACH[weapon.targets ?? 'ground']!]);
     if (def.powerPerMinute) rows.push(['Power', `+${def.powerPerMinute}/min`]);
     if (def.dropOff && own) rows.push(['Drop-off', 'Yes']);
     rows.push(['Armour', `${def.armor}`], ['Sight', `${def.vision}`]);
     const queueSig = trains ? b.queue.map((q) => q.unit).join(',') : '';
-    this.rebuild(`b${b.id}${b.complete}${b.faction}|${queueSig}`, () => {
+    this.rebuild(`b${b.id}${b.complete}${b.faction}|${queueSig}|${b.upgrades.join()}|${b.upgrading?.id ?? ''}`, () => {
+      const fitting = kit ? `<button class="h-slot fit" data-upgrade="${b.upgrading!.id}" tabindex="-1" aria-label="Cancel ${escapeHtml(kit.name)}"><img src="${this.icon(`g:${b.upgrading!.id}`)}" alt=""><i data-r="fit"></i><em>${svg('cross')}</em></button>` : '';
       let extra = '';
       if (!b.complete && own) extra = `<div class="h-work"><i data-r="work"></i><b data-r="worktext"></b></div><p class="h-doing" data-r="doing"></p>`;
       else if (trains) {
@@ -143,25 +161,30 @@ export class SelectionPanel {
               : '<span class="h-slot empty"></span>',
           );
         }
-        extra = `<p class="h-doing" data-r="doing"></p><div class="h-queue">${slots.join('')}</div>`;
-      } else extra = `<p class="h-doing">${escapeHtml(def.description)}</p>`;
-      return this.head(`b:${b.type}`, def.name, def.role, extra) + this.stats(rows);
+        extra = `<p class="h-doing" data-r="doing"></p><div class="h-queue">${slots.join('')}${fitting}</div>`;
+      } else if (kit) extra = `<p class="h-doing" data-r="doing"></p><div class="h-queue">${fitting}</div>`;
+      else extra = `<p class="h-doing">${escapeHtml(refit?.description ?? def.description)}</p>`;
+      const fitted = b.upgrades.filter((id) => !UPGRADE_DEFS[id].renames).map((id) => UPGRADE_DEFS[id].name);
+      return this.head(b.upgrades.length ? `b:${b.type}+${b.upgrades.join('+')}` : `b:${b.type}`, name, refit?.role ?? (fitted.length ? `With ${fitted.join(' and ')}` : def.role), extra) + this.stats(rows);
     });
     this.health(b.hp, b.maxHp);
+    const fitText = kit ? `Fitting ${kit.name}: ${Math.ceil(kit.time * (1 - b.upgrading!.progress))} s` : '';
+    if (kit) setStyle(this.ref('fit'), 'height', `${(b.upgrading!.progress * 100).toFixed(1)}%`);
     if (!b.complete) {
       setStyle(this.ref('work'), 'width', `${(b.progress * 100).toFixed(1)}%`);
       setText(this.ref('worktext'), `${Math.floor(b.progress * 100)}% built`);
       const busy = [...this.ctx.session.state.units.values()].some((u) => u.activity === 'building' && u.target === b.id);
-      setText(this.ref('doing'), busy ? 'Haulers are putting it up.' : 'Right-click it with a Hauler to continue.');
+      setText(this.ref('doing'), busy ? 'Work is under way.' : 'Right-click it with a Hauler or a Toy Dozer to continue.');
     } else if (trains) {
       const q = b.queue[0];
       if (q) {
         setStyle(this.ref('train'), 'height', `${(q.progress * 100).toFixed(1)}%`);
         const left = Math.ceil(UNIT_DEFS[q.unit].buildTime * (1 - q.progress));
         setText(this.ref('doing'), q.blocked ? `${UNIT_DEFS[q.unit].name} is waiting: unit limit reached or exit blocked.` : `Training ${UNIT_DEFS[q.unit].name}: ${left} s`);
-      } else setText(this.ref('doing'), b.rally ? 'Ready. Rally point set.' : 'Ready. Right-click the ground to set a rally point.');
+      } else if (kit) setText(this.ref('doing'), fitText);
+      else setText(this.ref('doing'), b.rally ? 'Ready. Rally point set.' : 'Ready. Right-click the ground to set a rally point.');
       setClass(this.ref('doing'), 'warn', !!q?.blocked);
-    }
+    } else if (kit) setText(this.ref('doing'), fitText);
   }
 
   private group(units: UnitState[]): void {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUILDING_DEFS, NODE_DEFS, UNIT_DEFS } from '../shared/catalog';
+import { BUILDING_DEFS, LIGHT_RADIUS, NODE_DEFS, SUPPORT_DEFS, UNIT_DEFS, buildingWeapon } from '../shared/catalog';
 import type { GameEvent } from '../shared/events';
 import type { GameSession } from '../shared/mission';
 import type { Settings } from '../shared/save';
@@ -7,10 +7,13 @@ import { surfaceAt } from '../shared/terrain';
 import { FOG_VISIBLE, type BuildingState, type EntityId, type UnitState } from '../shared/types';
 import type { GameView, GameViewOptions } from '../shared/ui';
 import { buildingModel } from './gfx/cache';
+import { CallView } from './gfx/calls';
 import { Effects } from './gfx/effects';
 import { EntityView, UNIT_HEIGHT } from './gfx/entities';
+import { EyesView } from './gfx/eyes';
 import { FogView, fogAt } from './gfx/fog';
 import { GrassView } from './gfx/grass';
+import { HazardView } from './gfx/hazards';
 import { LampView, type Lamp } from './gfx/lamps';
 import { Instance, ModelBatch, composeMatrix } from './gfx/material';
 import { DECAL, OVERLAY, Overlays } from './gfx/overlays';
@@ -24,7 +27,7 @@ import { CameraRig, footprint } from './input/camera';
 import { Controls } from './input/controls';
 import { CURSORS } from './input/cursors';
 import type { MarkerKind, Target } from './input/orders';
-import { Selection, boxSelect, capsuleDistance, isMine, type Point, type ScreenBox } from './input/selection';
+import { Selection, boxSelect, capsuleDistance, isIdleWorker, isMine, type Point, type ScreenBox } from './input/selection';
 
 interface Marker {
   x: number;
@@ -39,7 +42,14 @@ const FAIL_LIFE = 1.3;
 const ACK_LIFE = 0.42;
 
 /** Where the health bar of a building sits. */
-export const buildingTop = (b: { type: BuildingState['type']; size: number }): number => Math.min(buildingModel(b.type).height, 1.1 + b.size * 0.52);
+export function buildingTop(b: { type: BuildingState['type']; size: number; upgrades?: readonly string[] }): number {
+  if (b.type === 'tower') return 2.6;
+  if (b.type === 'zapper' && b.upgrades?.length) return 3.1;
+  return Math.min(buildingModel(b.type).height, 1.1 + b.size * 0.52);
+}
+
+/** Altitude of a unit's feet above the ground. */
+const lift = (u: UnitState): number => UNIT_DEFS[u.type].air ?? 0;
 
 /** The live battlefield: owns the scene, the input and the HUD of one mission. */
 export class BattleView implements GameView {
@@ -56,6 +66,11 @@ export class BattleView implements GameView {
   private readonly effects: Effects;
   private readonly entities: EntityView;
   private readonly overlays: Overlays;
+  private readonly calls: CallView;
+  private readonly hazards: HazardView;
+  /** Only where the mission wants to be watched back. */
+  private readonly eyes: EyesView | null;
+  private readonly eerie: boolean;
   private readonly ghosts = new Map<string, ModelBatch>();
   private readonly rig: CameraRig;
   private readonly selection = new Selection();
@@ -102,7 +117,12 @@ export class BattleView implements GameView {
     this.effects = new Effects(this.world, this.ground);
     this.entities = new EntityView(session, this.world, this.effects, this.ground);
     this.overlays = new Overlays(this.terrain.heights);
-    scene.add(this.terrain.group, this.grass.group, this.scenery.group, this.entities.group, this.effects.group, this.overlays.group);
+    this.calls = new CallView(this.world, this.effects, this.ground);
+    this.hazards = new HazardView(session.state, this.world, this.effects, this.ground);
+    this.eerie = !!mission.rules.eerie;
+    this.eyes = this.eerie ? new EyesView(session.state, terrain, this.ground) : null;
+    if (this.eyes) scene.add(this.eyes.mesh);
+    scene.add(this.hazards.group, this.terrain.group, this.grass.group, this.scenery.group, this.entities.group, this.effects.group, this.calls.group, this.overlays.group);
 
     this.rig = new CameraRig(this.stage.camera, terrain, this.ground, mission.start.camera);
 
@@ -199,9 +219,9 @@ export class BattleView implements GameView {
       const v = this.entities.visuals.get(u.id);
       if (!v || !this.entities.unitVisible(u)) continue;
       const def = UNIT_DEFS[u.type];
-      const foot = this.screenOf(v.x, 0.05, v.y, this.p0);
+      const foot = this.screenOf(v.x, lift(u) + 0.05, v.y, this.p0);
       if (Math.abs(foot.x - px) > 160 || Math.abs(foot.y - py) > 200) continue;
-      const head = this.screenOf(v.x, UNIT_HEIGHT[u.type] * 0.8, v.y, this.p1);
+      const head = this.screenOf(v.x, lift(u) + UNIT_HEIGHT[u.type] * 0.8, v.y, this.p1);
       const d = capsuleDistance(px, py, foot, head);
       const tolerance = Math.max(15, this.scaleAt(v.x, v.y) * def.radius * 1.25);
       const s = d / tolerance - (isMine(u) ? 0.12 : 0);
@@ -248,7 +268,7 @@ export class BattleView implements GameView {
   private boxIds(box: ScreenBox): EntityId[] {
     return boxSelect(this.session.state, box, (e) => {
       const v = e.kind === 'unit' ? this.entities.visuals.get(e.id) : undefined;
-      return this.screenOf(v?.x ?? e.x, 0.6, v?.y ?? e.y, { x: 0, y: 0 });
+      return this.screenOf(v?.x ?? e.x, 0.6 + (e.kind === 'unit' ? lift(e) : 0), v?.y ?? e.y, { x: 0, y: 0 });
     });
   }
 
@@ -259,7 +279,7 @@ export class BattleView implements GameView {
     const out = [id];
     for (const o of state.units.values()) {
       if (o === u || o.type !== u.type || !isMine(o)) continue;
-      const p = this.screenOf(o.x, 0.5, o.y, this.p0);
+      const p = this.screenOf(o.x, 0.5 + lift(o), o.y, this.p0);
       if (p.x >= 0 && p.y >= 0 && p.x <= this.width && p.y <= this.height) out.push(o.id);
     }
     return out;
@@ -282,6 +302,8 @@ export class BattleView implements GameView {
         break;
       default:
         this.entities.onEvent(e);
+        this.calls.onEvent(e);
+        this.hazards.onEvent(e);
     }
     switch (e.type) {
       case 'impact':
@@ -295,12 +317,32 @@ export class BattleView implements GameView {
         break;
       case 'underAttack':
       case 'waveWarning':
+      case 'soilDisturbed':
+      case 'tunnelOpened':
+      case 'unitRetreating':
         this.setAlert(e.x, e.y);
+        break;
+      case 'hazardWarning':
+      case 'hazardHalted':
+      case 'antWoke':
+        this.setAlert(e.x, e.y);
+        break;
+      case 'ambientChanged':
+        this.ambience(e.seconds);
+        break;
+      case 'crushed':
+        if (!e.unit) this.rig.bump(0.45);
         break;
       case 'orderFailed':
         this.markers.push({ x: e.x, y: e.y, kind: 'fail', t: 0 });
         break;
     }
+  }
+
+  private ambience(seconds: number): void {
+    const { lighting } = this.session.state.ambient;
+    this.stage.setLighting(lighting, seconds);
+    this.scenery.setBenchLight(lighting === 'lamplight');
   }
 
   private setAlert(x: number, y: number): void {
@@ -326,10 +368,17 @@ export class BattleView implements GameView {
 
     const live = paused ? 0 : dt;
     this.world.uTime.value += live;
+    this.stage.update(live);
     this.fog.update(state, dt);
     this.terrain.setWater(state.waterLevel, live);
     if (this.frames % 12 === 1) this.updateSlow();
     this.entities.update(live, alpha, this.rect);
+    // Lamps on helmets move with their owners.
+    if (this.eerie && this.frames % 2) this.updateLamps();
+    this.calls.update(live);
+    const rumble = this.hazards.update(live, alpha, this.rig.x, this.rig.y);
+    if (rumble > 0) this.rig.bump(rumble * live * 2.4);
+    this.eyes?.update(live, this.rect);
     this.crushGrass();
     this.grass.update(this.rect.x0, this.rect.y0, this.rect.x1, this.rect.y1);
     this.scenery.update(this.rect, this.world.uTime.value, dt, this.entities.watch, this.entities.watchCount);
@@ -370,7 +419,15 @@ export class BattleView implements GameView {
       for (let j = Math.floor(n.y - r); j <= n.y + r; j++) for (let i = Math.floor(n.x - r); i <= n.x + r; i++) if (Math.hypot(i + 0.5 - n.x, j + 0.5 - n.y) < r) mark(i, j);
     }
     this.grass.setCleared(bare);
-    this.lamps.set(this.entities.lamps(this.scenery.lamps, this.lampList));
+    this.grass.setMown(state.mown, state.mownVersion);
+    this.updateLamps();
+  }
+
+  private updateLamps(): void {
+    const lamps = this.entities.lamps(this.scenery.lamps, this.lampList, this.eerie);
+    this.calls.lamps(lamps);
+    this.hazards.lamps(lamps);
+    this.lamps.set(lamps);
   }
 
   private crushGrass(): void {
@@ -389,14 +446,20 @@ export class BattleView implements GameView {
     const always = this.settings.healthBars === 'always';
     const hover = this.controls.hover;
     const black = [0.02, 0.03, 0.01] as const;
-    const shift = false;
 
+    this.hazards.marks(o);
     for (const u of state.units.values()) {
       const v = entities.visuals.get(u.id);
       if (!v || v.opacity < 0.05 || v.x < this.rect.x0 - 2 || v.x > this.rect.x1 + 2 || v.y < this.rect.y0 - 2 || v.y > this.rect.y1 + 2) continue;
       const def = UNIT_DEFS[u.type];
-      o.decal(DECAL.blob, v.x, v.y, def.radius * 1.7, black, blob * v.opacity);
+      // A flyer's shadow tells where it is over the ground, so it stays small and dark.
+      o.decal(DECAL.blob, v.x, v.y, def.radius * (def.air ? 1.35 : 1.7), black, blob * v.opacity * (def.air ? 1.25 : 1));
       if (!v.shown) continue;
+      if (u.slowed) o.decal(DECAL.ring, v.x, v.y, def.radius + 0.16, OVERLAY.sticker, 0.75, 0, 0.045);
+      const aura = def.aura && !entities.quietQueens.has(u.id) ? def.aura : null;
+      if (aura) o.decal(DECAL.dashed, v.x, v.y, aura.radius, OVERLAY.royal, 0.55 + 0.15 * Math.sin(this.time * 2.2), 60, 0.07);
+      else if (u.empowered) o.decal(DECAL.ring, v.x, v.y, def.radius + 0.12, OVERLAY.royal, 0.5, 0, 0.035);
+      if (u.windup > 0) o.decal(DECAL.capture, v.x, v.y, def.radius + 0.75, OVERLAY.build, 0.9, u.windup, 0.05);
       const chosen = selection.has(u.id);
       const color = u.faction === 'player' ? OVERLAY.select : u.faction === 'ally' ? OVERLAY.ally : u.faction === 'ants' ? OVERLAY.attack : OVERLAY.neutral;
       if (chosen) o.decal(DECAL.ring, v.x, v.y, def.radius + 0.24, color, 1, 0, 0.05);
@@ -404,6 +467,12 @@ export class BattleView implements GameView {
       this.tagUnit(u, v.x, v.h, v.y, chosen, hover === u, always);
     }
     for (const b of state.buildings.values()) this.tagBuilding(b, selection.has(b.id), hover === b, always);
+    for (const d of state.digs) {
+      if (fogAt(state, session.terrain.width, d.x, d.y) === 0) continue;
+      const pulse = 0.65 + 0.35 * Math.sin(this.time * (5 + d.progress * 9));
+      o.decal(DECAL.capture, d.x, d.y, 1.75, OVERLAY.soil, pulse, d.progress, 0.07);
+      o.tags.glyph(d.x, this.ground(d.x, d.y) + 1.5, d.y, 30, 'dig', 0, Math.sin(this.time * 6) * 3);
+    }
     for (const n of state.nodes.values()) {
       const chosen = selection.has(n.id);
       if (chosen || hover === n) o.decal(DECAL.ring, n.x, n.y, n.radius + 0.3, OVERLAY.gather, chosen ? 1 : 0.6, 0, 0.05);
@@ -421,8 +490,9 @@ export class BattleView implements GameView {
       const r = e.kind === 'unit' ? UNIT_DEFS[e.type].radius : e.size * 0.6;
       o.decal(DECAL.ring, v?.x ?? e.x, v?.y ?? e.y, r + 0.24 + t * 0.55, OVERLAY[a.kind], 1 - t * t, 0, 0.085 * (1 - t * 0.6));
     }
-    this.drawOrders(shift);
+    this.drawOrders();
     this.drawPlacement();
+    this.drawAim();
 
     for (const z of state.zones.values()) {
       if (!z.visible) continue;
@@ -460,6 +530,14 @@ export class BattleView implements GameView {
   private tagUnit(u: UnitState, x: number, ground: number, y: number, chosen: boolean, hovered: boolean, always: boolean): void {
     const { tags } = this.overlays;
     const h = ground + UNIT_HEIGHT[u.type] + 0.32;
+    const zoom = Math.max(0.75, 28 / this.rig.span);
+    if (this.entities.startled.has(u.id)) tags.glyph(x, h, y, 30 * zoom, 'wake', 0, 16);
+    if (u.asleep) {
+      tags.glyph(x, h, y, 21 * zoom, 'sleep', Math.sin(this.time * 1.1 + u.id) * 2, 10 + Math.sin(this.time * 1.7 + u.id) * 3);
+      if (!chosen && !hovered) return;
+    }
+    if (u.fallen > 0 && !chosen && !hovered) return;
+    if (u.activity === 'retreating' && u.faction === 'player') tags.glyph(x, h, y, 20 * Math.max(0.75, 28 / this.rig.span), 'home', 0, 17);
     const f = u.hp / u.maxHp;
     const k = Math.max(0.75, Math.min(1.35, 28 / this.rig.span));
     if (chosen || hovered || always || f < 0.999) {
@@ -476,7 +554,7 @@ export class BattleView implements GameView {
     }
     if (chosen && u.concealed) tags.glyph(x, h, y, 15 * k, 'hidden', ox);
     else if (chosen && u.inCover) tags.glyph(x, h, y, 15 * k, 'cover', ox);
-    if (u.type === 'worker' && u.activity === 'idle' && !u.orders.length && !chosen) tags.glyph(x, h, y, 17 * k, 'idle', 0, 13 * k);
+    if (isIdleWorker(u) && !chosen) tags.glyph(x, h, y, 17 * k, 'idle', 0, 13 * k);
   }
 
   private tagBuilding(b: BuildingState, chosen: boolean, hovered: boolean, always: boolean): void {
@@ -486,7 +564,7 @@ export class BattleView implements GameView {
     const c = own ? OVERLAY.select : b.faction === 'ants' ? OVERLAY.attack : OVERLAY.ally;
     if (chosen || hovered) o.decal(DECAL.corners, b.x, b.y, b.size / 2 + 0.22, c, chosen ? 1 : 0.6);
     if (chosen) {
-      const w = BUILDING_DEFS[b.type].weapon;
+      const w = buildingWeapon(b);
       if (w && own) o.decal(DECAL.dashed, b.x, b.y, w.range, OVERLAY.attack, 0.55, 40, 0.05);
       if (own && b.rally) {
         o.line(b.x, b.y, b.rally.x, b.rally.y, OVERLAY.move, 0.75);
@@ -503,15 +581,26 @@ export class BattleView implements GameView {
     }
     if (chosen || hovered || (always && b.type !== 'barricade') || f < 0.999) o.tags.bar(b.x, h, b.y, w, f, b.faction === 'ants' ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack, 7);
     if (own && b.queue.length) o.tags.bar(b.x, h, b.y, w, b.queue[0].progress, b.queue[0].blocked ? OVERLAY.attack : OVERLAY.gather, 5, -8);
+    if (own && b.upgrading) o.tags.bar(b.x, h, b.y, w, b.upgrading.progress, OVERLAY.build, 5, b.queue.length ? -15 : -8);
   }
 
-  private drawOrders(force: boolean): void {
+  /** How far the thing you are about to place will reach. */
+  private drawAim(): void {
+    const { mode } = this.actions;
+    if (mode.kind !== 'target' || !this.controls.mouse.over) return;
+    const r = mode.order === 'placePad' ? UNIT_DEFS.stickerLayer.pads!.radius : mode.order === 'support:flare' ? SUPPORT_DEFS.flare.reveal!.radius : 0;
+    if (!r) return;
+    const at = this.rig.pick((this.controls.mouse.x / this.width) * 2 - 1, 1 - (this.controls.mouse.y / this.height) * 2);
+    this.overlays.decal(DECAL.dashed, at.x, at.y, r, OVERLAY.sticker, 0.9, mode.order === 'placePad' ? 16 : 64, 0.06);
+  }
+
+  private drawOrders(): void {
     const { state } = this.session;
     let shown = 0;
     for (const id of this.selection.ids) {
       const u = state.units.get(id);
       if (!u || !isMine(u) || !u.orders.length) continue;
-      if (u.orders.length < 2 && !force && u.orders[0].kind !== 'patrol') continue;
+      if (u.orders.length < 2 && u.orders[0].kind !== 'patrol') continue;
       if (++shown > 6) break;
       const v = this.entities.visuals.get(id);
       let x = v?.x ?? u.x;
@@ -521,7 +610,7 @@ export class BattleView implements GameView {
         const nx = t?.x ?? q.x;
         const ny = t?.y ?? q.y;
         if (nx === undefined || ny === undefined) continue;
-        const c = q.kind === 'attack' || q.kind === 'attackMove' ? OVERLAY.attack : q.kind === 'gather' || q.kind === 'return' ? OVERLAY.gather : q.kind === 'build' || q.kind === 'repair' ? OVERLAY.build : OVERLAY.move;
+        const c = q.kind === 'attack' || q.kind === 'attackMove' ? OVERLAY.attack : q.kind === 'gather' || q.kind === 'return' ? OVERLAY.gather : q.kind === 'build' || q.kind === 'repair' || q.kind === 'clear' ? OVERLAY.build : q.kind === 'pad' ? OVERLAY.sticker : OVERLAY.move;
         this.overlays.line(x, y, nx, ny, c, 0.75);
         this.overlays.decal(DECAL.ring, nx, ny, 0.26, c, 0.9, 0, 0.05);
         x = nx;
@@ -566,7 +655,15 @@ export class BattleView implements GameView {
         batch.push(composeMatrix(this.m, x, this.ground(x, y) + 0.03, y, horizontal ? 0 : Math.PI / 2), inst);
       }
       (batch.material.userData.uniforms as { uGhost: { value: THREE.Color } }).uGhost.value.setRGB(allOk ? 0.02 : 0.24, allOk ? 0.1 : 0.0, 0);
+      // Walls and towers join up: show where.
+      if (mode.building === 'barricade' || mode.building === 'tower')
+        for (const o of this.session.state.buildings.values()) {
+          if (o.type !== 'barricade' && o.type !== 'tower') continue;
+          for (const s of spots) if (Math.abs(o.tx - s.tx) + Math.abs(o.ty - s.ty) === 1) this.overlays.line(s.tx + 0.5, s.ty + 0.5, o.x, o.y, OVERLAY.build, 0.9);
+        }
       const first = spots[0];
+      // In the dark it matters how far the light carries.
+      if (first && mode.building === 'lightpost' && this.eerie) this.overlays.decal(DECAL.dashed, first.tx + def.size / 2, first.ty + def.size / 2, LIGHT_RADIUS, OVERLAY.gather, 0.9, 44, 0.07);
       if (first && (def.weapon || def.vision > 11)) {
         const r = def.weapon?.range ?? def.vision;
         this.overlays.decal(DECAL.dashed, first.tx + def.size / 2, first.ty + def.size / 2, r, def.weapon ? OVERLAY.attack : OVERLAY.gather, 0.6, 44, 0.05);
@@ -587,6 +684,7 @@ export class BattleView implements GameView {
     this.grass.dispose();
     this.grass = new GrassView(this.terrain, this.world, settings.quality);
     this.stage.scene.add(this.grass.group);
+    this.grass.setMown(this.session.state.mown, this.session.state.mownVersion);
     this.updateSlow();
   }
 
@@ -620,6 +718,9 @@ export class BattleView implements GameView {
     this.hud.dispose();
     for (const b of this.ghosts.values()) b.dispose();
     this.overlays.dispose();
+    this.calls.dispose();
+    this.hazards.dispose();
+    this.eyes?.dispose();
     this.effects.dispose();
     this.entities.dispose();
     this.fog.dispose();

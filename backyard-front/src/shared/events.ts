@@ -1,7 +1,7 @@
 import type { FailCode } from './commands';
-import type { BuildingType, EntityId, Faction, ResourceKind, UnitType, Vec2 } from './types';
+import type { BuildingType, EntityId, Faction, ResourceKind, SupportId, UnitType, UpgradeId, Vec2 } from './types';
 
-export type ShotKind = 'rifle' | 'mg' | 'lob' | 'cannon' | 'spray' | 'zap' | 'bite' | 'acid';
+export type ShotKind = 'rifle' | 'mg' | 'lob' | 'cannon' | 'spray' | 'zap' | 'bite' | 'acid' | 'foam' | 'flak' | 'spitUp';
 
 /** Emitted by the simulation; drained once per tick by the session. */
 export type SimEvent =
@@ -31,7 +31,41 @@ export type SimEvent =
   | { type: 'zoneCaptured'; zone: string; owner: 'player' | 'ants' | 'neutral' }
   | { type: 'convoyArrived'; id: EntityId; tag: string | null }
   | { type: 'convoyHalted'; id: EntityId; reason: 'noEscort' | 'enemies' }
-  | { type: 'convoyResumed'; id: EntityId };
+  | { type: 'convoyResumed'; id: EntityId }
+  | { type: 'upgradeStarted'; id: EntityId; upgrade: UpgradeId; x: number; y: number }
+  | { type: 'upgradeCompleted'; id: EntityId; upgrade: UpgradeId; x: number; y: number }
+  /** Frontal armour shrugged off a shot. Rate-limited per unit. */
+  | { type: 'deflected'; id: EntityId; x: number; y: number; facing: number }
+  | { type: 'padPlaced'; id: EntityId; x: number; y: number }
+  /** A pad ran out of glue or dried up. */
+  | { type: 'padSpent'; id: EntityId; x: number; y: number }
+  /** The soil starts to move; the exit opens after `eta` seconds. */
+  | { type: 'soilDisturbed'; id: EntityId; x: number; y: number; eta: number }
+  | { type: 'tunnelOpened'; id: EntityId; x: number; y: number }
+  /** The way through was closed (by the player) or fell in by itself. */
+  | { type: 'tunnelClosed'; x: number; y: number; byPlayer: boolean }
+  /** Badly damaged aircraft breaking off by itself. */
+  | { type: 'unitRetreating'; id: EntityId; unit: UnitType; x: number; y: number }
+  /** Left the map alive: helpers going home, the Queen going below. */
+  | { type: 'unitLeft'; id: EntityId; unit: UnitType; faction: Faction; tag: string | null; x: number; y: number }
+  /** The entrance is secured; her influence over the defenders ends. */
+  | { type: 'auraEnded'; id: EntityId; x: number; y: number }
+  | { type: 'antWoke'; id: EntityId; unit: UnitType; tag: string | null; x: number; y: number }
+  /** A Hollow Ant went down in the dark, and it will be back. */
+  | { type: 'antFell'; id: EntityId; x: number; y: number }
+  | { type: 'antRose'; id: EntityId; x: number; y: number }
+  /** A shot at a closed Spore Cap did nothing. Rate-limited. */
+  | { type: 'capShut'; id: EntityId; x: number; y: number }
+  | { type: 'ambientChanged'; seconds: number }
+  | { type: 'hazardWarning'; hazard: string; label: string; eta: number; x: number; y: number }
+  | { type: 'hazardStarted'; hazard: string; label: string; x: number; y: number }
+  | { type: 'hazardHalted'; hazard: string; reason: 'noEscort' | 'jammed'; x: number; y: number }
+  | { type: 'hazardResumed'; hazard: string }
+  | { type: 'hazardDone'; hazard: string; x: number; y: number }
+  /** Flattened by a machine; a unitDied or buildingDestroyed event goes with it. */
+  | { type: 'crushed'; unit: UnitType | null; faction: Faction; x: number; y: number }
+  | { type: 'supportCalled'; support: SupportId; x: number; y: number; eta: number }
+  | { type: 'supportArrived'; support: SupportId; x: number; y: number };
 
 /** Emitted by the mission runtime (campaign layer). */
 export type MissionEvent =

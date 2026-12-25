@@ -110,7 +110,40 @@ function gardenPiece(v: number): Model {
   return b.build();
 }
 
-export function backdropPieces(kind: MapDef['backdrop']): { front: Model[]; side: Model[] } {
+/** Inside of a plank wall: studs, a rail, and whatever hangs on the nails. */
+function shedPiece(v: number): Model {
+  const b = new ModelBuilder();
+  const steel: Style = { color: '#8f979a', rough: 0.35, metal: 0.8 };
+  b.shade = (x, y, z) => grain(11 + v)(x, y, z) * (0.6 + 0.4 * Math.min(1, y / 5));
+  const n = 5;
+  for (let i = 0; i < n; i++) b.box(PIECE / n - 0.06, 32, 0.5, { color: ['#7d6243', '#735839', '#86694a', '#6b5135', '#7a5d3e'][(i + v) % 5], rough: 0.92 }, { x: -PIECE / 2 + (i + 0.5) * (PIECE / n), y: 15.4, z: -0.5 }, 0.06);
+  b.box(1.5, 32, 1.2, { color: '#8f7350', rough: 0.9 }, { x: -PIECE / 2 + 0.75, y: 15.4, z: 0.2 }, 0.08);
+  b.box(PIECE, 1.4, 1.1, { color: '#876b48', rough: 0.9 }, { y: 11, z: 0.2 }, 0.08);
+  b.box(PIECE, 1.3, 1.4, { color: '#6f5738', rough: 0.92 }, { y: 0.5, z: 0.3 }, 0.08);
+  b.shade = null;
+  if (v % 3 === 0) {
+    // Hand saw.
+    b.at({ x: 1.6, y: 8.4, z: 0.5, rz: -0.25 }, () => {
+      b.extrude([[-3.4, 0.9], [2.6, 0.7], [2.6, -0.9], [-3.4, -0.1]], 0.12, steel, {}, 0.02);
+      b.box(1.7, 2.1, 0.5, TOY.woodDark, { x: 3.2, y: -0.1 }, 0.3);
+    });
+  } else if (v % 3 === 1) {
+    // Window with a cold night behind it.
+    b.box(6.4, 7.4, 0.3, { color: '#5b4a34', rough: 0.9 }, { x: 1.2, y: 17, z: -0.1 }, 0.08);
+    for (const x of [-1, 1]) for (const y of [-1, 1]) b.box(2.6, 3.0, 0.1, { color: '#7fa6dc', rough: 0.1, glow: 0.3 }, { x: 1.2 + x * 1.5, y: 17 + y * 1.7, z: 0.1 }, 0.03);
+    b.cyl(0.9, 0.9, 3.2, { color: '#b9a37a', rough: 0.95 }, { x: 2, y: 5, z: 1.2 }, 14); // hank of twine
+    b.torus(0.9, 0.26, TOY.woodDark, { x: 2, y: 6.6, z: 1.2, rx: Math.PI / 2 }, 6, 16);
+  } else {
+    // Spade and a coil of wire.
+    b.limb([1.2, 22, 0.7], [1.2, 7.4, 0.7], 0.42, TOY.wood, 0.42, 9);
+    b.extrude([[-1.7, 3.6], [1.7, 3.6], [1.5, -1.4], [0, -3], [-1.5, -1.4]], 0.24, steel, { x: 1.2, y: 4, z: 0.7 }, 0.05);
+    for (let i = 0; i < 4; i++) b.torus(1.5 - i * 0.1, 0.16, { color: '#c5602f', rough: 0.4 }, { x: -2.6, y: 7.6, z: 0.6 + i * 0.16 }, 6, 22);
+  }
+  return b.build();
+}
+
+/** Deep underground there is no far side to look at. */
+export function backdropPieces(kind: Exclude<MapDef['backdrop'], 'earth'>): { front: Model[]; side: Model[] } {
   const three = (f: (v: number) => Model) => [f(0), f(1), f(2)];
   switch (kind) {
     case 'fence': {
@@ -127,5 +160,9 @@ export function backdropPieces(kind: MapDef['backdrop']): { front: Model[]; side
       return { front: three(patioPiece), side: three(hedgePiece) };
     case 'garden':
       return { front: three(gardenPiece), side: three(gardenPiece) };
+    case 'shed': {
+      const s = three(shedPiece);
+      return { front: s, side: s };
+    }
   }
 }

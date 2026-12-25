@@ -29,8 +29,26 @@ export type PlayerUnitType =
   | 'lobber'
   | 'sprayer'
   | 'tank'
-  | 'truck';
-export type AntUnitType = 'antWorker' | 'antScout' | 'antSoldier' | 'antSpitter' | 'antMajor';
+  | 'truck'
+  | 'scrapHauler'
+  | 'dozer'
+  | 'buggy'
+  | 'halftrack'
+  | 'helicopter'
+  | 'stickerLayer'
+  | 'popbot'
+  | 'mortar';
+export type AntUnitType =
+  | 'antWorker'
+  | 'antScout'
+  | 'antSoldier'
+  | 'antSpitter'
+  | 'antMajor'
+  | 'antTunneler'
+  | 'antGuard'
+  | 'antWinged'
+  | 'antQueen'
+  | 'antHollow';
 export type UnitType = PlayerUnitType | AntUnitType;
 
 export type PlayerBuildingType =
@@ -43,9 +61,20 @@ export type PlayerBuildingType =
   | 'gunnest'
   | 'zapper'
   | 'lightpost'
-  | 'outpost';
-export type AntBuildingType = 'nest' | 'burrow' | 'mound';
+  | 'outpost'
+  | 'tower'
+  | 'bunker';
+/**
+ * 'tunnel' is the short-lived hole a Tunneler opens behind a defensive line.
+ * 'sporecap' and 'heartcap' are the fungus behind the Hollow Ants.
+ */
+export type AntBuildingType = 'nest' | 'burrow' | 'mound' | 'tunnel' | 'sporecap' | 'heartcap';
 export type BuildingType = PlayerBuildingType | AntBuildingType;
+
+/** In-place improvements. Each belongs to one building type; see UPGRADE_DEFS. */
+export type UpgradeId = 'annex' | 'mast' | 'locker' | 'gearworks' | 'arcCoil' | 'skyZapper';
+/** Calls the player can make once the Signal Mast stands; see SUPPORT_DEFS. */
+export type SupportId = 'airmail' | 'flare';
 
 /** Player resources. 'food' is only gathered by ant foragers. */
 export type ResourceKind = 'plastic' | 'power' | 'food';
@@ -56,6 +85,8 @@ export type NodeType =
   | 'batteryPack' // power
   | 'crumbs'; // food
 
+export type Lighting = 'morning' | 'noon' | 'afternoon' | 'dusk' | 'night' | 'overcast' | 'shed' | 'lamplight' | 'burrow' | 'mist' | 'dawn';
+
 export type UnitActivity =
   | 'idle'
   | 'moving'
@@ -65,6 +96,10 @@ export type UnitActivity =
   | 'building'
   | 'repairing'
   | 'healing'
+  | 'clearing' // digging away a mound or filling in a tunnel
+  | 'laying' // putting down a sticker pad
+  | 'digging' // Tunneler going underground
+  | 'retreating' // badly damaged helicopter falling back
   | 'stranded'; // neutral unit waiting to be found
 
 export type OrderKind =
@@ -79,7 +114,12 @@ export type OrderKind =
   | 'patrol'
   | 'follow'
   | 'hold'
-  | 'convoy';
+  | 'convoy'
+  | 'clear'
+  | 'pad'
+  | 'burst'
+  | 'retreat'
+  | 'leave';
 
 export interface OrderView {
   kind: OrderKind;
@@ -117,6 +157,20 @@ export interface UnitState {
   lastAttackTick: number;
   /** Script tag from the mission definition (e.g. 'convoy', 'squad-a'). */
   tag: string | null;
+  /** Sticker pads left on a Sticker-Layer; null for everything else. */
+  charges: { left: number; max: number } | null;
+  /** Spitter that can also hit flying targets. */
+  skyward: boolean;
+  /** 0..1 while a skyward Spitter rears up for an anti-air shot. */
+  windup: number;
+  /** Strengthened by the Ant Queen. */
+  empowered: boolean;
+  /** Feet stuck: on a sticker pad or soaked in foam. */
+  slowed: boolean;
+  /** Sleeping ant: harmless until noise, footsteps or a hit wakes it. */
+  asleep: boolean;
+  /** Hollow Ant on the ground: 1 when it falls, counting down to 0 when it gets up again. */
+  fallen: number;
 }
 
 export interface QueueItem {
@@ -146,6 +200,12 @@ export interface BuildingState {
   progress: number;
   queue: QueueItem[];
   rally: { x: number; y: number; target: EntityId | null } | null;
+  /** Improvements already fitted, in order. */
+  upgrades: UpgradeId[];
+  /** Improvement being fitted right now, progress 0..1. */
+  upgrading: { id: UpgradeId; progress: number } | null;
+  /** Spore Cap closed up in the dark: next to nothing gets through. */
+  shut: boolean;
   target: EntityId | null;
   aim: number;
   lastHitTick: number;
@@ -167,6 +227,60 @@ export interface NodeState {
 }
 
 export type EntityState = UnitState | BuildingState | NodeState;
+
+/** Adhesive pad on the ground. Every ant that steps on it uses up some glue. */
+export interface PadState {
+  id: EntityId;
+  x: number;
+  y: number;
+  radius: number;
+  /** Ants it can still catch. */
+  left: number;
+  max: number;
+  /** Seconds until it dries out by itself. */
+  expires: number;
+}
+
+/** Soil that is moving because something digs its way up. */
+export interface DigState {
+  id: EntityId;
+  x: number;
+  y: number;
+  /** 0..1; the exit opens at 1. */
+  progress: number;
+}
+
+/** Something huge that follows its own path and flattens whatever is in the way. */
+export interface HazardState {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  facing: number;
+  prevFacing: number;
+  /** Footprint across and along the direction it moves in. */
+  width: number;
+  length: number;
+  phase: 'idle' | 'warning' | 'running' | 'halted' | 'done';
+  /** Seconds until it sets off, while in 'warning'. */
+  eta: number;
+  /** Share of the path behind it, 0..1. */
+  progress: number;
+  path: readonly Vec2[];
+  /** Goes only with an escort, and spares the player's side. */
+  escorted: boolean;
+}
+
+/** Light and sight on the whole map; missions can change it on the way. */
+export interface AmbientState {
+  lighting: Lighting;
+  /** Seconds the last change takes. */
+  seconds: number;
+  /** Multiplier on every player vision radius. */
+  vision: number;
+}
 
 export interface ZoneState {
   id: string;
@@ -230,10 +344,19 @@ export interface SimState {
   readonly economy: PlayerEconomy;
   readonly stats: MissionStats;
   readonly waves: readonly UpcomingWave[];
+  readonly pads: ReadonlyMap<EntityId, PadState>;
+  readonly digs: readonly DigState[];
+  /** Seconds until each support call is ready again (0 = ready). */
+  readonly support: Readonly<Record<SupportId, number>>;
   /** width*height, row-major, FOG_* values for the player side. */
   readonly fog: Uint8Array;
   /** Bumped every time `fog` changes, so the renderer can skip uploads. */
   readonly fogVersion: number;
   /** Ground below this elevation is under water. -Infinity when dry. */
   readonly waterLevel: number;
+  readonly hazards: readonly HazardState[];
+  readonly ambient: Readonly<AmbientState>;
+  /** 1 on tiles the mower has been over. */
+  readonly mown: Uint8Array;
+  readonly mownVersion: number;
 }

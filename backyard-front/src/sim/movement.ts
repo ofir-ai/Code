@@ -63,13 +63,21 @@ export function buildingField(w: World, profile: Profile, b: SimBuilding): Field
 }
 
 export function nodeField(w: World, profile: Profile, n: SimNode): Field {
-  return w.nav.field(Nav.key(FIELD_NODE, n.id, profile), profile, () => (n.tiles.length ? [...n.tiles] : [w.nav.startNode(profile, n.x, n.y)]));
+  return w.nav.field(Nav.key(FIELD_NODE, n.id, profile), profile, () => {
+    if (!n.tiles.length) return [w.nav.startNode(profile, n.x, n.y)];
+    if (!(profile & 1)) return [...n.tiles];
+    // Wide bodies stand on tile corners: every 2x2 block that touches the pile.
+    const out = new Set<number>();
+    for (const t of n.tiles) for (const k of [t, t - 1, t - w.nav.w, t - w.nav.w - 1]) out.add(k);
+    return [...out];
+  });
 }
 
 const result: FollowResult = { status: 'ok', x: 0, y: 0, dist: 0, breach: 0 };
 
 function refreshWaypoint(w: World, u: SimUnit): void {
   const nav = w.nav;
+  if (u.air) return flyStraight(w, u);
   const r = u.radius + 0.02;
   u.breach = 0;
   u.wpTick = w.tick + PATH_REFRESH + (u.id % 3);
@@ -127,6 +135,18 @@ function refreshWaypoint(w: World, u: SimUnit): void {
   u.breach = result.breach;
 }
 
+/** Nothing is in the way up there. */
+function flyStraight(w: World, u: SimUnit): void {
+  const t = u.goalKind === GOAL_UNIT ? w.units.get(u.goalId) : null;
+  u.breach = 0;
+  u.wpTick = w.tick + 2;
+  u.wpX = t ? t.x : u.goalX;
+  u.wpY = t ? t.y : u.goalY;
+  u.wpFinal = true;
+  u.pathDist = Math.hypot(u.wpX - u.x, u.wpY - u.y);
+  u.pathState = 'ok';
+}
+
 function nearNode(w: World, profile: Profile, x: number, y: number): number {
   const n = w.nav.startNode(profile, x, y, 6);
   return n >= 0 ? n : w.nav.nodeAt(profile, x, y);
@@ -139,7 +159,7 @@ const nearby: SimUnit[] = [];
 /** Workers on the same kind of errand slip past each other (classic mining rule). */
 function onErrand(u: SimUnit): boolean {
   if (u.ant) return u.ant.role === 'forager';
-  const k = u.type === 'worker' && u.orders.length ? u.orders[0].kind : null;
+  const k = u.def.gatherPerSecond && u.orders.length ? u.orders[0].kind : null;
   return k === 'gather' || k === 'return';
 }
 
@@ -185,15 +205,16 @@ export function moveUnits(w: World): void {
     if (u.moving) {
       const dx = u.wpX - u.x, dy = u.wpY - u.y;
       const d = Math.hypot(dx, dy);
-      const top = u.def.speed * terrain.speed[tile] * (nav.flooded[tile] ? 0.55 : 1) * u.speedScale;
+      const sticky = w.tick < u.slowUntil ? (u.def.armor >= 3 ? 0.6 : 0.38) : 1;
+      const top = u.air ? u.def.speed * u.speedScale : u.def.speed * terrain.speed[tile] * (nav.flooded[tile] ? 0.55 : 1) * u.speedScale * sticky;
       if (d > 0.02) {
         const ux = dx / d, uy = dy / d;
         let speed = u.wpFinal ? Math.min(top, d * 5 + 0.15) : top;
         heading = Math.atan2(uy, ux);
-        if (u.def.vehicle) speed *= Math.max(0.05, Math.cos(Math.min(1.5, angleDiff(u.facing, heading))));
+        if (u.def.vehicle && !u.air) speed *= Math.max(0.05, Math.cos(Math.min(1.5, angleDiff(u.facing, heading))));
         dvx = ux * speed;
         dvy = uy * speed;
-        if (w.tick >= u.ghostUntil) {
+        if (!u.air && w.tick >= u.ghostUntil) {
           const side = avoid(w, u, ux, uy, u.wpFinal ? d : 99);
           if (side !== 0) {
             const s = Math.abs(side);
@@ -207,7 +228,7 @@ export function moveUnits(w: World): void {
       }
       watchProgress(w, u, top, d);
     }
-    const blend = u.def.vehicle ? 0.25 : 0.45;
+    const blend = u.air ? 0.16 : u.def.vehicle ? 0.25 : 0.45;
     u.vx += (dvx - u.vx) * blend;
     u.vy += (dvy - u.vy) * blend;
     if (!u.moving && Math.abs(u.vx) + Math.abs(u.vy) < 0.05) u.vx = u.vy = 0;
@@ -220,7 +241,7 @@ export function moveUnits(w: World): void {
       const errand = onErrand(u);
       const ghost = w.tick < u.ghostUntil;
       for (const v of nearby) {
-        if (v === u) continue;
+        if (v === u || v.air !== u.air || v.fallen > 0 || u.fallen > 0) continue;
         const reach = (u.radius + v.radius) * 0.96;
         let dx = nx - v.x, dy = ny - v.y;
         let d = Math.hypot(dx, dy);
@@ -251,15 +272,16 @@ export function moveUnits(w: World): void {
     }
     if (nx !== u.x || ny !== u.y) place(w, u, nx, ny);
 
-    const turn = (u.def.vehicle ? 2.6 : u.radius > 0.5 ? 5 : 11) * dt;
+    const turn = (u.def.turnRate ?? (u.air && u.def.vehicle ? 4.5 : u.def.vehicle && u.radius > 0.5 ? 2.6 : u.radius > 0.5 ? 5 : 11)) * dt;
     if (!Number.isNaN(heading)) u.facing = turnToward(u.facing, heading, turn);
-    else if (!Number.isNaN(u.lookAt) && u.type !== 'tank') u.facing = turnToward(u.facing, u.lookAt, turn);
-    if (u.type !== 'tank') u.aim = u.facing;
+    else if (!Number.isNaN(u.lookAt) && !u.def.turret) u.facing = turnToward(u.facing, u.lookAt, turn);
+    if (!u.def.turret) u.aim = u.facing;
     else if (Number.isNaN(u.lookAt)) u.aim = turnToward(u.aim, u.facing, 3 * dt);
     else u.aim = turnToward(u.aim, u.lookAt, 4.5 * dt);
 
     const now = nav.tileAt(u.x, u.y);
-    u.inCover = terrain.cover[now] === 1 && !u.def.vehicle;
+    u.inCover = terrain.cover[now] === 1 && !u.def.vehicle && !u.air;
+    u.slowed = w.tick < u.slowUntil;
   }
 }
 
@@ -271,7 +293,7 @@ function avoid(w: World, u: SimUnit, ux: number, uy: number, goalDist: number): 
   const errand = onErrand(u);
   let best = 0, bestF = Infinity;
   for (const v of nearby) {
-    if (v === u || v.id === u.target) continue;
+    if (v === u || v.air || v.fallen > 0 || v.id === u.target) continue;
     if (errand && onErrand(v)) continue;
     const rx = v.x - u.x, ry = v.y - u.y;
     const f = rx * ux + ry * uy;
@@ -313,6 +335,11 @@ function watchProgress(w: World, u: SimUnit, speed: number, wpDist: number): voi
 
 /** Move to a new position while staying clear of solid tiles. */
 function place(w: World, u: SimUnit, nx: number, ny: number): void {
+  if (u.air) {
+    u.x = Math.max(1, Math.min(w.nav.w - 1, nx));
+    u.y = Math.max(1, Math.min(w.nav.h - 1, ny));
+    return;
+  }
   const { solid, w: width, h: height } = w.nav;
   const r = u.radius;
   for (let pass = 0; pass < 3; pass++) {

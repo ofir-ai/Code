@@ -1,6 +1,6 @@
-import { MAX_QUEUE, UNIT_DEFS } from '../shared/catalog';
+import { MAX_QUEUE, UNIT_DEFS, UPGRADE_DEFS, buildingWeapon } from '../shared/catalog';
 import { FOG_HIDDEN, TICK_SECONDS, type UnitType } from '../shared/types';
-import { edgeDistance, rectDistance, type SimBuilding, type SimNode, type SimUnit } from './entities';
+import { edgeDistance, isArmed, rectDistance, type NodeSlot, type SimBuilding, type SimNode, type SimUnit } from './entities';
 import { buildingField, goBuilding, goNode, goPoint, goUnit, halt } from './movement';
 import type { World } from './world';
 
@@ -29,22 +29,56 @@ function layoutSlots(w: World, n: SimNode): void {
   });
 }
 
+/** Room for wide gatherers: fewer places, farther out. */
+function layoutBays(w: World, n: SimNode): void {
+  const version = w.nav.blockVersion * 65536 + w.nav.openVersion;
+  if (n.baysVersion === version && n.bays.length) return;
+  n.baysVersion = version;
+  const count = n.radius >= 1.5 ? 5 : 4;
+  if (!n.bays.length) for (let k = 0; k < count; k++) n.bays.push({ x: n.x, y: n.y, usable: false, holder: 0 });
+  n.bays.forEach((s, k) => {
+    s.usable = false;
+    for (const turn of [0, 0.35, -0.35]) {
+      const a = (k / count) * Math.PI * 2 + 0.7 + turn;
+      for (const extra of [0.95, 1.3, 1.7]) {
+        const x = n.x + Math.cos(a) * (n.radius + extra), y = n.y + Math.sin(a) * (n.radius + extra);
+        if (!w.nav.circleFree(x, y, 0.84)) continue;
+        s.x = x;
+        s.y = y;
+        s.usable = true;
+        return;
+      }
+    }
+  });
+}
+
+/** The places at a pile that fit this body. */
+function seats(w: World, u: SimUnit, n: SimNode): NodeSlot[] {
+  if (u.radius <= 0.5) {
+    layoutSlots(w, n);
+    return n.slots;
+  }
+  layoutBays(w, n);
+  return n.bays;
+}
+
 export function releaseSlot(w: World, u: SimUnit): void {
   if (u.slotNode) {
     const n = w.nodes.get(u.slotNode);
-    if (n && u.slot >= 0 && n.slots[u.slot]?.holder === u.id) n.slots[u.slot].holder = 0;
+    const list = n && (u.radius > 0.5 ? n.bays : n.slots);
+    if (list && u.slot >= 0 && list[u.slot]?.holder === u.id) list[u.slot].holder = 0;
   }
   u.slotNode = 0;
   u.slot = -1;
 }
 
 function reserveSlot(w: World, u: SimUnit, n: SimNode): boolean {
-  layoutSlots(w, n);
-  if (u.slotNode === n.id && u.slot >= 0 && n.slots[u.slot].usable) return true;
+  const list = seats(w, u, n);
+  if (u.slotNode === n.id && u.slot >= 0 && list[u.slot].usable) return true;
   releaseSlot(w, u);
   const comp = w.nav.component(u.profile, startOf(w, u));
   let best = -1, bestD = Infinity;
-  n.slots.forEach((s, k) => {
+  list.forEach((s, k) => {
     if (!s.usable) return;
     if (s.holder) {
       const h = w.units.get(s.holder);
@@ -59,7 +93,7 @@ function reserveSlot(w: World, u: SimUnit, n: SimNode): boolean {
     }
   });
   if (best < 0) return false;
-  n.slots[best].holder = u.id;
+  list[best].holder = u.id;
   u.slotNode = n.id;
   u.slot = best;
   return true;
@@ -71,14 +105,13 @@ function startOf(w: World, u: SimUnit): number {
 
 /** Can this body walk up to the pile at all? */
 export function nodeReachable(w: World, u: SimUnit, n: SimNode): boolean {
-  layoutSlots(w, n);
+  const list = seats(w, u, n);
   const comp = w.nav.component(u.profile, startOf(w, u));
-  return n.slots.some((s) => s.usable && w.nav.component(u.profile, w.nav.nodeAt(u.profile, s.x, s.y)) === comp);
+  return list.some((s) => s.usable && w.nav.component(u.profile, w.nav.nodeAt(u.profile, s.x, s.y)) === comp);
 }
 
-function freeSlots(w: World, n: SimNode): number {
-  layoutSlots(w, n);
-  return n.slots.filter((s) => {
+export function freeSlots(w: World, u: SimUnit, n: SimNode): number {
+  return seats(w, u, n).filter((s) => {
     if (!s.usable) return false;
     const h = s.holder ? w.units.get(s.holder) : null;
     return !h || h.dead || h.slotNode !== n.id;
@@ -92,7 +125,7 @@ export function findNode(w: World, u: SimUnit, resource: string, x: number, y: n
     const d = Math.hypot(n.x - x, n.y - y);
     if (d >= bestD) continue;
     if (u.faction === 'player' && w.fogAt(n.x, n.y) === FOG_HIDDEN) continue;
-    if (needFree && freeSlots(w, n) === 0) continue;
+    if (needFree && freeSlots(w, u, n) === 0) continue;
     if (!nodeReachable(w, u, n)) continue;
     best = n;
     bestD = d;
@@ -100,11 +133,15 @@ export function findNode(w: World, u: SimUnit, resource: string, x: number, y: n
   return best;
 }
 
+/** Wide bodies cannot tuck themselves into a corner, so they reach a little farther. */
+const arm = (u: SimUnit, base: number): number => u.radius + (u.profile & 1 ? Math.max(base, 0.68) : base);
+
 export type WorkResult = 'working' | 'done' | 'noNode' | 'noDepot';
 
 function usableDepot(u: SimUnit, b: SimBuilding): boolean {
   if (b.dead || !b.complete || b.flooded || !b.def.dropOff) return false;
-  return u.faction === 'ants' ? b.faction === 'ants' : b.faction === 'player' || b.faction === 'ally';
+  if (u.faction === 'ants' || u.faction === 'neutral') return b.faction === u.faction;
+  return b.faction === 'player' || b.faction === 'ally';
 }
 
 /** Drop-off with the shortest walk; straight-line distance only while paths are being computed. */
@@ -140,7 +177,7 @@ export function deliver(w: World, u: SimUnit, only = 0): WorkResult {
     return 'noDepot';
   }
   u.depotId = depot.id;
-  if (rectDistance(u.x, u.y, depot.tx, depot.ty, depot.size) > u.radius + 0.45) {
+  if (rectDistance(u.x, u.y, depot.tx, depot.ty, depot.size) > arm(u, 0.45)) {
     u.activity = 'returning';
     u.workTimer = 0;
     goBuilding(w, u, depot);
@@ -153,7 +190,7 @@ export function deliver(w: World, u: SimUnit, only = 0): WorkResult {
   halt(u);
   u.lookAt = Math.atan2(depot.y - u.y, depot.x - u.x);
   u.workTimer += TICK_SECONDS;
-  if (u.workTimer < 0.35) return 'working';
+  if (u.workTimer < (u.def.vehicle ? 0.9 : 0.35)) return 'working';
   u.workTimer = 0;
   u.carrying = null;
   if (u.faction !== 'ants') {
@@ -180,7 +217,7 @@ export function harvest(w: World, u: SimUnit, n: SimNode): WorkResult {
   if (!reserveSlot(w, u, n)) {
     // Queue up nearby until a place opens.
     const d = Math.hypot(n.x - u.x, n.y - u.y);
-    if (d > n.radius + 3) {
+    if (d > n.radius + 3 + (u.radius > 0.5 ? 1.5 : 0)) {
       goNode(w, u, n);
       u.activity = 'moving';
       if (u.pathState === 'unreachable') return 'noNode';
@@ -191,9 +228,9 @@ export function harvest(w: World, u: SimUnit, n: SimNode): WorkResult {
     }
     return 'working';
   }
-  const slot = n.slots[u.slot];
+  const slot = seats(w, u, n)[u.slot];
   const d = Math.hypot(slot.x - u.x, slot.y - u.y);
-  const atPile = Math.hypot(n.x - u.x, n.y - u.y) < n.radius + 1.25;
+  const atPile = Math.hypot(n.x - u.x, n.y - u.y) < n.radius + (u.radius > 0.5 ? 2 : 1.25);
   if (d > 0.3 && !(atPile && (u.activity === 'gathering' || u.stuck > 0))) {
     if (Math.hypot(n.x - u.x, n.y - u.y) > n.radius + 5) goNode(w, u, n);
     else goPoint(w, u, slot.x, slot.y);
@@ -257,14 +294,14 @@ function workSpot(w: World, u: SimUnit, b: SimBuilding): boolean {
 
 /** Walk to a building and work on it. Returns true while the worker is in place. */
 export function reachBuilding(w: World, u: SimUnit, b: SimBuilding): boolean | 'unreachable' {
-  const close = rectDistance(u.x, u.y, b.tx, b.ty, b.size) < u.radius + 0.55;
+  const close = rectDistance(u.x, u.y, b.tx, b.ty, b.size) < arm(u, 0.55);
   if (!workSpot(w, u, b)) {
     if (close) return true;
     goBuilding(w, u, b);
     return u.pathState === 'unreachable' ? 'unreachable' : false;
   }
   const d = Math.hypot(u.spotX - u.x, u.spotY - u.y);
-  if (d < 0.25 || (close && (u.stuck > 0 || u.activity === 'building' || u.activity === 'repairing'))) return true;
+  if (d < 0.25 || (close && (u.stuck > 0 || u.activity === 'building' || u.activity === 'repairing' || u.activity === 'clearing'))) return true;
   goPoint(w, u, u.spotX, u.spotY);
   return u.pathState === 'unreachable' ? 'unreachable' : false;
 }
@@ -283,6 +320,26 @@ export function constructTick(w: World, u: SimUnit, b: SimBuilding): 'working' |
   u.lookAt = Math.atan2(b.y - u.y, b.x - u.x);
   if (!b.flooded) b.builders += u.def.buildSpeed ?? 0;
   return 'working';
+}
+
+/** Shovel dirt away: a mound on the road or the mouth of a tunnel. */
+export function clearTick(w: World, u: SimUnit, b: SimBuilding): 'working' | 'done' | 'unreachable' {
+  const there = reachBuilding(w, u, b);
+  if (there === 'unreachable') return 'unreachable';
+  if (!there) {
+    u.activity = 'moving';
+    return 'working';
+  }
+  halt(u);
+  u.anchored = true;
+  u.activity = 'clearing';
+  u.target = b.id;
+  u.lookAt = Math.atan2(b.y - u.y, b.x - u.x);
+  b.hp -= (u.def.digSpeed ?? 0) * TICK_SECONDS;
+  b.lastHitTick = w.tick;
+  if (b.hp > 0) return 'working';
+  w.killBuilding(b);
+  return 'done';
 }
 
 export function repairTick(w: World, u: SimUnit, t: SimUnit | SimBuilding): 'working' | 'done' | 'unreachable' | 'noPlastic' {
@@ -363,7 +420,24 @@ export function updateBuilding(w: World, b: SimBuilding): void {
       w.state.economy.power += whole;
     }
   }
+  if (b.upgrading) fitUpgrade(w, b);
   if (b.queue.length) produce(w, b);
+}
+
+/** The building keeps working while the improvement is bolted on. */
+function fitUpgrade(w: World, b: SimBuilding): void {
+  const job = b.upgrading!;
+  if (b.flooded) return;
+  const def = UPGRADE_DEFS[job.id];
+  job.progress = Math.min(1, job.progress + TICK_SECONDS / Math.max(0.5, def.time));
+  if (job.progress < 1) return;
+  b.upgrades.push(job.id);
+  b.upgrading = null;
+  b.maxHp += def.hp ?? 0;
+  b.hp += def.hp ?? 0;
+  b.weapon = buildingWeapon(b);
+  b.target = null;
+  w.emit({ type: 'upgradeCompleted', id: b.id, upgrade: job.id, x: b.x, y: b.y });
 }
 
 function produce(w: World, b: SimBuilding): void {
@@ -396,6 +470,7 @@ function produce(w: World, b: SimBuilding): void {
 
 /** Free standing room next to the building, on the side of the rally point and never in a sealed pocket. */
 function findExit(w: World, b: SimBuilding, type: UnitType): { x: number; y: number } | null {
+  if (UNIT_DEFS[type].air) return w.airSpot(b.x, b.y, UNIT_DEFS[type].radius);
   const profile = w.profileFor(type, b.faction);
   const r = UNIT_DEFS[type].radius;
   const nav = w.nav;
@@ -420,7 +495,7 @@ function findExit(w: World, b: SimBuilding, type: UnitType): { x: number; y: num
         if (s >= bestS) continue;
         let clear = true;
         for (const v of w.unitList) {
-          if (!v.dead && Math.hypot(v.x - x, v.y - y) < (v.radius + r) * 0.85) {
+          if (!v.dead && !v.air && Math.hypot(v.x - x, v.y - y) < (v.radius + r) * 0.85) {
             clear = false;
             break;
           }
@@ -438,19 +513,24 @@ function findExit(w: World, b: SimBuilding, type: UnitType): { x: number; y: num
 function sendToRally(w: World, b: SimBuilding, u: SimUnit): void {
   if (b.rally) {
     const node = b.rally.target ? w.nodes.get(b.rally.target) : undefined;
-    if (u.type === 'worker') {
+    if (u.def.gatherPerSecond) {
       const pile = node ?? (b.rally.target ? findNode(w, u, u.lastResource ?? 'plastic', b.rally.x, b.rally.y, NODE_SEARCH, false) : null);
       if (pile) {
         u.orders = [{ kind: 'gather', x: pile.x, y: pile.y, target: pile.id, shared: -1 }];
         return;
       }
     }
-    const goal = w.nav.startNode(u.profile, b.rally.x, b.rally.y, 6);
-    const spot = w.freeSpot(b.rally.x, b.rally.y, u.radius, u.profile) ?? b.rally;
-    u.orders = [{ kind: u.def.weapon && u.type !== 'worker' ? 'attackMove' : 'move', x: spot.x, y: spot.y, shared: goal }];
+    const goal = u.air ? -1 : w.nav.startNode(u.profile, b.rally.x, b.rally.y, 6);
+    const spot = u.air ? w.airSpot(b.rally.x, b.rally.y, u.radius) : (w.freeSpot(b.rally.x, b.rally.y, u.radius, u.profile) ?? b.rally);
+    u.orders = [{ kind: isArmed(u) ? 'attackMove' : 'move', x: spot.x, y: spot.y, shared: goal }];
     return;
   }
   // No rally point: step clear of the door so the next recruit has room.
+  if (u.air) {
+    const p = w.airSpot(b.x, b.y + b.size / 2 + 2, u.radius);
+    u.orders = [{ kind: 'move', x: p.x, y: p.y, shared: -1 }];
+    return;
+  }
   const a = Math.atan2(u.y - b.y, u.x - b.x);
   const spot = w.freeSpot(u.x + Math.cos(a) * 1.6, u.y + Math.sin(a) * 1.6, u.radius, u.profile, [], 0, 6);
   if (spot) u.orders = [{ kind: 'move', x: spot.x, y: spot.y, shared: -1 }];

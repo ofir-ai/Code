@@ -1,29 +1,37 @@
-import { BUILDING_DEFS, NODE_DEFS, UNIT_DEFS, isAntBuilding, isAntUnit } from '../shared/catalog';
+import { BUILDING_DEFS, NODE_DEFS, SUPPORTS, UNIT_DEFS, UPGRADE_DEFS, buildingWeapon, isAntBuilding, isAntUnit } from '../shared/catalog';
 import type { SimEvent } from '../shared/events';
 import type { BuildingSpawn, Difficulty, MissionDef, NodeSpawn, SimOptions, UnitSpawn, ZoneDef } from '../shared/mission';
 import { Rng } from '../shared/rng';
-import { rasterizeMap, type TerrainGrid } from '../shared/terrain';
+import { SURFACES, rasterizeMap, type TerrainGrid } from '../shared/terrain';
 import {
   FOG_VISIBLE,
   TICK_RATE,
+  type AmbientState,
   type BuildingType,
+  type DigState,
   type EntityId,
   type Faction,
   type MissionStats,
   type NodeState,
+  type PadState,
   type PlayerEconomy,
+  type SupportId,
   type UnitState,
   type UnitType,
+  type UpgradeId,
   type UpcomingWave,
   type BuildingState,
   type ZoneState,
 } from '../shared/types';
-import { isPlayerSide, type AntBrain, type Order, type Projectile, type SimBuilding, type SimNode, type SimUnit, type Target } from './entities';
+import { isPlayerSide, type AntBrain, type Order, type Projectile, type SimBuilding, type SimNode, type SimPad, type SimUnit, type Target } from './entities';
+import { createHazard, type SimHazard } from './hazards';
+import { isDark } from './light';
 import { ANT_LARGE, ANT_SMALL, LARGE, Nav, SMALL, type Profile } from './nav';
 
 export const seconds = (s: number): number => Math.round(s * TICK_RATE);
 
 const CELL = 4;
+export const TERRAIN_EARTH = SURFACES.indexOf('earth');
 
 export interface MutableState {
   tick: number;
@@ -35,9 +43,16 @@ export interface MutableState {
   readonly economy: PlayerEconomy;
   readonly stats: MissionStats;
   waves: UpcomingWave[];
+  readonly pads: Map<EntityId, PadState>;
+  digs: DigState[];
+  readonly support: Record<SupportId, number>;
   readonly fog: Uint8Array;
   fogVersion: number;
   waterLevel: number;
+  readonly hazards: SimHazard[];
+  ambient: AmbientState;
+  readonly mown: Uint8Array;
+  mownVersion: number;
 }
 
 /** All mutable game data plus the few operations every system shares. */
@@ -52,12 +67,21 @@ export class World {
   readonly nodes = new Map<EntityId, SimNode>();
   readonly zones = new Map<string, ZoneState>();
   readonly zoneDefs = new Map<string, ZoneDef>();
+  readonly pads = new Map<EntityId, SimPad>();
   readonly state: MutableState;
   /** Same content as `units`, for fast iteration in insertion order. */
   unitList: SimUnit[] = [];
   buildingList: SimBuilding[] = [];
   projectiles: Projectile[] = [];
-  reveals: { x: number; y: number; radius: number; until: number }[] = [];
+  reveals: { x: number; y: number; radius: number; until: number; light?: boolean }[] = [];
+  /** Lamps that stand on the map. */
+  readonly lamps: readonly { x: number; y: number }[];
+  /** Solid earth around: nobody sees or shoots through it. */
+  readonly walled: boolean;
+  /** Ants still asleep, at most. */
+  sleepers = 0;
+  /** Support calls on their way. */
+  deliveries: { support: SupportId; x: number; y: number; tick: number }[] = [];
   readonly antHp: number;
   readonly antDamage: number;
   private events: SimEvent[] = [];
@@ -68,8 +92,11 @@ export class World {
   private usedCells: number[] = [];
   private alerts: { x: number; y: number; tick: number }[] = [];
   private failures = new Map<string, number>();
+  /** Next time a useless shot at closed skin is worth a word. */
+  shutNotice = 0;
   private anyDead = false;
   private batches = 0;
+  private spitters = 0;
 
   constructor(mission: MissionDef, options: SimOptions) {
     this.mission = mission;
@@ -78,6 +105,8 @@ export class World {
     this.antDamage = options.difficulty === 'easy' ? 0.7 : options.difficulty === 'hard' ? 1.2 : 1;
     this.terrain = rasterizeMap(mission.map);
     this.nav = new Nav(this.terrain);
+    this.walled = this.terrain.surface.includes(TERRAIN_EARTH);
+    this.lamps = mission.map.props.filter((p) => p.kind === 'lantern').map((p) => ({ x: p.x, y: p.y }));
     this.rng = new Rng(options.seed ^ (mission.id * 7919));
     this.cols = Math.ceil(this.terrain.width / CELL);
     this.rows = Math.ceil(this.terrain.height / CELL);
@@ -100,14 +129,28 @@ export class World {
       },
       stats: { unitsTrained: 0, unitsLost: 0, antsKilled: 0, buildingsBuilt: 0, buildingsLost: 0 },
       waves: [],
+      pads: this.pads,
+      digs: [],
+      support: Object.fromEntries(SUPPORTS.map((s) => [s, 0])) as Record<SupportId, number>,
       fog: new Uint8Array(this.terrain.width * this.terrain.height),
       fogVersion: 0,
       waterLevel: -Infinity,
+      hazards: (mission.hazards ?? []).map(createHazard),
+      ambient: { lighting: mission.rules.lighting, seconds: 0, vision: mission.rules.visionScale ?? 1 },
+      mown: new Uint8Array(this.terrain.width * this.terrain.height),
+      mownVersion: 0,
     };
   }
 
   get tick(): number {
     return this.state.tick;
+  }
+  get hazards(): SimHazard[] {
+    return this.state.hazards;
+  }
+  /** Only what a lamp reaches is lit. */
+  get dark(): boolean {
+    return isDark(this.state.ambient.lighting);
   }
 
   emit(e: SimEvent): void {
@@ -117,6 +160,10 @@ export class World {
     const e = this.events;
     this.events = [];
     return e;
+  }
+
+  newId(): EntityId {
+    return this.nextId++;
   }
 
   nextBatch(): number {
@@ -175,6 +222,21 @@ export class World {
     return faction === 'ants' ? (large ? ANT_LARGE : ANT_SMALL) : large ? LARGE : SMALL;
   }
 
+  /** Room in the air: only other flyers matter. */
+  airSpot(x: number, y: number, radius: number): { x: number; y: number } {
+    const inside = (px: number, py: number) => px > 1 && py > 1 && px < this.nav.w - 1 && py < this.nav.h - 1;
+    const free = (px: number, py: number) => inside(px, py) && !this.unitList.some((u) => !u.dead && u.air && Math.hypot(u.x - px, u.y - py) < (u.radius + radius) * 0.95);
+    if (free(x, y)) return { x, y };
+    for (let ring = 1; ring <= 12; ring++) {
+      for (let k = 0; k < ring * 6; k++) {
+        const a = (k / (ring * 6)) * Math.PI * 2 + ring;
+        const px = x + Math.cos(a) * ring * radius * 2, py = y + Math.sin(a) * ring * radius * 2;
+        if (free(px, py)) return { x: px, y: py };
+      }
+    }
+    return { x: Math.max(1.2, Math.min(this.nav.w - 1.2, x)), y: Math.max(1.2, Math.min(this.nav.h - 1.2, y)) };
+  }
+
   /** Closest standing room to a point, clear of other units, in the same connected area. */
   freeSpot(x: number, y: number, radius: number, profile: Profile, avoid: readonly { x: number; y: number; radius: number }[] = [], comp = 0, maxRing = 12): { x: number; y: number } | null {
     const nav = this.nav;
@@ -186,7 +248,7 @@ export class World {
     const ok = (px: number, py: number): boolean => {
       if (!nav.circleFree(px, py, radius)) return false;
       if (nav.component(profile, nav.nodeAt(profile, px, py)) !== comp) return false;
-      for (const u of this.unitList) if (!u.dead && Math.hypot(u.x - px, u.y - py) < (u.radius + radius) * 0.95) return false;
+      for (const u of this.unitList) if (!u.dead && !u.air && Math.hypot(u.x - px, u.y - py) < (u.radius + radius) * 0.95) return false;
       for (const a of avoid) if (Math.hypot(a.x - px, a.y - py) < (a.radius + radius) * 0.95) return false;
       return true;
     };
@@ -212,19 +274,23 @@ export class World {
     const id = this.nextId++;
     const maxHp = isAntUnit(type) ? Math.round(def.hp * this.antHp) : def.hp;
     const facing = opts.facing ?? 0;
+    // Every third Spitter can reach the sky, but only where the player may fly.
+    const skyward = type === 'antSpitter' && faction === 'ants' && this.mission.rules.units.includes('helicopter') && this.spitters++ % 2 === 0;
     const u: SimUnit = {
       kind: 'unit', id, type, faction, x, y, prevX: x, prevY: y, facing, prevFacing: facing, aim: facing,
       hp: Math.max(1, Math.round(maxHp * (opts.hpFraction ?? 1))), maxHp, activity: 'idle', orders: [], target: null, carrying: null,
       inCover: false, concealed: false, lastHitTick: -9999, lastAttackTick: -9999, tag: opts.tag ?? null,
-      def, radius: def.radius, profile: this.profileFor(type, faction), dead: false, source, stranded: false, vulnerable: false,
+      charges: def.pads ? { left: def.pads.max, max: def.pads.max } : null, skyward, windup: 0, empowered: false, slowed: false, asleep: false, fallen: 0,
+      def, radius: def.radius, profile: this.profileFor(type, faction), air: !!def.air, dead: false, source, stranded: false, vulnerable: false,
       vx: 0, vy: 0, moving: false, goalX: x, goalY: y, goalField: -1, goalKind: 0, goalId: 0, speedScale: 1, ownPath: false,
       wpX: x, wpY: y, wpFinal: false, wpTick: 0, pathDist: 0, pathState: 'ok', breach: 0,
       checkX: x, checkY: y, checkTick: 0, stuck: 0, ghostUntil: -1, ejectX: 0, ejectY: 0, ejecting: false, lookAt: NaN, anchored: false,
       cooldown: 0, attacker: 0, attackerTick: -9999, engaged: false, anchorX: x, anchorY: y, batch: 0, spotted: false, scanTick: 0, healTarget: 0,
+      slowUntil: 0, windupStart: -1, deflectTick: -99, fallingBack: false, refill: 0, wakeTick: -1, wakeBy: 0, risesLeft: def.rises?.times ?? 0, riseTick: 0, aura: def.aura ? { zone: null } : null, leaveTick: 0, homeX: x, homeY: y, beat: [],
       cargoAcc: 0, slotNode: 0, slot: -1, lastNode: 0, lastResource: null, lastNodeX: x, lastNodeY: y, workTimer: 0, spotX: 0, spotY: 0, spotFor: 0, depotId: 0,
       convoy: null, ant: null,
     };
-    if (faction === 'ants') u.ant = this.newBrain(x, y);
+    if (faction === 'ants' || (faction === 'neutral' && isAntUnit(type))) u.ant = this.newBrain(x, y);
     this.units.set(id, u);
     this.unitList.push(u);
     u.spotted = this.state.fog[this.nav.tileAt(x, y)] === FOG_VISIBLE;
@@ -233,7 +299,7 @@ export class World {
   }
 
   newBrain(x: number, y: number): AntBrain {
-    return { role: 'none', homeX: x, homeY: y, homeId: 0, leash: 8, group: null, route: [], leg: 0, timer: 0, fleeUntil: 0, report: null, chaseStart: 0, ignoreUntil: 0, breach: 0, breachUntil: 0, waiting: false };
+    return { role: 'none', homeX: x, homeY: y, homeId: 0, leash: 8, group: null, route: [], leg: 0, timer: 0, fleeUntil: 0, report: null, chaseStart: 0, ignoreUntil: 0, breach: 0, breachUntil: 0, faceId: 0, faceUntil: 0, waiting: false };
   }
 
   spawnUnits(spawns: readonly UnitSpawn[], source: SimUnit['source']): SimUnit[] {
@@ -245,12 +311,18 @@ export class World {
       const count = s.count ?? 1;
       const profile = this.profileFor(s.unit, faction);
       for (let i = 0; i < count; i++) {
-        const spot = this.freeSpot(s.x, s.y, def.radius + 0.06, profile) ?? { x: s.x, y: s.y };
+        const spot = def.air ? this.airSpot(s.x, s.y, def.radius) : (this.freeSpot(s.x, s.y, def.radius + 0.06, profile) ?? { x: s.x, y: s.y });
         const u = this.createUnit(s.unit, faction, spot.x, spot.y, source, { tag: s.tag, facing: s.facing, hpFraction: s.hpFraction });
+        u.vulnerable = !!s.vulnerable;
         if (stranded) {
           u.stranded = true;
-          u.vulnerable = !!s.vulnerable;
           u.activity = 'stranded';
+        }
+        if (faction === 'ally') {
+          u.homeX = s.x;
+          u.homeY = s.y;
+          if (s.patrol) u.beat = s.patrol;
+          if (s.leaveAfter) u.leaveTick = this.tick + seconds(s.leaveAfter);
         }
         if (s.convoy && s.convoy.path.length) {
           u.convoy = { def: s.convoy, leg: 0, halted: false, arrived: false, lastEvent: -9999, clearSince: 0, announced: false };
@@ -266,9 +338,19 @@ export class World {
             u.ant.leash = 12;
           } else if (s.unit === 'antWorker' && !s.guard) {
             u.ant.role = 'forager';
+          } else if (s.unit === 'antQueen') {
+            u.ant.role = 'queen';
+            u.ant.leash = s.guard?.radius ?? 5;
+            u.aura = { zone: s.auraUntilZone ?? null };
           } else {
             u.ant.role = 'guard';
             u.ant.leash = s.guard?.radius ?? 7;
+          }
+          if (s.asleep) {
+            u.asleep = true;
+            u.ant.homeX = u.x;
+            u.ant.homeY = u.y;
+            this.sleepers++;
           }
         }
         out.push(u);
@@ -277,17 +359,18 @@ export class World {
     return out;
   }
 
-  createBuilding(type: BuildingType, faction: Faction, tx: number, ty: number, complete: boolean, tag: string | null, hpFraction = 1): SimBuilding {
+  createBuilding(type: BuildingType, faction: Faction, tx: number, ty: number, complete: boolean, tag: string | null, hpFraction = 1, upgrades: readonly UpgradeId[] = []): SimBuilding {
     const def = BUILDING_DEFS[type];
     const id = this.nextId++;
     const tiles: number[] = [];
     for (let j = 0; j < def.size; j++) for (let i = 0; i < def.size; i++) tiles.push((ty + j) * this.terrain.width + tx + i);
-    const maxHp = isAntBuilding(type) ? Math.round(def.hp * (this.difficulty === 'easy' ? 0.85 : 1)) : def.hp;
+    const extra = upgrades.reduce((s, id) => s + (UPGRADE_DEFS[id].hp ?? 0), 0);
+    const maxHp = isAntBuilding(type) ? Math.round(def.hp * (this.difficulty === 'easy' ? 0.85 : 1)) : def.hp + extra;
     const b: SimBuilding = {
       kind: 'building', id, type, faction, x: tx + def.size / 2, y: ty + def.size / 2, tx, ty, size: def.size,
       hp: complete ? Math.max(1, Math.round(maxHp * hpFraction)) : Math.max(1, Math.round(maxHp * 0.1)), maxHp,
-      complete, progress: complete ? 1 : 0, queue: [], rally: null, target: null, aim: 0, lastHitTick: -9999, lastAttackTick: -9999, tag,
-      def, dead: false, tiles, builders: 0, buildersLast: 0, cooldown: 0, attacker: 0, attackerTick: -9999, flooded: false, powerAcc: 0, repairAcc: 0,
+      complete, progress: complete ? 1 : 0, queue: [], rally: null, upgrades: [...upgrades], upgrading: null, shut: false, target: null, aim: 0, lastHitTick: -9999, lastAttackTick: -9999, tag,
+      def, weapon: buildingWeapon({ type, upgrades }), dead: false, tiles, builders: 0, buildersLast: 0, cooldown: 0, attacker: 0, attackerTick: -9999, flooded: false, powerAcc: 0, repairAcc: 0,
       scanTick: 0,
     };
     this.buildings.set(id, b);
@@ -300,7 +383,7 @@ export class World {
   spawnBuildings(spawns: readonly BuildingSpawn[]): SimBuilding[] {
     return spawns.map((s) => {
       const faction: Faction = s.faction ?? (isAntBuilding(s.building) ? 'ants' : 'player');
-      return this.createBuilding(s.building, faction, s.tx, s.ty, true, s.tag ?? null, s.hpFraction ?? 1);
+      return this.createBuilding(s.building, faction, s.tx, s.ty, true, s.tag ?? null, s.hpFraction ?? 1, s.upgrades ?? []);
     });
   }
 
@@ -320,7 +403,7 @@ export class World {
     }
     const node: SimNode = {
       kind: 'node', id, type: s.node, resource: def.resource, x: s.x, y: s.y, radius: def.radius, amount: Math.round(s.amount), maxAmount: Math.round(s.amount),
-      tag: s.tag ?? null, tiles, slots: [], slotsVersion: -1, flooded: false,
+      tag: s.tag ?? null, tiles, slots: [], slotsVersion: -1, bays: [], baysVersion: -1, flooded: false,
     };
     this.nodes.set(id, node);
     if (tiles.length) {
@@ -344,7 +427,7 @@ export class World {
   ejectFrom(tiles: readonly number[]): void {
     if (!tiles.length) return;
     for (const u of this.unitList) {
-      if (u.dead || this.nav.circleFree(u.x, u.y, u.radius * 0.98)) continue;
+      if (u.dead || u.air || this.nav.circleFree(u.x, u.y, u.radius * 0.98)) continue;
       const from = u.ejecting ? { x: u.ejectX, y: u.ejectY } : u;
       if (u.ejecting && this.nav.circleFree(from.x, from.y, u.radius * 0.98)) continue;
       this.startEject(u);
@@ -373,6 +456,18 @@ export class World {
     if (u.ant?.group) u.ant.group.alive--;
   }
 
+  /** Used up by its own effect: gone, but not a loss. */
+  expend(u: SimUnit): void {
+    this.leave(u);
+  }
+
+  /** Leaves the map alive, and tells everybody. */
+  leave(u: SimUnit): void {
+    if (u.dead) return;
+    this.removeUnit(u);
+    this.emit({ type: 'unitLeft', id: u.id, unit: u.type, faction: u.faction, tag: u.tag, x: u.x, y: u.y });
+  }
+
   /** Quiet removal (scouts slipping back into the nest). */
   removeUnit(u: SimUnit): void {
     if (u.dead) return;
@@ -393,6 +488,12 @@ export class World {
         this.state.economy.power += UNIT_DEFS[item.unit].cost.power;
       }
       b.queue.length = 0;
+      if (b.upgrading) {
+        const { cost } = UPGRADE_DEFS[b.upgrading.id];
+        this.state.economy.plastic += cost.plastic;
+        this.state.economy.power += cost.power;
+        b.upgrading = null;
+      }
     }
     this.nav.release(b.tiles, this.terrain);
     this.emit({ type: 'buildingDestroyed', id: b.id, building: b.type, faction: b.faction, x: b.x, y: b.y, size: b.size, tag: b.tag });
@@ -423,12 +524,13 @@ export class World {
   // --- player feedback -----------------------------------------------------
 
   underAttack(t: Target): void {
-    if (!isPlayerSide(t.faction)) return;
+    const guest = t.faction === 'neutral' && t.kind === 'unit' && !!t.ant;
+    if (!isPlayerSide(t.faction) && !guest) return;
     const now = this.tick;
     this.alerts = this.alerts.filter((a) => now - a.tick < seconds(9));
     for (const a of this.alerts) if (Math.hypot(a.x - t.x, a.y - t.y) < 13) return;
     this.alerts.push({ x: t.x, y: t.y, tick: now });
-    const what = t.faction === 'ally' ? 'ally' : t.kind === 'building' ? 'building' : t.type === 'worker' ? 'worker' : 'unit';
+    const what = t.faction !== 'player' ? 'ally' : t.kind === 'building' ? 'building' : t.def.gatherPerSecond ? 'worker' : 'unit';
     this.emit({ type: 'underAttack', id: t.id, what, x: t.x, y: t.y });
   }
 

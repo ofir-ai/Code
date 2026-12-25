@@ -1,6 +1,6 @@
 import type { Difficulty } from './mission';
 
-export const MISSION_COUNT = 15;
+export const MISSION_COUNT = 20;
 export const SAVE_KEY = 'backyard-front.save.v1';
 
 export interface MissionRecord {
@@ -25,7 +25,7 @@ export interface Settings {
 
 export interface SaveData {
   version: 1;
-  /** Highest unlocked mission id, 1..15. */
+  /** Highest unlocked mission id, 1..20. */
   unlocked: number;
   missions: Record<number, MissionRecord>;
   campaignComplete: boolean;

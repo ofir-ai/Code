@@ -311,6 +311,60 @@ describe('objectives', () => {
     expect(runtime.outcome).toBe('playing');
   });
 
+  it('upgrade counts what the player fitted, not what the mission placed', () => {
+    const { world, run, view } = play({
+      start: { plastic: 0, power: 0, camera: { x: 0, y: 0 }, units: [], nodes: [], buildings: [{ building: 'hq', tx: 2, ty: 2, upgrades: ['annex'] }, { building: 'zapper', tx: 10, ty: 2 }] },
+      objectives: [never, { id: 'a', kind: 'upgrade', upgrade: 'annex', count: 1, text: 'a' }, { id: 'sky', kind: 'upgrade', upgrade: 'skyZapper', count: 1, text: 'b' }],
+    });
+    run();
+    expect(view('a').progress!.current).toBe(0);
+    world.fits([...world.buildings.values()][1], 'skyZapper');
+    run();
+    expect(view('sky').status).toBe('complete');
+    expect(view('a').status).toBe('active');
+  });
+
+  it('protect counts crumbs the neutral Foragers bring home and fails when too few are left', () => {
+    const set = {
+      start: { plastic: 0, power: 0, camera: { x: 0, y: 0 }, units: [{ unit: 'antWorker' as const, x: 9, y: 9, count: 3, faction: 'neutral' as const, tag: 'amber', vulnerable: true }], nodes: [], buildings: [{ building: 'burrow' as const, faction: 'neutral' as const, tx: 2, ty: 2 }] },
+      objectives: [never, { id: 'p', kind: 'protect', tag: 'amber', food: 9, minAlive: 2, optional: true, text: 'a' }] as ObjectiveDef[],
+      triggers: [{ id: 't', when: { kind: 'objectiveFailed' as const, id: 'p' }, do: [{ kind: 'message' as const, speaker: 'scout' as const, text: 'Lost.' }] }],
+    };
+    const bring = (g: ReturnType<typeof play>, amount: number) => {
+      const nest = [...g.world.buildings.values()][0], [ant] = [...g.world.units.values()];
+      g.world.events.push({ type: 'resourceDelivered', worker: ant.id, depot: nest.id, resource: 'food', amount, x: 0, y: 0 });
+      g.run();
+    };
+    const won = play(set);
+    bring(won, 6);
+    expect(won.view('p').progress).toEqual({ current: 6, target: 9, unit: 'count' });
+    expect(won.view('p').markers).toHaveLength(1);
+    bring(won, 6);
+    expect(won.view('p').status).toBe('complete');
+    const lost = play(set);
+    lost.world.kill([...lost.world.units.values()][0]);
+    lost.run();
+    expect(lost.view('p').status).toBe('active');
+    lost.world.kill([...lost.world.units.values()][0]);
+    lost.run();
+    expect(lost.view('p').status).toBe('failed');
+    expect(lost.log.filter((e) => e.type === 'message')).toHaveLength(1);
+    expect(lost.runtime.outcome).toBe('playing');
+  });
+
+  it('a helicopter over the place is not a unit in the place', () => {
+    const { world, run, view } = play({
+      zones: [zone('far', 30, 30)],
+      objectives: [never, { id: 'r', kind: 'reach', zone: 'far', count: 1, text: 'a' }, { id: 'h', kind: 'hold', zones: ['far'], seconds: 1, text: 'b' }],
+    });
+    world.unit({ unit: 'helicopter', x: 30, y: 30 });
+    run(2);
+    expect([view('r').status, view('h').status]).toEqual(['active', 'active']);
+    world.unit({ unit: 'trooper', x: 30, y: 30 });
+    run(2);
+    expect([view('r').status, view('h').status]).toEqual(['complete', 'complete']);
+  });
+
   it('reports progress events for counted goals but not for every second of a timer', () => {
     const { world, run, log } = play({
       objectives: [

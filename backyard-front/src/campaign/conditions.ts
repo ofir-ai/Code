@@ -1,3 +1,4 @@
+import { UNIT_DEFS } from '../shared/catalog';
 import type { TriggerCondition } from '../shared/mission';
 import { TICK_SECONDS } from '../shared/types';
 import type { Ledger } from './ledger';
@@ -21,7 +22,7 @@ export function compileCondition(c: TriggerCondition, ledger: Ledger): Condition
       };
     case 'zoneEntered': {
       const by = c.by ?? 'player';
-      return latch(() => ledger.anyInZone(c.zone, (u) => u.faction === by && (c.tag === undefined || u.tag === c.tag)));
+      return latch(() => ledger.anyInZone(c.zone, (u) => u.faction === by && !UNIT_DEFS[u.type].air && (c.tag === undefined || u.tag === c.tag)));
     }
     case 'zoneOwner':
       return () => ledger.state.zones.get(c.zone)?.owner === c.owner;
@@ -31,8 +32,14 @@ export function compileCondition(c: TriggerCondition, ledger: Ledger): Condition
       return () => ledger.isWaveDefeated(c.wave);
     case 'rescued':
       return () => (ledger.rescued.get(c.tag)?.size ?? 0) > 0;
+    case 'objectiveFailed':
+      return () => ledger.objectiveFailed.has(c.id);
     case 'plasticDelivered':
       return () => ledger.state.economy.plasticDelivered >= c.amount;
+    case 'awake':
+      return () => ledger.awake.has(c.tag);
+    case 'hazardAt':
+      return () => (ledger.state.hazards.find((h) => h.id === c.hazard)?.progress ?? 0) >= c.progress - 1e-9;
     case 'all': {
       const parts = c.of.map((x) => compileCondition(x, ledger));
       // Evaluate every part each time, so latches are never skipped.

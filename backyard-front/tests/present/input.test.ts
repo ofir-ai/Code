@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MISSIONS } from '../../src/campaign/missions';
 import { createSession } from '../../src/app/session';
-import { BUILDING_DEFS, PLAYER_BUILD_MENU, UNIT_DEFS } from '../../src/shared/catalog';
+import { BUILDING_DEFS, PLAYER_BUILD_MENU, SUPPORTS, SUPPORT_DEFS, UNIT_DEFS, UPGRADES, UPGRADE_DEFS } from '../../src/shared/catalog';
 import { CAMERA_KEYS, ORDER_KEYS, buttonForKey, commandCard } from '../../src/present/input/card';
 import { contextOrders, lineTiles, snapFootprint } from '../../src/present/input/orders';
 import { Selection, boxSelect, capsuleDistance, idleWorkers, nextIdleWorker, normalizeBox } from '../../src/present/input/selection';
@@ -31,6 +31,21 @@ describe('hotkeys', () => {
       expect(keys.every(Boolean)).toBe(true);
     }
   });
+
+  it('gives training, upgrades and support calls of one building different keys', () => {
+    for (const b of PLAYER_BUILD_MENU) {
+      const taken = new Map<string, string>();
+      const claim = (key: string, what: string) => {
+        expect(taken.get(key) ?? what, `${BUILDING_DEFS[b].name}: ${key}`).toBe(what);
+        taken.set(key, what);
+      };
+      for (const u of BUILDING_DEFS[b].trains) claim(UNIT_DEFS[u].hotkey!, u);
+      // Stages of one building may share a key, because only one of them is on offer at a time.
+      for (const id of UPGRADES) if (UPGRADE_DEFS[id].building === b) claim(UPGRADE_DEFS[id].hotkey, UPGRADE_DEFS[id].requiresUpgrade && UPGRADE_DEFS[UPGRADE_DEFS[id].requiresUpgrade!].building === b ? UPGRADE_DEFS[id].requiresUpgrade! : id);
+      if (b === 'hq') for (const s of SUPPORTS) claim(SUPPORT_DEFS[s].hotkey, s);
+      expect(taken.has(ORDER_KEYS.demolish)).toBe(false);
+    }
+  });
 });
 
 describe('command card on every mission', () => {
@@ -51,6 +66,39 @@ describe('command card on every mission', () => {
       expect(card.some((b) => b.cmd === 'train:worker')).toBe(mission.rules.units.includes('worker'));
       expect(card.at(-1)!.cmd).toBe('demolish');
     }
+  });
+
+  it('shows upgrades one stage at a time and refits as a choice', () => {
+    const session = createSession(MISSIONS[19]);
+    const { sim, state } = session;
+    const selection = new Selection();
+    const offers = (id: number) => {
+      selection.set([id]);
+      return commandCard(session, selection, 'main').filter((b) => b.cmd.startsWith('upgrade:')).map((b) => b.cmd.slice(8));
+    };
+    const hq = [...state.buildings.values()].find((b) => b.type === 'hq')!;
+    expect(offers(hq.id)).toEqual(['annex']);
+    const [fitted, zapper, chosen] = sim.script.spawnBuildings([
+      { building: 'hq', tx: 6, ty: 40, upgrades: ['annex'] },
+      { building: 'zapper', tx: 14, ty: 40 },
+      { building: 'zapper', tx: 18, ty: 40, upgrades: ['skyZapper'] },
+    ]);
+    expect(offers(fitted)).toEqual(['mast']);
+    expect(offers(zapper).sort()).toEqual(['arcCoil', 'skyZapper']);
+    expect(offers(chosen)).toEqual([]);
+  });
+
+  it('gives work vehicles their own orders', () => {
+    const session = createSession(MISSIONS[19]);
+    const selection = new Selection();
+    const orders = (unit: 'dozer' | 'stickerLayer' | 'popbot' | 'trooper') => {
+      selection.set(session.sim.script.spawnUnits([{ unit, x: 18, y: 60 }]));
+      return commandCard(session, selection, 'main');
+    };
+    expect(orders('dozer').map((b) => b.cmd)).toEqual(expect.arrayContaining(['build', 'clear']));
+    expect(orders('stickerLayer').find((b) => b.cmd === 'placePad')).toMatchObject({ enabled: true, badge: `${UNIT_DEFS.stickerLayer.pads!.max}` });
+    expect(orders('popbot').some((b) => b.cmd === 'burst')).toBe(true);
+    expect(orders('trooper').some((b) => ['build', 'clear', 'placePad', 'burst'].includes(b.cmd))).toBe(false);
   });
 
   it('maps key codes to buttons', () => {
@@ -141,6 +189,30 @@ describe('context orders', () => {
     b.hp = b.maxHp;
     b.complete = false;
     expect(kinds(contextOrders([worker], null, b, 6, 6, false))).toEqual(['repair']);
+  });
+  it('sends a Toy Dozer at dirt and soldiers at whatever hides behind it', () => {
+    const dozer = stillUnit({ type: 'dozer', x: 0, y: 0 });
+    const mound = stillBuilding('mound', 5, 5);
+    mound.faction = 'ants';
+    expect(kinds(contextOrders([dozer], null, mound, 6, 6, false))).toEqual(['clear']);
+    expect(kinds(contextOrders([dozer, trooper], null, mound, 6, 6, false))).toEqual(['clear', 'attack']);
+  });
+  it('sends only those who can shoot that high at a flying ant', () => {
+    const wing = stillUnit({ type: 'antWinged', x: 5, y: 5 });
+    const mortar = stillUnit({ type: 'mortar', x: 0, y: 0 });
+    const track = stillUnit({ type: 'halftrack', x: 0, y: 0 });
+    const [attack, follow] = contextOrders([mortar, track], null, wing, 5, 5, false);
+    expect(attack.command).toMatchObject({ type: 'attack', units: [track.id] });
+    expect(follow.command).toMatchObject({ type: 'follow', units: [mortar.id] });
+  });
+  it('lets a Patch-Up Buggy mend vehicles and finished structures only', () => {
+    const buggy = stillUnit({ type: 'buggy', x: 0, y: 0 });
+    const tank = stillUnit({ type: 'tank', x: 4, y: 4 });
+    tank.hp -= 30;
+    expect(kinds(contextOrders([buggy], null, tank, 4, 4, false))).toEqual(['repair']);
+    const site = stillBuilding('tower', 5, 5);
+    site.complete = false;
+    expect(kinds(contextOrders([buggy], null, site, 6, 6, false))).toEqual(['move']);
   });
   it('returns cargo to a depot', () => {
     const w = stillUnit({ type: 'worker', x: 0, y: 0 });

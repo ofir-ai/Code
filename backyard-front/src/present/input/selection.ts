@@ -1,4 +1,4 @@
-import { COMBAT_UNITS, isAntUnit } from '../../shared/catalog';
+import { COMBAT_UNITS, UNIT_DEFS, isAntUnit } from '../../shared/catalog';
 import type { BuildingState, EntityId, NodeState, SimState, UnitState } from '../../shared/types';
 
 export interface Point {
@@ -147,10 +147,14 @@ export function boxSelect(state: SimState, box: ScreenBox, project: (e: UnitStat
   return [];
 }
 
-/** Workers with nothing to do, in id order so cycling is stable. */
+/** Gathers or builds for a living: Haulers, Scrap Haulers and Toy Dozers. */
+export const isLabour = (u: UnitState): boolean => !!UNIT_DEFS[u.type].gatherPerSecond || !!UNIT_DEFS[u.type].buildSpeed;
+export const isIdleWorker = (u: UnitState): boolean => isLabour(u) && isMine(u) && u.activity === 'idle' && u.orders.length === 0;
+
+/** Workers and work vehicles with nothing to do, in id order so cycling is stable. */
 export function idleWorkers(state: SimState): UnitState[] {
   const out: UnitState[] = [];
-  for (const u of state.units.values()) if (u.type === 'worker' && isMine(u) && u.activity === 'idle' && u.orders.length === 0) out.push(u);
+  for (const u of state.units.values()) if (isIdleWorker(u)) out.push(u);
   return out;
 }
 

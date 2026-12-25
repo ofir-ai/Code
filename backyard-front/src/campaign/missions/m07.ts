@@ -21,7 +21,8 @@ export const mission07: MissionDef = {
     advice: [
       'Skaters see much further than Troopers. Spot the Haulers from a distance, then send the squad.',
       'Lost Haulers join whoever reaches them first. Clear the ants around them before you walk up.',
-      'Not every landmark is worth a visit. Two of them have ants and no Haulers.',
+      'Not every landmark has Haulers. One of the empty ones has a wrecked toy truck, which is almost as good.',
+      'Scrap Haulers carry three loads at once. Build a Depot next to a far pile, and never send them out alone.',
     ],
   },
   debrief:
@@ -73,7 +74,7 @@ export const mission07: MissionDef = {
       ...strew(['grassTuft', 'daisy', 'clover'], 72, 2, 56, 94, 24, 44),
     ],
   },
-  rules: { buildings: ['depot', 'barracks', 'barricade', 'gunnest'], units: ['worker', 'trooper', 'scout', 'medic', 'lobber'], unitCap: 40, lighting: 'overcast' },
+  rules: { buildings: ['depot', 'barracks', 'barricade', 'gunnest'], units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'scrapHauler'], upgrades: ['locker'], unitCap: 40, lighting: 'overcast' },
   start: {
     plastic: 240,
     power: 0,
@@ -107,6 +108,7 @@ export const mission07: MissionDef = {
     nodes: [
       { node: 'toyTruck', x: 55.5, y: 67, amount: 1800 },
       { node: 'toyRobot', x: 48, y: 76, amount: 1500 },
+      { node: 'toyTruck', x: 42.5, y: 25, amount: 1200 },
       { node: 'crumbs', x: 60, y: 14, amount: 240 },
       { node: 'crumbs', x: 44, y: 11, amount: 200 },
     ],
@@ -133,6 +135,7 @@ export const mission07: MissionDef = {
     { id: 'scouts', kind: 'train', unit: 'scout', count: 2, text: 'Train two Skaters', hint: 'Select the Barracks and press E.' },
     { id: 'find', kind: 'rescue', tag: 'lost', count: 8, text: 'Find the eight missing Haulers', hint: 'Beat the ants at a landmark first. Then walk up to the Haulers and they join you.' },
     { id: 'home', kind: 'reach', zone: 'camp', tag: 'lost', count: 4, text: 'Bring four of them back to camp', hint: 'They are unarmed. Walk them home with the squad.' },
+    { id: 'salvage', kind: 'collect', resource: 'plastic', amount: 450, zone: 'can', optional: true, text: 'Salvage 450 plastic at the watering can', hint: 'Clear the ants, build a Depot beside the wrecked truck and send a Scrap Hauler with an escort.' },
     { id: 'camp', kind: 'defeatWaves', waves: ['angry'], text: 'Defend the camp against the big patrol', after: ['find'], hint: 'They come down the trail from the watering can.' },
   ],
   fail: [
@@ -142,7 +145,8 @@ export const mission07: MissionDef = {
   triggers: [
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'command', text: 'Eight Haulers missing, and all I have is a map with a lot of green on it. Find them. Start with some fast eyes.' }] },
     { id: 'skaters', when: { kind: 'objective', id: 'scouts', delay: 1 }, do: [{ kind: 'message', speaker: 'scout', text: 'Skaters rolling. We spot them from the trail, the squad picks them up. If we roll in with ants around, the Haulers get bitten first.' }] },
-    { id: 'can', when: { kind: 'zoneEntered', zone: 'can' }, do: [{ kind: 'message', speaker: 'scout', text: 'Watering can: no Haulers, plenty of ants. Moving on would be my advice.' }] },
+    { id: 'can', when: { kind: 'zoneEntered', zone: 'can' }, do: [{ kind: 'message', speaker: 'scout', text: 'Watering can: no Haulers, plenty of ants, and one wrecked toy truck full of plastic. Too far to carry it home by hand.' }] },
+    { id: 'salvaged', when: { kind: 'objective', id: 'salvage', delay: 1 }, do: [{ kind: 'message', speaker: 'engineer', text: 'That Scrap Hauler moved more plastic than my whole crew before lunch. Do not tell my crew.', tone: 'success' }] },
     { id: 'ball', when: { kind: 'zoneEntered', zone: 'ball' }, do: [{ kind: 'message', speaker: 'scout', text: 'Found a ball. Did not find any Haulers. The ants here seem to like the ball.' }] },
     { id: 'first', when: { kind: 'rescued', tag: 'lost' }, do: [{ kind: 'message', speaker: 'engineer', text: 'Those are mine! Tell them they are in trouble, and give them a biscuit. Then walk them home, they have nothing to shoot with.', tone: 'success' }] },
     {
@@ -156,6 +160,7 @@ export const mission07: MissionDef = {
   ],
   tips: [
     { id: 'skater', text: 'Skaters see furthest of all. Train them with E at the Barracks.', keys: ['E'], until: { kind: 'objective', id: 'scouts' } },
+    { id: 'scrap', text: 'The Command Post now assembles Scrap Haulers: select it and press E.', keys: ['E'], when: { kind: 'time', at: 75 }, until: { kind: 'seconds', seconds: 14 } },
     { id: 'minimap', text: 'Right-click the minimap to send units to a far place directly.', keys: ['Right Click'], when: { kind: 'objective', id: 'scouts' }, until: { kind: 'seconds', seconds: 14 } },
     { id: 'hold', text: 'Press H to hold position in the grass. Hidden soldiers fire first.', keys: ['H'], when: { kind: 'objective', id: 'scouts', delay: 20 }, until: { kind: 'seconds', seconds: 14 } },
   ],

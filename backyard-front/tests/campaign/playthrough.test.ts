@@ -38,6 +38,13 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
     expect(r.outcome, `${r.reason} ${r.objectives}`).toBe('victory');
   }, 60_000);
 
+  it.skipIf(!m.objectives.some((o) => o.optional))('its optional objectives can be completed as well', () => {
+    const r = playMission(m.id, { seed: 1, style: { thorough: true }, limit: TIME_LIMIT });
+    row(m.id, 'thorough', r);
+    expect(r.outcome, `${r.reason} ${r.objectives}`).toBe('victory');
+    for (const o of m.objectives) expect(r.objectives).toContain(`${o.id}:done`);
+  }, 60_000);
+
   // Mission 1 waits for its student; every other mission punishes an absent player.
   it.skipIf(m.id === 1)('is lost by doing nothing', () => {
     const r = playMission(m.id, { bot: false, limit: 20 * 60 });
@@ -65,7 +72,12 @@ it('mission 1 is lost when the raid meets no resistance', () => {
 
 /** Drops an overwhelming number of ants where it hurts, with only this rule active. */
 function provoke(m: MissionDef, rule: FailDef): GameSession['runtime'] {
-  const session = createSession({ ...m, fail: [rule] }, { seed: 1 });
+  // A clock that starts with an objective: that objective is done after two seconds.
+  const after = rule.kind === 'timeout' ? rule.after : undefined;
+  const early: Partial<MissionDef> = after
+    ? { objectives: m.objectives.map((o) => (o.id === after ? { id: o.id, text: o.text, kind: 'script' } : o)), triggers: [{ id: 'early', when: { kind: 'time', at: 2 }, do: [{ kind: 'completeObjective', id: after }] }] }
+    : {};
+  const session = createSession({ ...m, ...early, fail: [rule] }, { seed: 1 });
   const { state, sim, runtime } = session;
   const targets = (): Vec2[] => {
     const own = [...state.buildings.values()].filter((b) => b.faction !== 'ants');

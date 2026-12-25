@@ -1,5 +1,5 @@
 import type { Settings } from '../../shared/save';
-import type { Actions } from './actions';
+import type { Actions, TargetOrder } from './actions';
 import type { CameraRig } from './camera';
 import { buttonForKey, commandCard } from './card';
 import { hoverCursor, type CursorKind, type Target } from './orders';
@@ -27,6 +27,7 @@ export interface ControlHost {
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
+const AIM: Record<TargetOrder, CursorKind | 'attackMove' | 'patrol' | 'place'> = { move: 'move', attackMove: 'attackMove', patrol: 'patrol', clear: 'build', placePad: 'place', 'support:flare': 'place' };
 const DRAG_PIXELS = 6;
 const EDGE_PIXELS = 10;
 const DOUBLE_MS = 340;
@@ -309,7 +310,7 @@ export class Controls {
     }
     this.hover = this.mouse.over && !this.band && !this.drag && actions.mode.kind !== 'place' ? this.h.pick(this.mouse.x, this.mouse.y) : null;
     if (actions.mode.kind === 'place') this.h.setCursor('place');
-    else if (actions.mode.kind === 'target') this.h.setCursor(actions.mode.order === 'move' ? 'move' : actions.mode.order);
+    else if (actions.mode.kind === 'target') this.h.setCursor(AIM[actions.mode.order]);
     else {
       const { state } = actions.session;
       this.h.setCursor(hoverCursor(actions.selection.commandable(state), actions.selection.building(state), this.hover));

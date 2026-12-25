@@ -1,6 +1,6 @@
 import { FOG_EXPLORED, FOG_HIDDEN, FOG_VISIBLE } from '../shared/types';
 import { isPlayerSide, type SimUnit } from './entities';
-import { seconds, type World } from './world';
+import { seconds, TERRAIN_EARTH, type World } from './world';
 
 const SPOT_CONCEALED = 4;
 const near: SimUnit[] = [];
@@ -8,9 +8,14 @@ const near: SimUnit[] = [];
 /** What the player side sees, plus who is spotted in tall grass. */
 export class Fog {
   private readonly next: Uint8Array;
+  private readonly seen: Int32Array;
+  private readonly queue: Int32Array;
+  private stampNo = 0;
 
   constructor(private readonly w: World) {
     this.next = new Uint8Array(w.state.fog.length);
+    this.seen = new Int32Array(w.walled ? w.state.fog.length : 0);
+    this.queue = new Int32Array(w.walled ? w.state.fog.length : 0);
   }
 
   update(): void {
@@ -18,14 +23,14 @@ export class Fog {
     const { fog } = w.state;
     const next = this.next;
     next.fill(0);
-    const scale = w.mission.rules.visionScale ?? 1;
-    for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction)) this.stamp(u.x, u.y, u.def.vision * scale);
+    const scale = w.state.ambient.vision;
+    for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction)) this.look(u.x, u.y, u.def.vision * scale);
     // Whoever attacks out of the dark gives away its position.
     for (const u of w.unitList) if (!u.dead && u.faction === 'ants' && u.lastAttackTick > w.tick - seconds(1.5)) this.stamp(u.x, u.y, 1.6);
     for (const b of w.buildingList) {
       if (b.dead || !isPlayerSide(b.faction)) continue;
       const base = b.complete ? b.def.vision : Math.min(3, b.def.vision);
-      this.stamp(b.x, b.y, b.type === 'lightpost' ? base : base * scale + b.size / 2);
+      this.look(b.x, b.y, b.type === 'lightpost' ? base : base * scale + b.size / 2);
     }
     if (w.reveals.length) {
       w.reveals = w.reveals.filter((r) => r.until > w.tick);
@@ -41,6 +46,37 @@ export class Fog {
     }
     if (changed) w.state.fogVersion++;
     this.spot();
+  }
+
+  /** Between solid walls sight follows the tunnels, a step around each corner at most. */
+  private look(x: number, y: number, r: number): void {
+    const { w, next, seen, queue } = this;
+    if (!w.walled) return this.stamp(x, y, r);
+    const { width: W, height: H, surface } = w.terrain;
+    const mark = ++this.stampNo;
+    const ci = Math.floor(x), cj = Math.floor(y);
+    let head = 0, tail = 0, ring = 0;
+    queue[tail++] = cj * W + ci;
+    seen[cj * W + ci] = mark;
+    const rr = r * r;
+    for (let end = tail; head < tail && ring <= r + 1; ring++, end = tail) {
+      while (head < end) {
+        const k = queue[head++];
+        next[k] = 1;
+        if (surface[k] === TERRAIN_EARTH) continue;
+        const i = k % W, j = (k - i) / W;
+        for (let dj = -1; dj <= 1; dj++) {
+          for (let di = -1; di <= 1; di++) {
+            const a = i + di, b = j + dj;
+            if (a < 0 || b < 0 || a >= W || b >= H) continue;
+            const n = b * W + a;
+            if (seen[n] === mark || (a + 0.5 - x) ** 2 + (b + 0.5 - y) ** 2 > rr) continue;
+            seen[n] = mark;
+            queue[tail++] = n;
+          }
+        }
+      }
+    }
   }
 
   private stamp(x: number, y: number, r: number): void {
@@ -62,7 +98,7 @@ export class Fog {
       if (u.dead) continue;
       const k = w.nav.tileAt(u.x, u.y);
       let hidden = false;
-      if (w.terrain.conceal[k] && !u.def.vehicle && u.lastAttackTick < w.tick - seconds(2)) {
+      if (w.terrain.conceal[k] && !u.def.vehicle && !u.air && u.lastAttackTick < w.tick - seconds(2)) {
         hidden = true;
         const ants = u.faction === 'ants';
         for (const v of w.near(u.x, u.y, SPOT_CONCEALED, near)) {

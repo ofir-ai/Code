@@ -1,8 +1,8 @@
-import { UNIT_DEFS } from '../../shared/catalog';
+import { BUILDING_DEFS, UNIT_DEFS, canReach } from '../../shared/catalog';
 import type { Command } from '../../shared/commands';
-import type { BuildingState, NodeState, UnitState } from '../../shared/types';
+import type { BuildingState, EntityId, NodeState, UnitState } from '../../shared/types';
 import type { UiEvent } from '../../shared/mission';
-import { isCombat, isEnemy } from './selection';
+import { isCombat, isEnemy, isLabour } from './selection';
 
 export type MarkerKind = 'move' | 'attack' | 'gather' | 'build';
 
@@ -16,46 +16,63 @@ export interface PlannedOrder {
   ui?: UiEvent;
 }
 
+/** Earth that a Toy Dozer can push away. */
+export const isDirt = (t: Target): t is BuildingState => t?.kind === 'building' && (t.type === 'mound' || t.type === 'tunnel');
+const flying = (t: UnitState | BuildingState): boolean => t.kind === 'unit' && !!UNIT_DEFS[t.type].air;
+const reaches = (u: UnitState, t: UnitState | BuildingState): boolean => {
+  const w = UNIT_DEFS[u.type].weapon;
+  return !!w && canReach(w, flying(t));
+};
+
 /**
  * What a right-click means for this selection. A mixed group may get several
- * orders (workers gather while soldiers walk over to cover them).
+ * orders (Haulers gather while soldiers walk over to cover them).
  */
 export function contextOrders(units: readonly UnitState[], building: BuildingState | null, target: Target, x: number, y: number, queue: boolean): PlannedOrder[] {
   if (building) {
-    if (building.faction !== 'player' || !building.complete) return [];
+    if (building.faction !== 'player' || !building.complete || !BUILDING_DEFS[building.type].trains.length) return [];
     const t = target && (target.kind === 'node' || (target.kind === 'building' && target.id !== building.id)) ? target.id : undefined;
     return [{ command: { type: 'setRally', building: building.id, x, y, target: t }, marker: target?.kind === 'node' ? 'gather' : 'move', flash: t, ui: 'rallySet' }];
   }
   if (!units.length) return [];
   const all = units.map((u) => u.id);
-  const workers = units.filter((u) => u.type === 'worker');
-  const others = units.filter((u) => u.type !== 'worker').map((u) => u.id);
-  const wid = workers.map((u) => u.id);
-  const move = (ids: number[]): PlannedOrder => ({ command: { type: 'move', units: ids, x, y, queue }, marker: 'move', ui: 'moveOrdered' });
-  const split = (first: PlannedOrder): PlannedOrder[] => (others.length ? [first, { ...move(others), ui: undefined }] : [first]);
+  const having = (test: (u: UnitState) => unknown): EntityId[] => units.filter((u) => u !== target && test(u)).map((u) => u.id);
+  const move = (ids: EntityId[]): PlannedOrder => ({ command: { type: 'move', units: ids, x, y, queue }, marker: 'move', ui: 'moveOrdered' });
+  /** Whoever cannot do the job walks over to cover those who can. */
+  const split = (busy: EntityId[], first: PlannedOrder): PlannedOrder[] => {
+    const others = all.filter((id) => !busy.includes(id) && id !== target?.id);
+    return others.length ? [first, { ...move(others), ui: undefined }] : [first];
+  };
 
   if (!target) return [move(all)];
 
   if (target.kind === 'node') {
-    if (!wid.length || target.resource === 'food') return [move(all)];
-    return split({ command: { type: 'gather', units: wid, node: target.id, queue }, marker: 'gather', flash: target.id, ui: 'gatherOrdered' });
+    const crew = having((u) => UNIT_DEFS[u.type].gatherPerSecond);
+    if (!crew.length || target.resource === 'food') return [move(all)];
+    return split(crew, { command: { type: 'gather', units: crew, node: target.id, queue }, marker: 'gather', flash: target.id, ui: 'gatherOrdered' });
   }
 
   if (isEnemy(target)) {
+    const out: PlannedOrder[] = [];
+    const dozers = isDirt(target) ? having((u) => UNIT_DEFS[u.type].digSpeed) : [];
+    if (dozers.length) out.push({ command: { type: 'clear', units: dozers, target: target.id, queue }, marker: 'build', flash: target.id });
+    let able = having((u) => reaches(u, target));
+    // Nobody can shoot that high: let the simulation say so.
+    if (!able.length && !out.length) able = having((u) => UNIT_DEFS[u.type].weapon);
+    if (able.length) out.push({ command: { type: 'attack', units: able, target: target.id, queue }, marker: 'attack', flash: target.id, ui: 'attackOrdered' });
+    if (!out.length) return [move(all)];
     // Medics cannot shoot; send them along behind the others.
-    const able = units.filter((u) => UNIT_DEFS[u.type].weapon).map((u) => u.id);
-    const support = units.filter((u) => !UNIT_DEFS[u.type].weapon).map((u) => u.id);
-    if (!able.length) return [move(all)];
-    const out: PlannedOrder[] = [{ command: { type: 'attack', units: able, target: target.id, queue }, marker: 'attack', flash: target.id, ui: 'attackOrdered' }];
-    if (support.length) out.push({ command: { type: 'follow', units: support, target: able[0], queue }, marker: 'attack' });
+    const support = all.filter((id) => !able.includes(id) && !dozers.includes(id));
+    if (support.length) out.push({ command: { type: 'follow', units: support, target: able[0] ?? dozers[0], queue }, marker: 'attack' });
     return out;
   }
 
   if (target.kind === 'building') {
-    if (wid.length && target.faction !== 'neutral') {
-      const carrying = workers.filter((u) => u.carrying && u.carrying.amount > 0).map((u) => u.id);
-      if (!target.complete || target.hp < target.maxHp) return split({ command: { type: 'repair', units: wid, target: target.id, queue }, marker: 'build', flash: target.id });
-      if (carrying.length) return split({ command: { type: 'returnCargo', units: carrying, depot: target.id, queue }, marker: 'gather', flash: target.id });
+    if (target.faction !== 'neutral') {
+      const fixers = having((u) => UNIT_DEFS[u.type].buildSpeed || (UNIT_DEFS[u.type].mend && target.complete));
+      if (fixers.length && (!target.complete || target.hp < target.maxHp)) return split(fixers, { command: { type: 'repair', units: fixers, target: target.id, queue }, marker: 'build', flash: target.id });
+      const loaded = having((u) => u.carrying && u.carrying.amount > 0);
+      if (loaded.length) return split(loaded, { command: { type: 'returnCargo', units: loaded, depot: target.id, queue }, marker: 'gather', flash: target.id });
     }
     return [move(all)];
   }
@@ -64,7 +81,8 @@ export function contextOrders(units: readonly UnitState[], building: BuildingSta
   const rest = all.filter((id) => id !== target.id);
   if (!rest.length) return [];
   if (target.faction === 'neutral') return [move(rest)];
-  if (wid.length && UNIT_DEFS[target.type].vehicle && target.hp < target.maxHp) return split({ command: { type: 'repair', units: wid.filter((id) => id !== target.id), target: target.id, queue }, marker: 'build', flash: target.id });
+  const fixers = having((u) => UNIT_DEFS[u.type].buildSpeed || UNIT_DEFS[u.type].mend);
+  if (fixers.length && UNIT_DEFS[target.type].vehicle && target.hp < target.maxHp) return split(fixers, { command: { type: 'repair', units: fixers, target: target.id, queue }, marker: 'build', flash: target.id });
   return [{ command: { type: 'follow', units: rest, target: target.id, queue }, marker: 'move', flash: target.id }];
 }
 
@@ -75,6 +93,7 @@ export function hoverCursor(units: readonly UnitState[], building: BuildingState
   if (building?.faction === 'player' && building.complete && building.type !== 'barricade') return target?.kind === 'node' ? 'gather' : target && 'faction' in target && target.faction === 'player' ? 'select' : 'default';
   if (!units.length) return target ? 'select' : 'default';
   if (!target) return 'move';
+  if (target.kind === 'unit' && isEnemy(target) && flying(target) && !units.some((u) => reaches(u, target))) return 'no';
   const plan = contextOrders(units, null, target, 0, 0, false)[0];
   if (!plan) return 'select';
   if (plan.marker === 'attack') return 'attack';
@@ -85,7 +104,7 @@ export function hoverCursor(units: readonly UnitState[], building: BuildingState
   return 'move';
 }
 
-export const canAttack = (units: readonly UnitState[]): boolean => units.some((u) => UNIT_DEFS[u.type].weapon && (isCombat(u) || u.type === 'worker'));
+export const canAttack = (units: readonly UnitState[]): boolean => units.some((u) => UNIT_DEFS[u.type].weapon && (isCombat(u) || isLabour(u)));
 
 /** Top-left tile for a footprint centred on the cursor. */
 export const snapFootprint = (x: number, y: number, size: number): { tx: number; ty: number } => ({ tx: Math.round(x - size / 2), ty: Math.round(y - size / 2) });

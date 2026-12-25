@@ -333,6 +333,9 @@ const ACID: Rgb = [0.62, 0.7, 0.08];
 const MIST: Rgb = [0.62, 0.82, 0.78];
 const ZAP: Rgb = [0.62, 0.5, 1.9];
 const TRACER: Rgb = [2.0, 1.35, 0.45];
+const FOAM: Rgb = [0.86, 0.95, 1.0];
+const SKY_ACID: Rgb = [0.12, 0.72, 0.9];
+const FLAK: Rgb = [0.5, 1.5, 2.0];
 
 const chunkModel = () =>
   cachedModel('fx:chunk', () => {
@@ -361,6 +364,14 @@ const globModel = () =>
     return b.build();
   });
 
+const foamModel = () =>
+  cachedModel('fx:foam', () => {
+    const b = new ModelBuilder();
+    b.ball(0.2, { color: '#e4f5ff', rough: 0.85 }, {}, 10, 8);
+    for (const [x, y, z] of [[0.13, 0.08, 0.06], [-0.12, 0.05, -0.1], [0.02, -0.12, 0.1], [-0.05, 0.13, 0.08]]) b.ball(0.12, { color: '#cfe9f7', rough: 0.85 }, { x, y, z }, 8, 6);
+    return b.build();
+  });
+
 const rand = (a: number, b: number): number => a + (b - a) * Math.random();
 
 /** Short-lived visuals. Purely cosmetic, so plain Math.random is fine here. */
@@ -371,6 +382,7 @@ export class Effects {
   private readonly caps: ModelBatch;
   private readonly shells: ModelBatch;
   private readonly globs: ModelBatch;
+  private readonly foams: ModelBatch;
   private readonly debris: ModelBatch;
   private readonly projectiles: Projectile[] = [];
   private readonly chunks: Chunk[] = [];
@@ -382,8 +394,9 @@ export class Effects {
     this.caps = new ModelBatch(capModel(), world, { capacity: 8 });
     this.shells = new ModelBatch(shellModel(), world, { capacity: 8 });
     this.globs = new ModelBatch(globModel(), world, { capacity: 8 });
+    this.foams = new ModelBatch(foamModel(), world, { capacity: 8 });
     this.debris = new ModelBatch(chunkModel(), world, { capacity: 64 });
-    this.group.add(this.particles.mesh, this.beams.mesh, this.caps.group, this.shells.group, this.globs.group, this.debris.group);
+    this.group.add(this.particles.mesh, this.beams.mesh, this.caps.group, this.shells.group, this.globs.group, this.foams.group, this.debris.group);
   }
 
   emit(i: ParticleInit): void {
@@ -446,6 +459,19 @@ export class Effects {
     });
   }
 
+  /** Puffs of toy foam that swell, settle and stay for a moment. */
+  foam(x: number, h: number, y: number, n: number, spread: number, size: number): void {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28;
+      const s = Math.sqrt(Math.random()) * spread;
+      const life = rand(0.9, 1.9);
+      this.particles.emit({
+        x: x + Math.cos(a) * 0.2, y: h + rand(0, 0.35), z: y + Math.sin(a) * 0.2, vx: Math.cos(a) * s * 3.4, vy: rand(0.4, 2.2), vz: Math.sin(a) * s * 3.4,
+        gravity: 3.2, drag: 3.4, life, size: size * rand(0.6, 1.1), grow: size * 0.45, color: FOAM, alpha: 0.95, shape: i % 3 ? SPRITE.soft : SPRITE.puff, spin: rand(-0.5, 0.5),
+      });
+    }
+  }
+
   /** (sx, sh, sy) is the muzzle in world space, `th` the height hit on the target. */
   shot(kind: ShotKind, sx: number, sh: number, sy: number, tx: number, th: number, ty: number, travel: number): void {
     const a = Math.atan2(ty - sy, tx - sx);
@@ -473,6 +499,26 @@ export class Effects {
         this.projectiles.push({ kind, ax: sx, ay: sh, az: sy, bx: tx, by: th, bz: ty, t: 0, travel: Math.max(0.08, travel), arc, spin: rand(0, 6) });
         break;
       }
+      case 'foam':
+        if (travel <= 0) break; // a Pop-Up Bot; its burst comes as an impact
+        this.foam(sx, sh, sy, 5, 0.25, 0.2);
+        for (let i = 0; i < 3; i++) this.smoke(sx, sh, sy, 0.3, [0.6, 0.62, 0.62]);
+        this.projectiles.push({ kind, ax: sx, ay: sh, az: sy, bx: tx, by: th, bz: ty, t: 0, travel, arc: 1.6 + d * 0.4, spin: rand(0, 6) });
+        break;
+      case 'spitUp':
+        for (let i = 0; i < 5; i++)
+          this.particles.emit({ x: sx, y: sh, z: sy, vx: Math.cos(a) * 1.5 + rand(-0.6, 0.6), vy: rand(1.5, 3), vz: Math.sin(a) * 1.5 + rand(-0.6, 0.6), gravity: 7, life: 0.4, size: 0.1, color: SKY_ACID, shape: SPRITE.drop });
+        this.projectiles.push({ kind, ax: sx, ay: sh, az: sy, bx: tx, by: th, bz: ty, t: 0, travel: Math.max(0.1, travel), arc: 0.3, spin: 0 });
+        break;
+      case 'flak': {
+        // Bolt from the emitters, then a ring of sparks where it finds the swarm.
+        this.zap(sx, sh, sy, tx, th, ty, FLAK);
+        this.beams.emit(sx, sh, sy, tx, th, ty, 0.09, 0.14, FLAK);
+        this.ring(tx, th, ty, 1.7, FLAK, 0.3);
+        this.particles.emit({ x: tx, y: th, z: ty, life: 0.18, size: 0.9, color: [0.6, 1.5, 1.9], add: 1, shape: SPRITE.star });
+        for (let i = 0; i < 3; i++) this.smoke(tx + rand(-0.4, 0.4), th + rand(-0.3, 0.3), ty + rand(-0.4, 0.4), 0.3, [0.3, 0.34, 0.38]);
+        break;
+      }
       case 'spray':
         for (let i = 0; i < 7; i++) {
           const b = a + rand(-0.24, 0.24);
@@ -489,7 +535,7 @@ export class Effects {
     }
   }
 
-  zap(sx: number, sh: number, sy: number, tx: number, th: number, ty: number): void {
+  zap(sx: number, sh: number, sy: number, tx: number, th: number, ty: number, color = ZAP): void {
     for (let s = 0; s < 2; s++) {
       let px = sx;
       let py = sh;
@@ -501,7 +547,7 @@ export class Effects {
         const qx = sx + (tx - sx) * t + rand(-w, w);
         const qy = sh + (th - sh) * t + rand(-w, w) + Math.sin(t * Math.PI) * 0.3;
         const qz = sy + (ty - sy) * t + rand(-w, w);
-        this.beams.emit(px, py, pz, qx, qy, qz, s ? 0.05 : 0.1, 0.16 + s * 0.05, ZAP);
+        this.beams.emit(px, py, pz, qx, qy, qz, s ? 0.05 : 0.1, 0.16 + s * 0.05, color);
         px = qx;
         py = qy;
         pz = qz;
@@ -538,6 +584,18 @@ export class Effects {
       case 'zap':
         this.sparks(x, h + 0.4, y, 5, [0.9, 0.8, 1.8], 3);
         break;
+      case 'foam':
+        this.ring(x, h + 0.25, y, splash * 1.15, [0.7, 0.95, 1.1], 0.32, 0.5);
+        this.foam(x, h + 0.2, y, Math.round(10 + splash * 8), splash * 0.9, 0.42);
+        this.shatter(x, h + 0.3, y, 5, [[0.75, 0.88, 0.95]], 0.12, 3);
+        break;
+      case 'spitUp':
+        for (let i = 0; i < 8; i++) {
+          const a = Math.random() * 6.28;
+          this.particles.emit({ x, y: h + 3.4, z: y, vx: Math.cos(a) * rand(0.6, 2.2), vy: rand(-0.4, 1.8), vz: Math.sin(a) * rand(0.6, 2.2), gravity: 8, life: rand(0.35, 0.7), size: rand(0.07, 0.15), color: SKY_ACID, shape: SPRITE.drop });
+        }
+        this.particles.emit({ x, y: h + 3.4, z: y, life: 0.5, size: 0.4, grow: 1, color: SKY_ACID, alpha: 0.45, shape: SPRITE.puff });
+        break;
       default:
         this.dust(x, y, 2, 0.24);
     }
@@ -548,6 +606,7 @@ export class Effects {
     this.caps.begin();
     this.shells.begin();
     this.globs.begin();
+    this.foams.begin();
     this.debris.begin();
     let n = 0;
     for (const p of projectiles) {
@@ -567,9 +626,14 @@ export class Effects {
       } else if (p.kind === 'cannon') {
         this.shells.push(composeMatrix(m, x, y, z, face, slope, 0, 1.2), inst);
         this.particles.emit({ x, y, z, life: 0.22, size: 0.12, grow: 0.3, color: [0.8, 0.7, 0.55], alpha: 0.4, shape: SPRITE.puff });
+      } else if (p.kind === 'foam') {
+        this.foams.push(composeMatrix(m, x, y, z, face, p.spin + t * 7, 0, 1.25), inst);
+        if (Math.random() < dt * 40) this.particles.emit({ x, y, z, life: 0.6, size: 0.12, grow: 0.25, color: FOAM, alpha: 0.7, shape: SPRITE.puff });
       } else {
-        this.globs.push(composeMatrix(m, x, y, z, face, slope, 0, 1.1), inst);
-        if (Math.random() < dt * 26) this.particles.emit({ x, y, z, vy: -0.4, gravity: 5, life: 0.35, size: 0.06, color: ACID, shape: SPRITE.drop });
+        const sky = p.kind === 'spitUp';
+        if (sky) inst.flash = 0.25;
+        this.globs.push(composeMatrix(m, x, y, z, face, slope, 0, sky ? 1.35 : 1.1), inst);
+        if (Math.random() < dt * (sky ? 60 : 26)) this.particles.emit({ x, y, z, vy: -0.4, gravity: 5, life: 0.35, size: sky ? 0.11 : 0.06, color: sky ? SKY_ACID : ACID, shape: SPRITE.drop });
       }
     }
     projectiles.length = n;
@@ -604,6 +668,7 @@ export class Effects {
     this.caps.end();
     this.shells.end();
     this.globs.end();
+    this.foams.end();
     this.debris.end();
     this.particles.update(dt);
     this.beams.update(dt);
@@ -613,6 +678,6 @@ export class Effects {
     this.group.removeFromParent();
     this.particles.dispose();
     this.beams.dispose();
-    for (const b of [this.caps, this.shells, this.globs, this.debris]) b.dispose();
+    for (const b of [this.caps, this.shells, this.globs, this.foams, this.debris]) b.dispose();
   }
 }

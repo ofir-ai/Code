@@ -1,0 +1,162 @@
+import type { MissionDef } from '../../shared/mission';
+import { at, prop, props, strew, wall } from './kit';
+
+/**
+ * Mist over the back garden. The base lies in the middle of the south side
+ * between two garden lanterns. Three Spore Caps stand out in the mist, west,
+ * north and east, and nothing that walks out of it stays down in the dark.
+ */
+export const mission19: MissionDef = {
+  id: 19,
+  title: 'The Quiet Colony',
+  focus: 'Light',
+  briefing: {
+    situation:
+      'It did not stay below. Three pale caps have come up in the back garden overnight, and with them the mist. The ants near them have stopped digging, stopped carrying and stopped making any sound. We call them Hollow Ants. The Amber Colony has sent us its last five fighters, which tells you what they think of it.',
+    orders: [
+      'Keep the Command Post standing.',
+      'Destroy all three Spore Caps, in the west, the north and the east.',
+    ],
+    advice: [
+      'A Hollow Ant that falls in the dark gets up again, twice. In the light of a Light Post, a garden lantern or a Flare Kite it stays down.',
+      'Sprayers, Zappers and foam wash the spores off. What they bring down does not come back.',
+      'A Spore Cap closes in the dark and shrugs off everything. Put a Light Post next to it, or a Flare Kite over it, and shoot while it is open.',
+      'The Signal Mast is already up. Flares cost power, so keep the batteries coming.',
+    ],
+  },
+  debrief:
+    'The three caps are ash and the mist is thinner. Down in the lower garden, where nobody mows, something much larger is still glowing. Sprue has seen it through the scope. He did not make a joke about it.',
+  map: {
+    width: 112,
+    height: 92,
+    seed: 119,
+    base: 'lawn',
+    backdrop: 'hedge',
+    patches: [
+      { surface: 'moss', shape: 'circle', x: 18, y: 25, r: 11, rough: 2.4 },
+      { surface: 'moss', shape: 'circle', x: 57, y: 13, r: 10, rough: 2.4 },
+      { surface: 'moss', shape: 'circle', x: 95, y: 30, r: 11, rough: 2.4 },
+      { surface: 'dirt', shape: 'path', points: [at(54, 70), at(40, 58), at(28, 44), at(19, 30)], width: 4.5, rough: 1.2 },
+      { surface: 'dirt', shape: 'path', points: [at(56, 68), at(56, 50), at(60, 36), at(57, 18)], width: 4.5, rough: 1.2 },
+      { surface: 'dirt', shape: 'path', points: [at(60, 70), at(74, 58), at(84, 46), at(94, 34)], width: 4.5, rough: 1.2 },
+      { surface: 'patio', shape: 'rect', x: 45, y: 70, w: 24, h: 12, rough: 0 },
+      { surface: 'mud', shape: 'circle', x: 36, y: 26, r: 6, rough: 1.8 },
+      { surface: 'mud', shape: 'circle', x: 78, y: 24, r: 6, rough: 1.8 },
+      { surface: 'water', shape: 'circle', x: 101, y: 66, r: 7, rough: 1.4 },
+      { surface: 'sand', shape: 'circle', x: 101, y: 66, r: 0.1, rough: 0 },
+      { surface: 'tallgrass', shape: 'circle', x: 10, y: 60, r: 7, rough: 2 },
+      { surface: 'tallgrass', shape: 'circle', x: 84, y: 82, r: 6, rough: 2 },
+      { surface: 'tallgrass', shape: 'circle', x: 38, y: 8, r: 5, rough: 1.8 },
+    ],
+    hills: [
+      { x: 18, y: 24, r: 14, height: 0.9 },
+      { x: 95, y: 29, r: 14, height: 0.9 },
+      { x: 57, y: 12, r: 13, height: 1.1 },
+      { x: 26, y: 78, r: 9, height: 1.2 },
+    ],
+    hoses: [{ points: [at(0, 82), at(12, 78), at(16, 86), at(26, 92)], color: 'green' }],
+    props: [
+      prop('lantern', 41, 57.5),
+      prop('lantern', 74, 59),
+      prop('lantern', 13, 72),
+      prop('stump', 28, 34.5),
+      prop('stump', 72, 40, { rot: 1 }),
+      prop('gnome', 86, 56, { variant: 1 }),
+      prop('flowerpot', 34, 84, { variant: 1 }),
+      prop('flowerpotTipped', 82, 71, { rot: 0.5 }),
+      prop('wateringCan', 46, 27, { rot: 0.9 }),
+      prop('bucket', 6, 44, { variant: 1 }),
+      ...wall('log', 34, 47, 44, 43, 1.6, 6),
+      ...wall('log', 68, 48, 78, 52, 1.6, 6),
+      ...wall('log', 46, 36, 53, 39, 1.6, 8),
+      ...props('rock', [[8, 33], [27, 19], [66, 22], [47, 14], [86, 19], [103, 40], [62, 52], [22, 56], [94, 52], [74, 10]]),
+      ...props('pinecone', [[34, 66], [68, 30], [90, 74], [18, 48], [50, 20]]),
+      ...props('mushroom', [[12, 30], [24, 27], [50, 8], [65, 12], [89, 34], [101, 26], [15, 17], [92, 22]]),
+      ...props('glowcap', [[13, 22], [22, 18], [24, 31], [52, 17], [63, 9], [62, 18], [89, 27], [100, 33], [97, 22]]),
+      ...strew(['leaf', 'twig', 'grassTuft', 'clover'], 191, 2, 2, 108, 88, 150),
+    ],
+  },
+  rules: {
+    buildings: ['hq', 'depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper', 'lightpost', 'tower', 'bunker'],
+    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank', 'scrapHauler', 'dozer', 'halftrack', 'buggy', 'popbot', 'mortar'],
+    upgrades: ['locker', 'gearworks', 'arcCoil'],
+    support: ['airmail', 'flare'],
+    unitCap: 60,
+    lighting: 'mist',
+    visionScale: 0.6,
+    eerie: true,
+  },
+  start: {
+    plastic: 450,
+    power: 100,
+    camera: at(57, 70),
+    units: [
+      { unit: 'worker', x: 52, y: 80, count: 7 },
+      { unit: 'dozer', x: 63, y: 80 },
+      { unit: 'trooper', x: 56, y: 67, count: 6 },
+      { unit: 'sprayer', x: 52, y: 67, count: 3 },
+      { unit: 'medic', x: 60, y: 68 },
+      // The last fighters of the Amber Colony stay close to the light.
+      { unit: 'antSoldier', x: 45, y: 62, count: 3, faction: 'ally', patrol: [at(45, 62), at(52, 60)] },
+      { unit: 'antSoldier', x: 69, y: 62, count: 2, faction: 'ally', patrol: [at(69, 62), at(62, 60)] },
+      // The lamplighters who went ahead and did not come back.
+      { unit: 'worker', x: 13, y: 74.6, count: 3, stranded: true, tag: 'lamplighters' },
+      { unit: 'antHollow', x: 30, y: 72, count: 3, guard: { radius: 6 } },
+      // Out in the mist.
+      { unit: 'antHollow', x: 23, y: 33, count: 6, guard: { radius: 7 } },
+      { unit: 'antHollow', x: 58, y: 25, count: 7, guard: { radius: 7 } },
+      { unit: 'antHollow', x: 89, y: 38, count: 6, guard: { radius: 7 } },
+      // Two groups that are still themselves, and in a very bad mood.
+      { unit: 'antSoldier', x: 36, y: 20, count: 5, guard: { radius: 8 } },
+      { unit: 'antSpitter', x: 80, y: 18, count: 3, guard: { radius: 7 } },
+      { unit: 'antSoldier', x: 77, y: 20, count: 4, guard: { radius: 8 } },
+    ],
+    buildings: [
+      { building: 'hq', tx: 55, ty: 73, upgrades: ['annex', 'mast'] },
+      { building: 'barracks', tx: 47, ty: 71 },
+      { building: 'power', tx: 65, ty: 71 },
+      { building: 'lightpost', tx: 56, ty: 62 },
+      { building: 'sporecap', tx: 16, ty: 22, tag: 'cap-west' },
+      { building: 'sporecap', tx: 55, ty: 9, tag: 'cap-north' },
+      { building: 'sporecap', tx: 94, ty: 27, tag: 'cap-east' },
+    ],
+    nodes: [
+      { node: 'toyRobot', x: 48, y: 82, amount: 1100 },
+      { node: 'toyTruck', x: 66, y: 81, amount: 1100 },
+      { node: 'batteryPack', x: 72, y: 74, amount: 700 },
+      { node: 'toyTruck', x: 25, y: 60, amount: 1300 },
+      { node: 'toyRobot', x: 90, y: 62, amount: 1300 },
+      { node: 'batteryPack', x: 38, y: 70, amount: 600 },
+      { node: 'toyRobot', x: 66, y: 44, amount: 900 },
+    ],
+  },
+  zones: [],
+  ants: {
+    sprouts: { every: 18, max: 7 },
+    waves: [
+      { id: 'first', label: 'Something in the mist', at: 100, warning: 18, from: at(57, 15), requiresTag: 'cap-north', units: { antHollow: 6 }, target: 'hq' },
+      { id: 'west', label: 'Hollow Ants from the west', at: 165, warning: 18, from: at(20, 28), requiresTag: 'cap-west', units: { antHollow: 8 }, target: 'hq', repeat: { every: 120, growth: 1.18, times: 8 } },
+      { id: 'east', label: 'Hollow Ants from the east', at: 215, warning: 18, from: at(92, 33), requiresTag: 'cap-east', units: { antHollow: 8 }, target: 'hq', repeat: { every: 120, growth: 1.18, times: 8 } },
+      { id: 'north', label: 'Hollow Ants from the north', at: 265, warning: 18, from: at(57, 15), requiresTag: 'cap-north', units: { antHollow: 9 }, target: 'hq', repeat: { every: 120, growth: 1.18, times: 8 } },
+      { id: 'tide', label: 'A long pale row', at: 420, warning: 30, major: true, from: at(57, 17), units: { antHollow: 26 }, target: 'hq' },
+      { id: 'answer', label: 'Every cap at once', warning: 12, from: at(57, 30), units: { antHollow: 12, antSoldier: 6 }, target: 'hq' },
+    ],
+  },
+  objectives: [
+    { id: 'west', kind: 'destroy', tag: 'cap-west', count: 1, text: 'Destroy the western Spore Cap', hint: 'Light first, then shoot. A Light Post within a few steps will do.', markers: [at(20, 28)] },
+    { id: 'north', kind: 'destroy', tag: 'cap-north', count: 1, text: 'Destroy the northern Spore Cap', hint: 'Mortars and Lobbers can work from behind the Light Post.', markers: [at(57, 15)] },
+    { id: 'east', kind: 'destroy', tag: 'cap-east', count: 1, text: 'Destroy the eastern Spore Cap', hint: 'A Flare Kite opens it for twenty-five seconds.', markers: [at(92, 31)] },
+    { id: 'lamplighters', kind: 'rescue', tag: 'lamplighters', count: 3, optional: true, text: 'Fetch the three lamplighters', hint: 'They are sitting under a lantern in the far west and will not leave it alone.', markers: [at(14, 73)] },
+  ],
+  fail: [{ kind: 'noHq', reason: 'The lights at the Command Post went out, one after the other.' }],
+  triggers: [
+    { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'field', text: 'Listen. No, really, listen. There are three hundred ants out there and I cannot hear a single one.' }] },
+    { id: 'fell', when: { kind: 'time', at: 30 }, do: [{ kind: 'message', speaker: 'engineer', text: 'Light Posts, as many as you can afford, wherever you mean to stand and fight. Whatever falls under a lamp stays there.' }] },
+    { id: 'tap', when: { kind: 'time', at: 84 }, do: [{ kind: 'message', speaker: 'unknown', text: 'tap. tap tap. tap.' }] },
+    { id: 'lamps', when: { kind: 'rescued', tag: 'lamplighters' }, do: [{ kind: 'message', speaker: 'engineer', text: 'My lamplighters! They have batteries with them, and they say they are never going to be more than an arm away from a lamp again.', tone: 'success' }, { kind: 'grant', plastic: 150, power: 100 }] },
+    { id: 'one', when: { kind: 'any', of: [{ kind: 'destroyed', tag: 'cap-west' }, { kind: 'destroyed', tag: 'cap-north' }, { kind: 'destroyed', tag: 'cap-east' }] }, do: [{ kind: 'message', speaker: 'command', text: 'One cap down, and the others felt it. Here comes the answer.', tone: 'warning' }, { kind: 'startWave', wave: 'answer' }, { kind: 'grant', plastic: 200, power: 60 }] },
+    { id: 'long', when: { kind: 'time', at: 392 }, do: [{ kind: 'message', speaker: 'scout', text: 'There is a row of them on the north path. It does not end. They are not marching, they are just... walking.', tone: 'warning' }] },
+    { id: 'thin', when: { kind: 'all', of: [{ kind: 'destroyed', tag: 'cap-west' }, { kind: 'destroyed', tag: 'cap-east' }] }, do: [{ kind: 'ambient', lighting: 'night', seconds: 12, vision: 0.8 }, { kind: 'message', speaker: 'scout', text: 'The mist is lifting! I can see my own boots!', tone: 'success' }] },
+  ],
+  parTime: 720,
+};

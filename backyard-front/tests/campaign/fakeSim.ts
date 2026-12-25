@@ -7,11 +7,15 @@ import {
   FOG_VISIBLE,
   TICK_SECONDS,
   type BuildingState,
+  type DigState,
   type EntityId,
   type Faction,
+  type HazardState,
   type NodeState,
+  type PadState,
   type UnitState,
   type UpcomingWave,
+  type UpgradeId,
   type ZoneState,
 } from '../../src/shared/types';
 
@@ -65,6 +69,13 @@ export class FakeSim {
       fog: this.fog,
       fogVersion: 0,
       waterLevel: -Infinity,
+      pads: new Map<EntityId, PadState>(),
+      digs: [] as DigState[],
+      support: { airmail: 0, flare: 0 },
+      hazards: [] as HazardState[],
+      ambient: { lighting: mission.rules.lighting, seconds: 0, vision: 1 },
+      mown: new Uint8Array(0),
+      mownVersion: 0,
     };
     for (const z of mission.zones) {
       this.zones.set(z.id, { ...z, capturable: !!z.capturable, owner: z.owner ?? 'neutral', control: 0, contested: false, visible: z.visible ?? true });
@@ -88,11 +99,16 @@ export class FakeSim {
           for (const u of this.units.values()) if (u.tag === tag) u.faction = faction;
         },
         setZoneVisible: log('setZoneVisible'),
+        setAmbient: log('setAmbient'),
+        startHazard: log('startHazard'),
+        wakeTag: log('wakeTag'),
       },
       issue: () => ({ ok: true }),
       checkPlacement: () => ({ ok: true, tiles: [] }),
       buildBlocker: () => null,
       trainBlocker: () => null,
+      upgradeBlocker: () => null,
+      supportBlocker: () => null,
       step: () => {},
       drainEvents: () => [],
     };
@@ -107,6 +123,7 @@ export class FakeSim {
         x: s.x, y: s.y, prevX: s.x, prevY: s.y, facing: 0, prevFacing: 0, aim: 0, hp: def.hp, maxHp: def.hp,
         activity: s.stranded ? 'stranded' : 'idle', orders: [], target: null, carrying: null, inCover: false, concealed: false,
         lastHitTick: -999, lastAttackTick: -999, tag: s.tag ?? null,
+        charges: null, skyward: false, windup: 0, empowered: false, slowed: false, asleep: false, fallen: 0,
       };
       this.units.set(id, u);
       this.events.push({ type: 'unitSpawned', id, unit: s.unit, faction: u.faction, source: 'script' });
@@ -121,7 +138,7 @@ export class FakeSim {
     const b: BuildingState = {
       kind: 'building', id, type: s.building, faction, x: s.tx + def.size / 2, y: s.ty + def.size / 2, tx: s.tx, ty: s.ty, size: def.size,
       hp: def.hp, maxHp: def.hp, complete: true, progress: 1, queue: [], rally: null, target: null, aim: 0,
-      lastHitTick: -999, lastAttackTick: -999, tag: s.tag ?? null,
+      lastHitTick: -999, lastAttackTick: -999, tag: s.tag ?? null, upgrades: [...(s.upgrades ?? [])], upgrading: null, shut: false,
     };
     this.buildings.set(id, b);
     return b;
@@ -133,6 +150,12 @@ export class FakeSim {
     this.events.push({ type: 'buildingPlaced', id: b.id, building: b.type, faction: 'player', x: b.x, y: b.y });
     this.events.push({ type: 'buildingCompleted', id: b.id, building: b.type, faction: 'player', x: b.x, y: b.y });
     return b;
+  }
+
+  /** An improvement the player paid for has just been fitted. */
+  fits(b: BuildingState, upgrade: UpgradeId): void {
+    b.upgrades.push(upgrade);
+    this.events.push({ type: 'upgradeCompleted', id: b.id, upgrade, x: b.x, y: b.y });
   }
 
   trains(type: UnitState['type']): void {

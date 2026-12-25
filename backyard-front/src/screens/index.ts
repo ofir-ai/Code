@@ -1,11 +1,11 @@
 import './screens.css';
 import { carefulLimit, medalsFor } from '../campaign/progress';
-import { BUILDING_DEFS, UNIT_DEFS } from '../shared/catalog';
+import { BUILDING_DEFS, UNIT_DEFS, isAntBuilding } from '../shared/catalog';
 import type { MissionDef, ObjectiveView } from '../shared/mission';
 import { MISSION_COUNT, type Settings } from '../shared/save';
 import type { UnitType } from '../shared/types';
 import type { CreateScreens, MissionResult, Screens } from '../shared/ui';
-import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, buildKeys, defeatTips, firstSeen, trainKeys, type ControlRow } from './content';
+import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
 import { drawDiagram } from './diagram';
 import { button, formatTime, h } from './dom';
 import { moveFocus } from './focus';
@@ -89,7 +89,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       'main-menu',
       'sheet-menu',
       [
-        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Fifteen missions. Some assembly required.')),
+        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Twenty missions. Some assembly required.')),
         menu,
         h('footer.menu-foot', null, partArt(done ? MISSION_COUNT : next.id, wins() >= next.id), h('p', null, h('strong', null, `${wins()} of ${missions.length}`), ` missions won`, h('br'), h('strong', null, totalMedals()), ' medals earned')),
       ],
@@ -103,7 +103,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       'sheet-small',
       [
         h('h2', null, 'Reset progress?'),
-        h('p', null, 'Missions 2 to 15 lock again, and all medals and best times are deleted. Your settings stay as they are. This cannot be undone.'),
+        h('p', null, `Missions 2 to ${MISSION_COUNT} lock again, and all medals and best times are deleted. Your settings stay as they are. This cannot be undone.`),
         h('div.actions', null,
           button('confirm-reset', 'Reset progress', () => {
             progress.reset();
@@ -179,7 +179,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
             frame,
             h('ul.legend', null,
               legend('start', 'Your squad'),
-              m.start.buildings.some((b) => !['nest', 'burrow', 'mound'].includes(b.building)) ? legend('base', 'Friendly base') : null,
+              m.start.buildings.some((b) => !isAntBuilding(b.building)) ? legend('base', 'Friendly base') : null,
               legend('goal', 'Objective'),
               m.start.nodes.some((n) => n.node !== 'crumbs' && n.node !== 'batteryPack') ? legend('plastic', 'Plastic') : null,
               m.start.nodes.some((n) => n.node === 'batteryPack') ? legend('battery', 'Batteries') : null,
@@ -213,7 +213,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       counts.set(u.unit, (counts.get(u.unit) ?? 0) + (u.count ?? 1));
     }
     const units = [...counts].map(([type, n]) => `${n} ${n === 1 ? UNIT_DEFS[type].name : UNIT_DEFS[type].plural}`);
-    const buildings = m.start.buildings.filter((b) => (b.faction ?? 'player') === 'player' && !['nest', 'burrow', 'mound'].includes(b.building)).map((b) => BUILDING_DEFS[b.building].name);
+    const buildings = m.start.buildings.filter((b) => (b.faction ?? 'player') === 'player' && !isAntBuilding(b.building)).map((b) => BUILDING_DEFS[b.building].name);
     const stock = [m.start.plastic ? `${m.start.plastic} plastic` : '', m.start.power ? `${m.start.power} power` : ''].filter(Boolean);
     return [...new Set(buildings), ...units, ...stock];
   }
@@ -253,6 +253,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
     if (!o.progress || o.status !== 'active' || (o.progress.unit === 'count' && o.progress.target === 1)) return null;
     const { current: n, target, unit } = o.progress;
     const text = unit === 'time' ? `${formatTime(n)} / ${formatTime(target)}` : `${Math.floor(n)} / ${target}${unit === 'count' ? '' : ` ${unit}`}`;
+    if (unit === 'percent') return h('span.goal-progress', null, `${Math.floor(n)}%`);
     return h('span.goal-progress', null, text);
   }
 
@@ -347,7 +348,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
         h('ol.shelf', null, missions.map((m) => h('li', null, partArt(m.id, true), h('span', null, m.title), medalPips(progress.data.missions[m.id]?.medals ?? 0)))),
         h('div.complete-text', null,
           h('div', null,
-            h('p.lead', null, 'The nest gate is shut, the frame is empty and every part has found its place. The ants have moved to the neighbour’s garden, where they are said to be very happy.'),
+            h('p.lead', null, 'The mist is gone, the frame is empty and every part has found its place. The ants have moved back under the hedge, and leave a crumb at the sandbox now and then. Nobody has asked them to. Nobody has asked them to stop.'),
             h('p', null, medals === MISSION_COUNT * 3
               ? 'Every medal earned. Colonel Resin has asked for a larger shelf.'
               : `Colonel Resin sends his thanks and a small reminder: ${MISSION_COUNT * 3 - medals} ${MISSION_COUNT * 3 - medals === 1 ? 'medal is' : 'medals are'} still in the box. Any mission can be replayed.`)),
@@ -420,7 +421,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
 
   // --- How to play ---------------------------------------------------------
 
-  function howToPlay(back: () => void, tab: 'basics' | 'controls' | 'ants' = 'basics'): void {
+  function howToPlay(back: () => void, tab: 'basics' | 'controls' | 'kit' | 'ants' = 'basics'): void {
     const keys = (row: ControlRow) =>
       h('li', null,
         h('span.keys', null, row[0].map((k) => (k === '|' ? h('i', null, 'or') : h('kbd', null, k)))),
@@ -430,9 +431,12 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       controls: () => {
         const [camera, selecting, orders] = CONTROLS.map((c) => [h('h3', null, c.title), h('ul.keylist', null, c.rows.map(keys))]);
         const building = [h('h3', null, 'Building: B, then'), h('ul.keylist.two', null, buildKeys().map(keys))];
-        const training = [h('h3', null, 'Training'), ...trainKeys().map((t) => h('div.train', null, h('span', null, t.at), h('ul.keylist.inline', null, t.rows.map(keys))))];
+        const training = [h('h3', null, 'Training and upgrades'), ...trainKeys().map((t) => h('div.train', null, h('span', null, t.at), h('ul.keylist.inline', null, t.rows.map(keys))))];
         return h('div.controls', null, h('section', null, camera, building), h('section', null, selecting), h('section', null, orders, training));
       },
+      kit: () =>
+        h('div.kit', null, kitGuide().map((g) => h('section', null, h('h3', null, g.title), h('ul', null, g.entries.map((e) =>
+          h('li', null, h('h4', null, e.name), h('p.kit-role', null, `${e.role} · ${[e.cost.plastic && `${e.cost.plastic} plastic`, e.cost.power && `${e.cost.power} power`].filter(Boolean).join(', ')}`), h('p', null, e.text))))))),
       ants: () => h('ul.guide', null, FIELD_GUIDE.map((g) => h('li', null, h('h3', null, UNIT_DEFS[g.ant].name), h('p', null, UNIT_DEFS[g.ant].description), h('p.answer', null, g.answer)))),
     }[tab]();
     const tabButton = (id: typeof tab, label: string) =>
@@ -441,7 +445,7 @@ export const createScreens: CreateScreens = (host, missions, progress, handlers)
       'how-to-play',
       'sheet-wide sheet-howto',
       [
-        h('header.sheet-head', null, h('h2', null, 'How to play'), h('div.tabs', { role: 'tablist' }, tabButton('basics', 'Basics'), tabButton('controls', 'Controls'), tabButton('ants', 'Know your ants'))),
+        h('header.sheet-head', null, h('h2', null, 'How to play'), h('div.tabs', { role: 'tablist' }, tabButton('basics', 'Basics'), tabButton('controls', 'Controls'), tabButton('kit', 'Know your kit'), tabButton('ants', 'Know your ants'))),
         h('div.howto-body', null, panel),
         h('div.actions', null, button('back', 'Back', back, 'primary')),
       ],

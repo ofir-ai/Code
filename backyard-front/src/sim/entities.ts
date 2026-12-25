@@ -1,7 +1,7 @@
 import type { BuildingDef, UnitDef, WeaponDef } from '../shared/catalog';
 import type { ShotKind } from '../shared/events';
 import type { ConvoyDef } from '../shared/mission';
-import type { BuildingState, EntityId, Faction, NodeState, OrderView, UnitState, Vec2 } from '../shared/types';
+import type { BuildingState, EntityId, Faction, NodeState, OrderView, PadState, UnitState, Vec2 } from '../shared/types';
 import type { Profile } from './nav';
 
 /** Internal side of the public state objects. The extra fields never leave src/sim. */
@@ -21,7 +21,7 @@ export interface Order extends OrderView {
   batch?: number;
 }
 
-export type AntRole = 'none' | 'guard' | 'garrison' | 'patrol' | 'group' | 'forager' | 'scout';
+export type AntRole = 'none' | 'guard' | 'garrison' | 'patrol' | 'group' | 'forager' | 'scout' | 'tunneler' | 'queen';
 
 export interface AntBrain {
   role: AntRole;
@@ -44,6 +44,9 @@ export interface AntBrain {
   /** Structure currently being chewed through because it blocks the way. */
   breach: EntityId;
   breachUntil: number;
+  /** Nest Guards keep the shield toward one enemy at a time, until this tick. */
+  faceId: EntityId;
+  faceUntil: number;
   /** In place and waiting for the rest of the group; foragers: time to go home. */
   waiting: boolean;
 }
@@ -57,7 +60,7 @@ export interface AntGroup {
   isRaid: boolean;
   via: Vec2[];
   leg: number;
-  target: 'hq' | { tag: string } | { id: EntityId } | Vec2;
+  target: 'hq' | 'gatherers' | 'squad' | { tag: string } | { hazard: string } | { id: EntityId } | Vec2;
   targetId: EntityId;
   alive: number;
   toSpawn: number;
@@ -82,6 +85,8 @@ export interface SimUnit extends UnitState {
   def: UnitDef;
   radius: number;
   profile: Profile;
+  /** Flies: ignores walls, terrain and everything that walks. */
+  air: boolean;
   dead: boolean;
   orders: Order[];
   source: 'start' | 'trained' | 'script' | 'wave' | 'nest';
@@ -133,6 +138,23 @@ export interface SimUnit extends UnitState {
   spotted: boolean;
   scanTick: number;
   healTarget: EntityId;
+  /** Tick until which sticky feet slow it down. */
+  slowUntil: number;
+  /** Tick the anti-air windup began, or -1. */
+  windupStart: number;
+  deflectTick: number;
+  /** Already falling back; cleared once it is in shape again. */
+  fallingBack: boolean;
+  /** Seconds until the next sticker pad is ready. */
+  refill: number;
+  /** Sleeping ant: tick it will wake up, or -1, and who is to blame. */
+  wakeTick: number;
+  wakeBy: EntityId;
+  /** Hollow Ant: how often it can still get up, and the tick it does so next. */
+  risesLeft: number;
+  riseTick: number;
+  /** Ant Queen: still strengthening the others, until this zone is taken. */
+  aura: { zone: string | null } | null;
 
   // work
   cargoAcc: number;
@@ -148,12 +170,21 @@ export interface SimUnit extends UnitState {
   spotFor: EntityId;
   depotId: EntityId;
 
+  /** Allies on loan: when to go home, and where that is. */
+  leaveTick: number;
+  homeX: number;
+  homeY: number;
+  /** Points an allied unit walks between. */
+  beat: Vec2[];
+
   convoy: { def: ConvoyDef; leg: number; halted: boolean; arrived: boolean; lastEvent: number; clearSince: number; announced: boolean } | null;
   ant: AntBrain | null;
 }
 
 export interface SimBuilding extends BuildingState {
   def: BuildingDef;
+  /** Current gun, refits included. */
+  weapon: WeaponDef | null;
   dead: boolean;
   tiles: number[];
   builders: number;
@@ -178,6 +209,9 @@ export interface SimNode extends NodeState {
   tiles: number[];
   slots: NodeSlot[];
   slotsVersion: number;
+  /** Parking bays around the pile for wide gatherers. */
+  bays: NodeSlot[];
+  baysVersion: number;
   flooded: boolean;
 }
 
@@ -195,6 +229,21 @@ export interface Projectile {
   target: EntityId;
   impactTick: number;
 }
+
+export interface SimPad extends PadState {
+  slow: number;
+  /** Ants that already stepped on it. */
+  caught: Set<EntityId>;
+  until: number;
+}
+
+export const weaponOf = (a: Target): WeaponDef | null => (a.kind === 'unit' ? a.def.weapon : a.weapon);
+/** Carries a gun and is meant to use it (Haulers only bite when cornered). */
+export const isArmed = (u: SimUnit): boolean => !!u.def.weapon && !u.def.civilian;
+export const flies = (t: Target): boolean => t.kind === 'unit' && t.air;
+
+/** On its feet and minding its surroundings. */
+export const isUp = (u: SimUnit): boolean => !u.asleep && u.fallen <= 0;
 
 export const isAntSide = (f: Faction): boolean => f === 'ants';
 export const isPlayerSide = (f: Faction): boolean => f === 'player' || f === 'ally';

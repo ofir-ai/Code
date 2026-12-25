@@ -11,15 +11,16 @@ export const mission06: MissionDef = {
   focus: 'Vehicles',
   briefing: {
     situation:
-      'Lieutenant Mold and four soldiers hold a small outpost at the far end of the garden bench. The ants packed the only gap in the fallen plank with dirt, and nothing we carry will dig through it in time.',
+      'Lieutenant Mold and four soldiers hold a small outpost at the far end of the garden bench. The ants packed the only gap in the fallen plank with dirt, and our rifles only dust it.',
     orders: [
       'Build a Battery Station and a Workshop.',
       'Assemble a Windup Tank.',
-      'Blast at least two Dirt Mounds out of the gap.',
+      'Clear at least two Dirt Mounds from the gap, with a cannon or with a Toy Dozer.',
       'Drive a tank to the outpost.',
     ],
     advice: [
       'The Workshop and the tank both need power. Haulers can also carry charge home from the old battery pack.',
+      'The Toy Dozer comes from the Command Post. It shovels dirt, and it builds more than twice as fast as a Hauler. It does not fight.',
       'The outpost can hold for a good ten minutes. It cannot hold for twenty.',
       'A tank is strong, not lonely. Send rifles along to keep the Biters off its key.',
     ],
@@ -70,7 +71,8 @@ export const mission06: MissionDef = {
   },
   rules: {
     buildings: ['depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest'],
-    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'tank'],
+    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'tank', 'dozer'],
+    upgrades: ['locker'],
     unitCap: 44,
     lighting: 'afternoon',
   },
@@ -123,7 +125,7 @@ export const mission06: MissionDef = {
     { id: 'power', kind: 'build', building: 'power', count: 1, text: 'Build a Battery Station', hint: 'It charges on its own. A second one doubles the pace.' },
     { id: 'workshop', kind: 'build', building: 'workshop', count: 1, text: 'Build a Workshop', after: ['power'], hint: 'Needs 40 power. Send a Hauler to the battery pack if you are in a hurry.' },
     { id: 'tank', kind: 'train', unit: 'tank', count: 1, text: 'Assemble a Windup Tank', after: ['workshop'], hint: 'Select the Workshop and press Q.' },
-    { id: 'mounds', kind: 'destroy', tag: 'plug', count: 2, text: 'Clear two Dirt Mounds from the gap', hint: 'Select the tank and right-click a mound. Soldiers do not attack dirt on their own.', markers: [at(43, 34.5)] },
+    { id: 'mounds', kind: 'destroy', tag: 'plug', count: 2, text: 'Clear two Dirt Mounds from the gap', hint: 'Select a tank or a Toy Dozer and right-click a mound. There are ants waiting behind it.', markers: [at(43, 34.5)] },
     { id: 'relief', kind: 'reach', zone: 'outpost', unit: 'tank', count: 1, text: 'Drive a tank to the outpost', after: ['mounds'], hint: 'Take riflemen along. The last stretch is open ground.' },
   ],
   fail: [
@@ -132,9 +134,9 @@ export const mission06: MissionDef = {
   ],
   triggers: [
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'field', text: 'Mold here. We are fine. We are surrounded, but fine. Take your time, within reason.' }] },
-    { id: 'why', when: { kind: 'time', at: 12 }, do: [{ kind: 'message', speaker: 'engineer', text: 'That dirt is packed solid. I need a cannon, a cannon needs a tank, and a tank needs a Workshop and power. In that order, backwards.' }] },
+    { id: 'why', when: { kind: 'time', at: 12 }, do: [{ kind: 'message', speaker: 'engineer', text: 'That dirt is packed solid. The Toy Dozer can shovel it, but it will not argue with what is behind it. For that we need a tank, and a tank needs a Workshop and power.' }] },
     { id: 'power-up', when: { kind: 'objective', id: 'power', delay: 1 }, do: [{ kind: 'message', speaker: 'engineer', text: 'We have power. Do not lick anything. Workshop next.' }] },
-    { id: 'tank-up', when: { kind: 'objective', id: 'tank', delay: 1 }, do: [{ kind: 'message', speaker: 'command', text: 'Now that is a sight I like. Take it to the gap and right-click a mound: nobody shoots at dirt unless told to.', tone: 'success' }, { kind: 'ping', x: 44, y: 34.5 }] },
+    { id: 'tank-up', when: { kind: 'objective', id: 'tank', delay: 1 }, do: [{ kind: 'message', speaker: 'command', text: 'Now that is a sight I like. Take it to the gap. Nobody shoots at dirt unless told to, so right-click a mound.', tone: 'success' }, { kind: 'ping', x: 44, y: 34.5 }] },
     { id: 'second-raid', when: { kind: 'time', at: 176 }, do: [{ kind: 'message', speaker: 'scout', text: 'Another raid from the north-west. This one brings Spitters. Keep someone at home while you tinker.', tone: 'warning' }] },
     { id: 'worry', when: { kind: 'time', at: 556 }, do: [{ kind: 'message', speaker: 'field', text: 'About taking your time: I would like to revise that. They are coming in earnest now.', tone: 'warning' }] },
     {
@@ -147,7 +149,8 @@ export const mission06: MissionDef = {
   ],
   tips: [
     { id: 'battery', text: 'Blue is power. Right-click the battery pack with a Hauler to bring charge home.', keys: ['Right Click'], when: { kind: 'time', at: 20 }, until: { kind: 'seconds', seconds: 14 } },
-    { id: 'mound', text: 'Mounds are only attacked on your order: select the tank and right-click the Dirt Mound.', keys: ['Right Click'], when: { kind: 'objective', id: 'tank' }, until: { kind: 'objective', id: 'mounds' } },
+    { id: 'dozer', text: 'Select the Command Post and press R for a Toy Dozer. It builds fast and clears dirt.', keys: ['R'], when: { kind: 'time', at: 45 }, until: { kind: 'seconds', seconds: 15 } },
+    { id: 'mound', text: 'Mounds are only attacked on your order: select the tank or a Toy Dozer and right-click the Dirt Mound.', keys: ['Right Click'], when: { kind: 'objective', id: 'tank' }, until: { kind: 'objective', id: 'mounds' } },
     { id: 'tank-repair', text: 'Haulers repair tanks too: right-click a damaged one.', keys: ['Right Click'], when: { kind: 'objective', id: 'mounds' }, until: { kind: 'seconds', seconds: 14 } },
   ],
   parTime: 600,

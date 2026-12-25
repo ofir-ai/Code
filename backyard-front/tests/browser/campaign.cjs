@@ -9,10 +9,11 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SPEED = Number(process.env.BF_SPEED || 40);
+const LAST = 20;
 
 (async () => {
   const from = Number(process.argv[2] || 1);
-  const to = Number(process.argv[3] || 15);
+  const to = Number(process.argv[3] || LAST);
   const results = [];
   const botFile = path.join(OUT, `bot-${from}.js`);
   execFileSync(path.join(ROOT, 'node_modules/.bin/esbuild'), [
@@ -69,9 +70,9 @@ const SPEED = Number(process.env.BF_SPEED || 40);
     await game.shot(`m${String(id).padStart(2, '0')}-result`);
     if (!won) break;
     const data = await page.evaluate(() => JSON.parse(JSON.stringify(window.__bf.progress.data)));
-    check(results, `M${id}: unlocks mission ${Math.min(15, id + 1)}`, data.unlocked === Math.min(15, id + 1) && data.missions[id].completed);
-    if (id === 15) check(results, 'Campaign is marked complete', data.campaignComplete === true);
-    if (id === 15) {
+    check(results, `M${id}: unlocks mission ${Math.min(LAST, id + 1)}`, data.unlocked === Math.min(LAST, id + 1) && data.missions[id].completed);
+    if (id === LAST) check(results, 'Campaign is marked complete', data.campaignComplete === true);
+    if (id === LAST) {
       if (outcome.screen === 'victory') await game.action('next-mission');
       await game.screen('campaign-complete');
       await game.shot('campaign-complete');
@@ -82,7 +83,7 @@ const SPEED = Number(process.env.BF_SPEED || 40);
     await game.close();
     game = await open({ userDataDir: profile, width: 960, height: 540 });
     const kept = await game.page.evaluate(() => window.__bf.progress.data.unlocked);
-    check(results, `M${id}: progress survives closing the browser`, kept === Math.min(15, id + 1));
+    check(results, `M${id}: progress survives closing the browser`, kept === Math.min(LAST, id + 1));
   }
   await game.close();
   fs.writeFileSync(path.join(OUT, `campaign-results-${from}-${to}.json`), JSON.stringify(results, null, 2));

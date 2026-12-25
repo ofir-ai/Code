@@ -7,15 +7,20 @@ export interface Slot {
 }
 
 /** Rows from front to back; support walks behind the guns. */
-const RANK: Record<string, number> = { tank: 0, sprayer: 1, trooper: 2, scout: 2, worker: 3, truck: 3, medic: 4, lobber: 5 };
+const RANK: Record<string, number> = {
+  tank: 0, halftrack: 1, sprayer: 1, trooper: 2, scout: 2, popbot: 2, stickerLayer: 3, worker: 3, truck: 3, dozer: 3, scrapHauler: 3, medic: 4, buggy: 4, lobber: 5, mortar: 6,
+};
 
 /**
  * One standing spot per unit around a goal: loose ranks facing the direction of
  * travel, each spot free of obstacles and on the goal's side of any wall.
  * Units keep their left-to-right order, so paths do not cross.
  */
-export function assignSlots(w: World, units: readonly SimUnit[], gx: number, gy: number): Map<SimUnit, Slot> {
+export function assignSlots(w: World, all: readonly SimUnit[], gx: number, gy: number): Map<SimUnit, Slot> {
   const out = new Map<SimUnit, Slot>();
+  const flyers = all.filter((u) => u.air);
+  if (flyers.length) airSlots(w, flyers, gx, gy, out);
+  const units = flyers.length ? all.filter((u) => !u.air) : all;
   if (!units.length) return out;
   const nav = w.nav;
   if (units.length === 1) {
@@ -95,6 +100,23 @@ export function assignSlots(w: World, units: readonly SimUnit[], gx: number, gy:
   return out;
 }
 
+/** Flyers spread out in rings around the point, whatever lies below. */
+function airSlots(w: World, flyers: readonly SimUnit[], gx: number, gy: number, out: Map<SimUnit, Slot>): void {
+  let ring = 0, k = 0;
+  for (const u of flyers) {
+    const pitch = u.radius * 2 + 0.35;
+    const a = ring ? (k / (ring * 6)) * Math.PI * 2 + ring * 0.5 : 0;
+    out.set(u, {
+      x: Math.max(1.2, Math.min(w.nav.w - 1.2, gx + Math.cos(a) * ring * pitch)),
+      y: Math.max(1.2, Math.min(w.nav.h - 1.2, gy + Math.sin(a) * ring * pitch)),
+    });
+    if (++k >= Math.max(1, ring * 6)) {
+      ring++;
+      k = 0;
+    }
+  }
+}
+
 /** Nearest usable spot, preferring the unit's ideal place but staying around the goal. */
 function search(u: SimUnit, ideal: Slot, gx: number, gy: number, usable: (u: SimUnit, x: number, y: number) => boolean): Slot | null {
   const step = Math.max(0.8, u.radius * 1.4);
@@ -117,7 +139,7 @@ function search(u: SimUnit, ideal: Slot, gx: number, gy: number, usable: (u: Sim
 /** The point itself when the body fits there, otherwise the closest node centre. */
 export function settleSpot(w: World, u: SimUnit, x: number, y: number): Slot {
   const nav = w.nav;
-  if (nav.circleFree(x, y, u.radius + 0.02)) return { x, y };
+  if (u.air || nav.circleFree(x, y, u.radius + 0.02)) return { x, y };
   const n = nav.startNode(u.profile, x, y, 8);
   return n >= 0 ? { x: nav.nodeX(u.profile, n), y: nav.nodeY(u.profile, n) } : { x: u.x, y: u.y };
 }

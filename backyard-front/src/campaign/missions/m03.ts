@@ -26,6 +26,7 @@ export const mission03: MissionDef = {
     advice: [
       'There are two ways over: stepping stones in the north, a plank in the south.',
       'The colony raids whatever stands alone. A Cap Gun Nest beside the new Depot saves a lot of glue.',
+      'New in the crate: the Lookout Tower. It sees further than anything else we can build and takes shots at whatever it sees.',
     ],
   },
   debrief:
@@ -70,7 +71,7 @@ export const mission03: MissionDef = {
       ...strew(['clover', 'grassTuft', 'leaf', 'petal'], 32, 56, 2, 32, 70, 34),
     ],
   },
-  rules: { buildings: ['depot', 'barracks', 'gunnest'], units: ['worker', 'trooper', 'scout'], unitCap: 36, lighting: 'morning' },
+  rules: { buildings: ['depot', 'barracks', 'gunnest', 'tower'], units: ['worker', 'trooper', 'scout'], unitCap: 36, lighting: 'morning' },
   start: {
     plastic: 260,
     power: 0,
@@ -121,7 +122,7 @@ export const mission03: MissionDef = {
       id: 'depot-done', when: { kind: 'objective', id: 'depot', delay: 2 },
       do: [
         { kind: 'reveal', x: 80, y: 13, radius: 7, seconds: 30 },
-        { kind: 'message', speaker: 'scout', text: 'Found their door, north-east on the rise. That is where the raids come from. Close it if you have soldiers to spare.' },
+        { kind: 'message', speaker: 'scout', text: 'Found their door, north-east on the rise. That is where the raids come from. Close it if you have soldiers to spare, or put up a Lookout Tower and see them coming.' },
       ],
     },
     {
@@ -135,6 +136,7 @@ export const mission03: MissionDef = {
   ],
   tips: [
     { id: 'nest', text: 'A Cap Gun Nest needs a Barracks first. Press B, then G, and place it between the Depot and the ants.', keys: ['B', 'G'], when: { kind: 'objective', id: 'depot' }, until: { kind: 'seconds', seconds: 16 } },
+    { id: 'tower', text: 'A Lookout Tower (press B, then T) spots raids long before they arrive. Place it between the castle and the north-east corner.', keys: ['B', 'T'], when: { kind: 'objective', id: 'depot', delay: 25 }, until: { kind: 'seconds', seconds: 16 } },
     { id: 'idle', text: 'Press Tab to find Haulers with nothing to do.', keys: ['Tab'], when: { kind: 'time', at: 90 }, until: { kind: 'seconds', seconds: 12 } },
     { id: 'queue', text: 'Hold Shift while right-clicking to queue orders, for example a safe path over the southern plank.', keys: ['Shift', 'Right Click'], when: { kind: 'time', at: 25 }, until: { kind: 'seconds', seconds: 14 } },
   ],

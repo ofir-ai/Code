@@ -13,22 +13,28 @@ const BACKDROP_SURFACE: Record<MapDef['backdrop'], Surface> = {
   patio: 'patio',
   house: 'stone',
   garden: 'mulch',
+  shed: 'wood',
+  earth: 'earth',
 };
 
 const HARD: ReadonlySet<Surface> = new Set<Surface>(['patio', 'wood']);
 
 const ROUGHNESS: Record<Surface, number> = {
-  lawn: 0.92, dirt: 0.96, sand: 0.95, patio: 0.72, mulch: 0.9, mud: 0.42, tallgrass: 0.95, water: 0.07, moss: 0.97, wood: 0.7, stone: 0.68,
+  lawn: 0.92, dirt: 0.96, sand: 0.95, patio: 0.72, mulch: 0.9, mud: 0.42, tallgrass: 0.95, water: 0.07, moss: 0.97, wood: 0.7, stone: 0.68, earth: 0.98,
 };
 const RELIEF: Record<Surface, number> = {
-  lawn: 0.07, dirt: 0.075, sand: 0.07, patio: 0.035, mulch: 0.12, mud: 0.06, tallgrass: 0.08, water: 0, moss: 0.08, wood: 0.05, stone: 0.1,
+  lawn: 0.07, dirt: 0.075, sand: 0.07, patio: 0.035, mulch: 0.12, mud: 0.06, tallgrass: 0.08, water: 0, moss: 0.08, wood: 0.05, stone: 0.1, earth: 0.1,
 };
+const EARTH = SURFACES.indexOf('earth');
 
 /** Ground height that also works outside the playable map. */
 export function groundAt(t: TerrainGrid, x: number, y: number): number {
   const inside = elevationAt(t, x, y);
   const d = Math.max(0, -x, x - t.width, -y, y - t.height);
-  return d === 0 ? inside : inside * Math.max(0, 1 - d / 14) + (valueNoise(x * 0.14 + 60, y * 0.14 + 60, 5) - 0.5) * Math.min(0.5, d * 0.05);
+  if (d === 0) return inside;
+  // Solid ground goes on for ever.
+  const edge = t.surface[Math.max(0, Math.min(t.height - 1, Math.floor(y))) * t.width + Math.max(0, Math.min(t.width - 1, Math.floor(x)))];
+  return inside * (edge === EARTH ? 1 : Math.max(0, 1 - d / 14)) + (valueNoise(x * 0.14 + 60, y * 0.14 + 60, 5) - 0.5) * Math.min(0.5, d * 0.05);
 }
 
 function textureFloat(data: Float32Array, w: number, h: number): THREE.DataTexture {
@@ -202,6 +208,7 @@ export class TerrainView {
     const rough = used.map((s) => ROUGHNESS[SURFACES[s]]);
     const relief = used.map((s) => RELIEF[SURFACES[s]]);
     const waterLayer = used.indexOf(SURFACES.indexOf('water'));
+    const earthLayer = used.indexOf(EARTH);
     const grassLayers = used.map((s) => (SURFACES[s] === 'lawn' || SURFACES[s] === 'tallgrass' || SURFACES[s] === 'moss' ? 1 : 0));
     const n = used.length;
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
@@ -296,6 +303,12 @@ export class TerrainView {
             if ( vWorldP.x < 0.0 || vWorldP.z < 0.0 || vWorldP.x > uMap.x || vWorldP.z > uMap.y ) contact = 0.0;
             diffuseColor.rgb *= 1.0 - 0.42 * contact;
             // Everything that was under the flood stays dark and shiny.
+            ${
+              earthLayer < 0
+                ? ''
+                : `// Tunnel walls catch the light; the soil they are cut from stays black.
+            if ( a == ${earthLayer} || d == ${earthLayer} ) diffuseColor.rgb *= mix( 1.0, 0.16, smoothstep( 0.9, 2.5, vWorldP.y + ( bfNoise( tp * 1.7 ) - 0.5 ) * 0.7 ) );`
+            }
             float wet = smoothstep( uFlood + 0.35, uFlood - 0.05, vWorldP.y );
             diffuseColor.rgb *= 1.0 - 0.4 * wet; bfRough = mix( bfRough, 0.35, wet );
           }`,
@@ -327,7 +340,7 @@ export class TerrainView {
           gl_FragColor.rgb = bfFinish( gl_FragColor.rgb, vWorldP, vViewPosition.z );`,
         );
     };
-    m.customProgramCacheKey = () => `terrain-${n}-${W}-${H}-${waterLayer}`;
+    m.customProgramCacheKey = () => `terrain-${n}-${W}-${H}-${waterLayer}-${earthLayer}`;
     return { material: m, textures: [layers, indexTex, aoTex] };
   }
 

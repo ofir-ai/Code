@@ -41,6 +41,9 @@ export const RIG = {
   pulse: 11,
   flag: 12,
   twist: 13,
+  wing: 14,
+  /** Folds away from the model's axis, like a petal. */
+  bloom: 15,
 } as const;
 
 export interface Rig {
@@ -388,9 +391,10 @@ export class ModelBuilder {
     return this;
   }
 
-  /** Everything added inside `fn` moves with this rig (pivot in local space). */
+  /** Everything added inside `fn` moves with this rig. The pivot is given where `rig` is called, whatever is nested inside. */
   rig(r: Rig, fn: () => void): this {
-    this.rigStack.push(r);
+    const at = new THREE.Vector3(...(r.pivot ?? [0, 0, 0])).applyMatrix4(this.stack[this.stack.length - 1]);
+    this.rigStack.push({ ...r, pivot: [at.x, at.y, at.z] });
     fn();
     this.rigStack.pop();
     return this;
@@ -403,7 +407,7 @@ export class ModelBuilder {
     const r = transformRaw({ pos: raw.pos.slice(), nor: raw.nor.slice(), idx: raw.idx.slice() }, m);
     const base = this.pos.length / 3;
     const rig = this.rigStack[this.rigStack.length - 1];
-    const pv = new THREE.Vector3(...(rig.pivot ?? [0, 0, 0])).applyMatrix4(top);
+    const [px, py, pz] = rig.pivot ?? [0, 0, 0];
     tmpC.set(style.color);
     const n = new THREE.Vector3();
     for (let i = 0; i < r.pos.length; i += 3) {
@@ -411,7 +415,7 @@ export class ModelBuilder {
       this.col.push(tmpC.r * k, tmpC.g * k, tmpC.b * k);
       this.mat.push(style.rough ?? 0.45, style.metal ?? 0, style.glow ?? 0, style.tint ?? 0);
       this.rigs.push(rig.mode, rig.phase ?? 0, rig.amp ?? 0, rig.extra ?? 0);
-      this.piv.push(pv.x, pv.y, pv.z);
+      this.piv.push(px, py, pz);
     }
     for (const v of r.pos) this.pos.push(v);
     for (const v of r.nor) this.nor.push(v);

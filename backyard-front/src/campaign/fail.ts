@@ -25,7 +25,10 @@ export function compileFail(def: FailDef, ledger: Ledger): () => boolean {
     case 'buildingLost':
       return () => ledger.tagWipedOut(def.tag);
     case 'timeout':
-      return () => ledger.time >= def.seconds;
+      return () => {
+        const from = def.after === undefined ? 0 : ledger.objectiveDoneAt.get(def.after);
+        return from !== undefined && ledger.time >= from + def.seconds;
+      };
     case 'zoneLost': {
       // Any one of the zones in ant hands for `seconds` without interruption.
       const since = new Map<string, number>();

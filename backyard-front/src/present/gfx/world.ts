@@ -19,6 +19,8 @@ export interface WorldUniforms {
   uHazeRange: { value: THREE.Vector3 };
   uRim: { value: THREE.Color };
   uSun: { value: THREE.Vector3 };
+  /** Ground mist: density, height it reaches, brightness of what is above it. */
+  uMist: { value: THREE.Vector3 };
 }
 
 export const LAMP_MARGIN = 8;
@@ -42,6 +44,7 @@ export function createWorldUniforms(width: number, height: number): WorldUniform
     uHazeRange: { value: new THREE.Vector3(60, 140, 0.35) },
     uRim: { value: new THREE.Color(0.25, 0.28, 0.24) },
     uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) },
+    uMist: { value: new THREE.Vector3(0, 1, 0) },
   };
 }
 
@@ -56,6 +59,13 @@ uniform vec3 uFowDark;
 uniform vec3 uHaze;
 uniform vec3 uHazeRange;
 uniform vec3 uRim;
+uniform vec3 uMist;
+
+float bfMistHash( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
+float bfMistNoise( vec2 p ) {
+  vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( bfMistHash( i ), bfMistHash( i + vec2( 1, 0 ) ), f.x ), mix( bfMistHash( i + vec2( 0, 1 ) ), bfMistHash( i + vec2( 1, 1 ) ), f.x ), f.y );
+}
 
 vec3 bfLamp( vec3 p, vec3 n ) {
   if ( uLampPower <= 0.0 ) return vec3( 0.0 );
@@ -67,6 +77,13 @@ vec3 bfLamp( vec3 p, vec3 n ) {
 vec3 bfFinish( vec3 c, vec3 p, float viewDepth ) {
   float haze = smoothstep( uHazeRange.x, uHazeRange.y, viewDepth ) * uHazeRange.z;
   c = mix( c, uHaze, haze );
+  if ( uMist.x > 0.0 ) {
+    // Two sheets drifting past each other; lamps burn a hole into them.
+    float n = bfMistNoise( p.xz * 0.11 + vec2( uTime * 0.09, uTime * 0.035 ) ) * 0.6 + bfMistNoise( p.xz * 0.27 - vec2( uTime * 0.07, - uTime * 0.05 ) ) * 0.4;
+    float m = uMist.x * smoothstep( 0.18, 0.8, n ) * exp( - max( 0.0, p.y ) / uMist.y );
+    vec3 lit = bfLamp( p, vec3( 0.0, 1.0, 0.0 ) );
+    c = mix( c, uHaze * uMist.z + lit * 0.3, m * ( 1.0 - 0.45 * clamp( max( lit.r, lit.g ), 0.0, 1.0 ) ) );
+  }
   if ( uMap.z > 0.0 ) {
     float v = texture2D( uFow, p.xz / uMap.xy ).r;
     float explored = smoothstep( 0.04, 0.46, v );

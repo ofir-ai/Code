@@ -3,11 +3,14 @@ import type {
   BuildingType,
   EntityId,
   Faction,
+  Lighting,
   NodeType,
   PlayerBuildingType,
   PlayerUnitType,
   SimState,
+  SupportId,
   UnitType,
+  UpgradeId,
   Vec2,
 } from './types';
 import type { Command, CommandResult, PlacementCheck } from './commands';
@@ -38,8 +41,14 @@ export interface UnitSpawn {
   convoy?: ConvoyDef;
   /** Ants only: stay near the spawn point and defend it. */
   guard?: { radius: number };
-  /** Ants only: loop through these points until something is spotted. */
+  /** Ants and allies: loop through these points until something is spotted. */
   patrol?: Vec2[];
+  /** Allies only: go home after this many seconds on the map. */
+  leaveAfter?: number;
+  /** Ant Queen: her aura ends, and she goes below, once the player owns this zone. */
+  auraUntilZone?: string;
+  /** Ants only: motionless until noise, footsteps, a hit or the script wakes it. */
+  asleep?: boolean;
 }
 
 export interface ConvoyDef {
@@ -58,6 +67,8 @@ export interface BuildingSpawn {
   faction?: Faction;
   tag?: string;
   hpFraction?: number;
+  /** Improvements it already has when the mission starts. */
+  upgrades?: UpgradeId[];
 }
 
 export interface NodeSpawn {
@@ -99,8 +110,18 @@ export interface WaveDef {
   units: AntMix;
   /** Waypoints walked before the target. */
   via?: Vec2[];
-  /** 'hq' = nearest player HQ, otherwise a point or the tag of an entity. */
-  target: 'hq' | { tag: string } | Vec2;
+  /**
+   * 'hq' = nearest player HQ, 'gatherers' = the most exposed Hauler, 'squad' = whoever
+   * is closest, otherwise a point, the tag of an entity, or a machine to swarm around.
+   */
+  target: 'hq' | 'gatherers' | 'squad' | { tag: string } | { hazard: string } | Vec2;
+  /**
+   * Goes under the defences instead of over them. One Tunneler walks to `dig`
+   * and disappears there; soil then moves at the least guarded of `exits` for
+   * `soil` seconds before a Tunnel Exit opens and the rest climbs out. Killing
+   * the Tunneler on the way, or closing the exit, stops whoever is still below.
+   */
+  tunnel?: { dig: Vec2; exits: Vec2[]; /** Default 8. */ soil?: number };
   /** Repeat every N seconds, multiplying counts by `growth` each time. */
   repeat?: { every: number; growth?: number; times?: number };
 }
@@ -129,18 +150,47 @@ export interface AntColonyDef {
   };
   /** Ants kept at each nest/burrow, replaced slowly while it stands. */
   garrison?: AntMix;
+  /** Each Spore Cap grows a Hollow Ant every so many seconds, up to `max` at a time. */
+  sprouts?: { every: number; max: number };
 }
 
-export type SpeakerId = 'command' | 'engineer' | 'scout' | 'field';
+/** A machine on a fixed path that flattens everything under it. */
+export interface HazardDef {
+  id: string;
+  label: string;
+  path: Vec2[];
+  /** Tiles per second. */
+  speed: number;
+  /** Mission time it sets off; omit when the script starts it. */
+  at?: number;
+  /** Seconds of warning before it moves. Default 25. */
+  warning?: number;
+  /** Default 11 across, 9 along. */
+  width?: number;
+  length?: number;
+  /**
+   * With this it is on our side: it spares player units and structures, moves
+   * only while soldiers are within `radius`, and stalls when `jam` ants cling to it.
+   */
+  escort?: { radius: number; jam: number };
+}
+
+export type SpeakerId = 'command' | 'engineer' | 'scout' | 'field' | 'unknown';
 
 export interface MissionRules {
   buildings: PlayerBuildingType[];
   units: PlayerUnitType[];
+  /** Improvements on offer; none by default. */
+  upgrades?: UpgradeId[];
+  /** Support calls on offer once a Signal Mast stands. */
+  support?: SupportId[];
   unitCap: number;
   /** Multiplies every player vision radius. Night missions use ~0.55. */
   visionScale?: number;
   /** Lighting preset for the renderer. */
-  lighting: 'morning' | 'noon' | 'afternoon' | 'dusk' | 'night' | 'overcast';
+  lighting: Lighting;
+  /** Soldiers and vehicles carry small lamps, and something looks back out of the dark. */
+  eerie?: boolean;
 }
 
 /**
@@ -160,6 +210,8 @@ export type ObjectiveDef = {
   | { kind: 'collect'; resource: 'plastic' | 'power'; amount: number; /** Only count deliveries at this depot tag/zone. */ zone?: string }
   | { kind: 'build'; building: PlayerBuildingType; count: number; zone?: string }
   | { kind: 'train'; unit: PlayerUnitType | 'combat'; count: number }
+  /** Improvements fitted by the player; `count` buildings must have it. */
+  | { kind: 'upgrade'; upgrade: UpgradeId; count: number }
   | { kind: 'destroy'; tag: string; count: number }
   | { kind: 'defeatWaves'; waves: string[] }
   | { kind: 'survive'; seconds: number }
@@ -170,6 +222,14 @@ export type ObjectiveDef = {
   /** Hold all listed zones at once for `seconds` (cumulative unless strict). */
   | { kind: 'hold'; zones: string[]; seconds: number; strict?: boolean }
   | { kind: 'capture'; zones: string[] }
+  /** Tagged neutral foragers bring home this much food while `minAlive` of them live. */
+  | { kind: 'protect'; tag: string; food: number; minAlive: number }
+  /** Nobody with this tag wakes up before the objective `until` is done. */
+  | { kind: 'quiet'; tag: string; until: string }
+  /** The mower flattens this many ants. */
+  | { kind: 'crush'; count: number }
+  /** An escorted machine reaches the end of its path. */
+  | { kind: 'drive'; hazard: string }
   /** Script-driven: completed by an `completeObjective` action. */
   | { kind: 'script' }
 );
@@ -180,7 +240,8 @@ export type FailDef = { reason: string } & (
   | { kind: 'tagLost'; tag: string; minAlive: number }
   | { kind: 'noUnits' }
   | { kind: 'buildingLost'; tag: string }
-  | { kind: 'timeout'; seconds: number }
+  /** Counted from the start, or from the moment the objective `after` was completed. */
+  | { kind: 'timeout'; seconds: number; after?: string }
   | { kind: 'zoneLost'; zones: string[]; seconds: number }
 );
 
@@ -192,7 +253,12 @@ export type TriggerCondition =
   | { kind: 'destroyed'; tag: string }
   | { kind: 'waveDefeated'; wave: string }
   | { kind: 'rescued'; tag: string }
+  | { kind: 'objectiveFailed'; id: string }
   | { kind: 'plasticDelivered'; amount: number }
+  /** Somebody with this tag has woken up. */
+  | { kind: 'awake'; tag: string }
+  /** The machine is this far along its path, 0..1. */
+  | { kind: 'hazardAt'; hazard: string; progress: number }
   | { kind: 'all'; of: TriggerCondition[] }
   | { kind: 'any'; of: TriggerCondition[] };
 
@@ -207,6 +273,11 @@ export type TriggerAction =
   | { kind: 'water'; level: number; seconds: number }
   | { kind: 'convertTag'; tag: string; faction: Faction }
   | { kind: 'zoneVisible'; zone: string; visible: boolean }
+  /** Changes light and, optionally, how far everybody sees. */
+  | { kind: 'ambient'; lighting: Lighting; seconds: number; vision?: number }
+  | { kind: 'startHazard'; hazard: string }
+  /** Sleeping ants with this tag get up, one after the other, and with `hunt` come for whoever is closest. */
+  | { kind: 'wake'; tag: string; hunt?: boolean }
   | { kind: 'completeObjective'; id: string };
 
 export interface TriggerDef {
@@ -247,7 +318,7 @@ export type UiEvent =
   | 'trainOrdered';
 
 export interface MissionDef {
-  /** 1..15 */
+  /** 1..20 */
   id: number;
   title: string;
   /** e.g. "Base building", shown on the mission card. */
@@ -276,6 +347,7 @@ export interface MissionDef {
   objectives: ObjectiveDef[];
   fail: FailDef[];
   triggers: TriggerDef[];
+  hazards?: HazardDef[];
   tips?: TipDef[];
   /** Target time for the optional "swift" medal, seconds. */
   parTime: number;
@@ -302,6 +374,9 @@ export interface ScriptApi {
   setWater(level: number, seconds: number): void;
   convertTag(tag: string, faction: Faction): void;
   setZoneVisible(id: string, visible: boolean): void;
+  setAmbient(lighting: Lighting, seconds: number, vision?: number): void;
+  startHazard(id: string): void;
+  wakeTag(tag: string, hunt?: boolean): void;
 }
 
 export interface Simulation {
@@ -315,6 +390,8 @@ export interface Simulation {
   /** Why the player cannot build/train this right now, or null if they can. */
   buildBlocker(building: BuildingType): { message: string } | null;
   trainBlocker(building: EntityId, unit: UnitType): { message: string } | null;
+  upgradeBlocker(building: EntityId, upgrade: UpgradeId): { message: string } | null;
+  supportBlocker(support: SupportId): { message: string } | null;
   /** Advance exactly one fixed tick. */
   step(): void;
   /** Events since the last call, in order. */
@@ -332,7 +409,7 @@ export interface ObjectiveView {
   optional: boolean;
   status: 'hidden' | 'active' | 'complete' | 'failed';
   /** e.g. {current: 120, target: 400, unit: 'plastic'}; seconds use unit 'time'. */
-  progress: { current: number; target: number; unit: 'count' | 'plastic' | 'power' | 'time' } | null;
+  progress: { current: number; target: number; unit: 'count' | 'plastic' | 'power' | 'time' | 'percent' } | null;
   /** Live marker positions for the minimap and ground beacons. */
   markers: Vec2[];
 }

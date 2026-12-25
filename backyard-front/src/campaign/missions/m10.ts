@@ -20,6 +20,7 @@ export const mission10: MissionDef = {
     advice: [
       'Every group you find fights on your side from that moment. The first is the closest.',
       'Your Skater can look down an alley before the squad walks into it.',
+      'A Spring Half-Track goes with you. It keeps firing on the move, and it is the best answer we have to anything with wings.',
       'Do not leave anyone behind to hold ground. There is no ground worth holding.',
     ],
   },
@@ -81,6 +82,7 @@ export const mission10: MissionDef = {
       { unit: 'trooper', x: 8, y: 75, count: 7, tag: 'squad' },
       { unit: 'medic', x: 7, y: 78, tag: 'squad' },
       { unit: 'scout', x: 14, y: 77, tag: 'squad' },
+      { unit: 'halftrack', x: 11, y: 73, tag: 'squad' },
       // The stranded groups.
       { unit: 'trooper', x: 36, y: 53, count: 4, stranded: true, tag: 'stranded' },
       { unit: 'lobber', x: 90, y: 58, count: 2, stranded: true, tag: 'stranded' },
@@ -94,6 +96,7 @@ export const mission10: MissionDef = {
       { unit: 'antSpitter', x: 24, y: 24, count: 2, guard: { radius: 7 } },
       { unit: 'antSoldier', x: 30, y: 21, count: 5, guard: { radius: 8 } },
       { unit: 'antSoldier', x: 68, y: 40, count: 5, patrol: [at(60, 40), at(98, 41)] },
+      { unit: 'antWinged', x: 72, y: 42, count: 3, guard: { radius: 8 } },
       { unit: 'antScout', x: 50, y: 22, count: 2, patrol: [at(36, 22), at(64, 24)] },
       { unit: 'antSoldier', x: 84, y: 20, count: 6, guard: { radius: 8 } },
       { unit: 'antMajor', x: 88, y: 20, guard: { radius: 8 } },
@@ -109,8 +112,8 @@ export const mission10: MissionDef = {
   ants: {
     waves: [
       { id: 'tail-1', label: 'Pursuers', warning: 15, from: at(4, 60), units: { antSoldier: 7 }, target: { tag: 'squad' } },
-      { id: 'tail-2', label: 'Pursuers', warning: 15, from: at(110, 66), units: { antSoldier: 6, antSpitter: 2 }, target: { tag: 'squad' } },
-      { id: 'cut-off', label: 'Ambush at the patio', warning: 25, major: true, from: at(64, 3), units: { antSoldier: 10, antSpitter: 3 }, target: at(86, 17) },
+      { id: 'tail-2', label: 'Pursuers', warning: 15, from: at(110, 66), units: { antSoldier: 6, antSpitter: 2, antWinged: 2 }, target: { tag: 'squad' } },
+      { id: 'cut-off', label: 'Ambush at the patio', warning: 25, major: true, from: at(64, 3), units: { antSoldier: 10, antSpitter: 3, antWinged: 4 }, target: at(86, 17) },
     ],
   },
   objectives: [
@@ -125,7 +128,7 @@ export const mission10: MissionDef = {
   triggers: [
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'command', text: 'Three flares, three groups. The nearest is just behind the first planter. Bring my people home.' }, { kind: 'reveal', x: 37, y: 54, radius: 5, seconds: 20 }, { kind: 'ping', x: 37, y: 54 }] },
     { id: 'one', when: { kind: 'rescued', tag: 'stranded' }, do: [{ kind: 'startWave', wave: 'tail-1' }, { kind: 'message', speaker: 'field', text: 'That is a relief. We have been eating radish for a week. The others are east past the mud, and north by the old watering can.', tone: 'success' }] },
-    { id: 'pursuit', when: { kind: 'time', at: 100 }, do: [{ kind: 'startWave', wave: 'tail-2' }, { kind: 'message', speaker: 'scout', text: 'We are being followed. East side, half a dozen. They move when we move.', tone: 'warning' }] },
+    { id: 'pursuit', when: { kind: 'time', at: 100 }, do: [{ kind: 'startWave', wave: 'tail-2' }, { kind: 'message', speaker: 'scout', text: 'We are being followed. East side, half a dozen, and two of them have wings. Since when do ants have wings? Keep the Half-Track close.', tone: 'warning' }] },
     { id: 'hurry', when: { kind: 'time', at: 660 }, do: [{ kind: 'message', speaker: 'command', text: 'Three minutes until the boat casts off. If you were waiting for a sign to hurry, this is it.', tone: 'warning' }] },
     {
       id: 'all', when: { kind: 'objective', id: 'find', delay: 2 },

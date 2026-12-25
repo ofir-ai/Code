@@ -2,15 +2,18 @@ import type { Command, CommandResult, PlacementCheck } from '../shared/commands'
 import type { SimEvent } from '../shared/events';
 import type { BuildingSpawn, MissionDef, ScriptApi, SimOptions, Simulation, UnitSpawn } from '../shared/mission';
 import type { TerrainGrid } from '../shared/terrain';
-import { TICK_SECONDS, type BuildingType, type EntityId, type Faction, type SimState, type UnitType } from '../shared/types';
+import { TICK_SECONDS, type BuildingType, type EntityId, type Faction, type Lighting, type SimState, type SupportId, type UnitType, type UpgradeId } from '../shared/types';
 import { updateAnt } from './ants';
 import { Colony } from './colony';
 import { updateEmplacement, updateProjectiles } from './combat';
-import { buildProblem, checkPlacement, issueCommand, trainProblem } from './commands';
+import { buildProblem, checkPlacement, issueCommand, supportProblem, trainProblem, upgradeProblem } from './commands';
 import { updateBuilding, updateCounters } from './economy';
 import { Fog } from './fog';
+import { startHazard, updateHazards } from './hazards';
+import { isLit } from './light';
 import { moveUnits } from './movement';
-import { convertTag, convoyTick, updateStranded, updateZones, Water } from './special';
+import { updateSleepers } from './sleepers';
+import { convertTag, convoyTick, updateAuras, updatePads, updateStranded, updateSupport, updateZones, Water } from './special';
 import { updateToyUnit } from './units';
 import { seconds, World } from './world';
 
@@ -62,6 +65,13 @@ export class GameSimulation implements Simulation {
         const z = w.zones.get(id);
         if (z) z.visible = visible;
       },
+      setAmbient: (lighting: Lighting, secs: number, vision?: number) => {
+        w.state.ambient = { lighting, seconds: secs, vision: vision ?? w.state.ambient.vision };
+        w.emit({ type: 'ambientChanged', seconds: secs });
+        this.fog.update();
+      },
+      startHazard: (id: string) => startHazard(w, id),
+      wakeTag: (tag: string, hunt?: boolean) => this.colony.wakeTag(tag, !!hunt),
     };
   }
 
@@ -82,6 +92,15 @@ export class GameSimulation implements Simulation {
     return p ? { message: p.message } : null;
   }
 
+  upgradeBlocker(building: EntityId, upgrade: UpgradeId): { message: string } | null {
+    const p = upgradeProblem(this.world, building, upgrade);
+    return p ? { message: p.message } : null;
+  }
+  supportBlocker(support: SupportId): { message: string } | null {
+    const p = supportProblem(this.world, support);
+    return p ? { message: p.message } : null;
+  }
+
   step(): void {
     const w = this.world;
     w.state.tick++;
@@ -94,9 +113,14 @@ export class GameSimulation implements Simulation {
     }
     this.colony.update();
     w.rebuildCells();
+    updateSleepers(w);
     this.water.update();
+    updateSupport(w);
+    updatePads(w);
+    updateAuras(w);
     for (const b of w.buildingList) {
       if (b.dead) continue;
+      if (b.def.opensInLight && w.tick % 4 === 0) b.shut = !isLit(w, b.x, b.y);
       updateBuilding(w, b);
       updateEmplacement(w, b);
     }
@@ -110,6 +134,7 @@ export class GameSimulation implements Simulation {
       else updateToyUnit(w, u);
     }
     moveUnits(w);
+    updateHazards(w);
     updateProjectiles(w);
     updateStranded(w);
     updateZones(w);

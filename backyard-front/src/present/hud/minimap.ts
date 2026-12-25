@@ -1,4 +1,4 @@
-import { isAntBuilding } from '../../shared/catalog';
+import { UNIT_DEFS, isAntBuilding } from '../../shared/catalog';
 import { SURFACES, SURFACE_DEFS, type Surface, type TerrainGrid } from '../../shared/terrain';
 import { FOG_VISIBLE, type BuildingType, type SimState, type UnitState } from '../../shared/types';
 import type { Point } from '../input/selection';
@@ -25,7 +25,7 @@ export class MinimapTransform {
 
 const COLORS: Record<Surface, [number, number, number]> = {
   lawn: [96, 126, 52], dirt: [134, 100, 66], sand: [214, 186, 130], patio: [172, 166, 150], mulch: [98, 66, 42], mud: [84, 62, 42],
-  tallgrass: [62, 92, 36], water: [66, 128, 150], moss: [112, 132, 58], wood: [158, 116, 72], stone: [150, 148, 138],
+  tallgrass: [62, 92, 36], water: [66, 128, 150], moss: [112, 132, 58], wood: [158, 116, 72], stone: [150, 148, 138], earth: [46, 34, 24],
 };
 
 interface Ping {
@@ -127,6 +127,34 @@ export class Minimap {
     this.draw(input);
   }
 
+  /** The strip a machine will take, striped while it is a danger. */
+  private lane(g: CanvasRenderingContext2D, z: SimState['hazards'][number]): void {
+    if (z.phase === 'idle' || z.phase === 'done') return;
+    const { transform: t } = this;
+    const line = () => {
+      g.beginPath();
+      z.path.forEach((p, i) => (i ? g.lineTo(t.ox + p.x * t.scale, t.oy + p.y * t.scale) : g.moveTo(t.ox + p.x * t.scale, t.oy + p.y * t.scale)));
+      g.stroke();
+    };
+    g.save();
+    if (z.escorted) {
+      g.strokeStyle = 'rgba(255,184,46,0.75)';
+      g.lineWidth = Math.max(1.2, this.canvas.width / 150);
+      g.setLineDash([4, 3]);
+      line();
+    } else {
+      const hot = z.phase === 'running' || z.eta < 8;
+      g.lineWidth = z.width * t.scale;
+      g.strokeStyle = hot ? 'rgba(232,67,44,0.35)' : 'rgba(255,184,46,0.28)';
+      line();
+      g.setLineDash([3, 5]);
+      g.lineDashOffset = -this.blink * 9;
+      g.strokeStyle = hot ? 'rgba(255,91,66,0.85)' : 'rgba(255,184,46,0.8)';
+      line();
+    }
+    g.restore();
+  }
+
   private draw(input: MinimapInput): void {
     const { state, corners, markers } = input;
     const g = this.canvas.getContext('2d')!;
@@ -191,16 +219,39 @@ export class Minimap {
       g.fillStyle = color;
       g.fillRect(t.ox + x * k - s / 2, t.oy + y * k - s / 2, s, s);
     };
+    for (const z of state.hazards) this.lane(g, z);
     for (const m of input.remembered) square(m.x, m.y, m.size, isAntBuilding(m.type) ? '#e8432c' : '#d8d4c4');
     for (const b of state.buildings.values())
       if (b.faction === 'player' || b.faction === 'ally') square(b.x, b.y, b.size, input.selected(b.id) ? '#ffffff' : b.faction === 'player' ? '#a6e05a' : '#f0d18a');
     for (const u of state.units.values()) {
       if (!input.unitVisible(u)) continue;
       g.fillStyle = input.selected(u.id) ? '#ffffff' : u.faction === 'player' ? '#c4f27a' : u.faction === 'ants' ? '#ff5b42' : u.faction === 'ally' ? '#f0d18a' : '#d8d4c4';
-      const s = u.type === 'antMajor' || u.type === 'tank' || u.type === 'truck' ? dot * 1.5 : dot;
+      const s = UNIT_DEFS[u.type].radius >= 0.6 ? dot * 1.5 : dot;
       g.fillRect(t.ox + u.x * k - s / 2, t.oy + u.y * k - s / 2, s, s);
     }
     const on = 0.5 + 0.5 * Math.sin(this.blink * 5);
+    for (const z of state.hazards) {
+      if (z.phase !== 'running' && !z.escorted) continue;
+      g.save();
+      g.translate(t.ox + z.x * k, t.oy + z.y * k);
+      g.rotate(z.facing);
+      g.fillStyle = z.phase === 'halted' && on > 0.5 ? '#ffb82e' : '#e8432c';
+      g.strokeStyle = '#11160c';
+      g.lineWidth = 1.2;
+      const l = Math.max(dot * 2.4, z.length * k);
+      const b = Math.max(dot * 2, z.width * k * 0.8);
+      g.fillRect(-l / 2, -b / 2, l, b);
+      g.strokeRect(-l / 2, -b / 2, l, b);
+      g.restore();
+    }
+    for (const d of state.digs) {
+      if (!state.fog[Math.floor(d.y) * terrain.width + Math.floor(d.x)]) continue;
+      g.strokeStyle = `rgba(255,154,66,${0.45 + on * 0.55})`;
+      g.lineWidth = Math.max(1.5, S / 110);
+      g.beginPath();
+      g.arc(t.ox + d.x * k, t.oy + d.y * k, dot * (1.6 + on), 0, 7);
+      g.stroke();
+    }
     for (const m of markers) {
       const r = dot * (1.7 + on * 0.6);
       g.fillStyle = '#ffb82e';

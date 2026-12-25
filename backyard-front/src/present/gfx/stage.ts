@@ -19,7 +19,14 @@ interface LightPreset {
   lamps: number;
   rim: string;
   fowDim: [number, number, number];
+  /** Distance the haze starts and is full at. */
+  range?: [number, number];
+  /** Ground mist: density, height, brightness. */
+  mist?: [number, number, number];
 }
+
+const RANGE: [number, number] = [60, 140];
+const NO_MIST: [number, number, number] = [0, 1, 1];
 
 const PRESETS: Record<Lighting, LightPreset> = {
   morning: {
@@ -46,7 +53,59 @@ const PRESETS: Record<Lighting, LightPreset> = {
     sun: '#e6ecf0', sunPower: 1.7, dir: [-0.35, 1.0, 0.3], sky: '#c6d3da', ground: '#6a6d58', ambient: 1.75, env: 0.55,
     exposure: 1.0, haze: '#b9c5c8', hazeMax: 0.42, lamps: 0.15, rim: '#5f6a6a', fowDim: [0.34, 0.37, 0.4],
   },
+  /** One window, one moon. */
+  shed: {
+    sun: '#8fb2f0', sunPower: 0.75, dir: [-0.78, 0.66, 0.42], sky: '#46598c', ground: '#241c18', ambient: 0.42, env: 0.09,
+    exposure: 1.0, haze: '#0c1120', hazeMax: 0.4, lamps: 0.85, rim: '#56709f', fowDim: [0.24, 0.27, 0.36],
+  },
+  /** The same shed after somebody found the switch. */
+  lamplight: {
+    sun: '#ffcf8c', sunPower: 3.1, dir: [0.34, 1.0, -0.28], sky: '#ffe0b0', ground: '#6a4c2c', ambient: 0.85, env: 0.34,
+    exposure: 1.02, haze: '#5a4630', hazeMax: 0.3, lamps: 0.2, rim: '#7c6242', fowDim: [0.36, 0.33, 0.29],
+  },
+  /** Under the lawn. Light is what you bring along. */
+  burrow: {
+    sun: '#8f9ab0', sunPower: 0.34, dir: [-0.3, 1.0, 0.45], sky: '#4d5570', ground: '#20150d', ambient: 0.3, env: 0.05,
+    exposure: 1.0, haze: '#050403', hazeMax: 0.4, lamps: 1.05, rim: '#6a5f58', fowDim: [0.2, 0.21, 0.27],
+  },
+  mist: {
+    sun: '#b9cbe6', sunPower: 0.7, dir: [-0.4, 1.0, 0.36], sky: '#8296b4', ground: '#333c40', ambient: 0.78, env: 0.18,
+    exposure: 1.0, haze: '#76879a', hazeMax: 0.62, lamps: 0.8, rim: '#7d93b0', fowDim: [0.38, 0.42, 0.48], range: [34, 92], mist: [0.72, 1.7, 0.46],
+  },
+  dawn: {
+    sun: '#ffb37e', sunPower: 3.1, dir: [0.86, 0.5, 0.34], sky: '#cfc0dc', ground: '#6a5a44', ambient: 1.0, env: 0.4,
+    exposure: 1.04, haze: '#f0c4a4', hazeMax: 0.42, lamps: 0.22, rim: '#8a6a58', fowDim: [0.36, 0.34, 0.38], mist: [0.2, 0.9, 0.7],
+  },
 };
+
+/** Presets as plain numbers, so any two can be mixed. */
+interface Look {
+  colors: Record<'sun' | 'sky' | 'ground' | 'haze' | 'rim' | 'fowDim', THREE.Color>;
+  dir: THREE.Vector3;
+  n: Record<'sunPower' | 'ambient' | 'env' | 'exposure' | 'hazeMax' | 'lamps' | 'near' | 'far' | 'mist' | 'mistHeight' | 'mistLight', number>;
+}
+
+function look(kind: Lighting): Look {
+  const p = PRESETS[kind];
+  const [near, far] = p.range ?? RANGE;
+  const [mist, mistHeight, mistLight] = p.mist ?? NO_MIST;
+  return {
+    colors: {
+      sun: new THREE.Color(p.sun), sky: new THREE.Color(p.sky), ground: new THREE.Color(p.ground), haze: new THREE.Color(p.haze),
+      rim: new THREE.Color(p.rim), fowDim: new THREE.Color().setRGB(...p.fowDim),
+    },
+    dir: new THREE.Vector3(...p.dir).normalize(),
+    n: { sunPower: p.sunPower, ambient: p.ambient, env: p.env, exposure: p.exposure, hazeMax: p.hazeMax, lamps: p.lamps, near, far, mist, mistHeight, mistLight },
+  };
+}
+
+function blend(a: Look, b: Look, t: number): Look {
+  const out = look('noon');
+  for (const k of Object.keys(out.colors) as (keyof Look['colors'])[]) out.colors[k].copy(a.colors[k]).lerp(b.colors[k], t);
+  for (const k of Object.keys(out.n) as (keyof Look['n'])[]) out.n[k] = a.n[k] + (b.n[k] - a.n[k]) * t;
+  out.dir.copy(a.dir).lerp(b.dir, t).normalize();
+  return out;
+}
 
 /** Renderer, lights and the view-fitted shadow map. */
 export class Stage {
@@ -61,6 +120,8 @@ export class Stage {
   private readonly lightBasis = new THREE.Matrix4();
   private readonly tmp = new THREE.Vector3();
   private lost = false;
+  private current: Look = look('noon');
+  private change: { from: Look; to: Look; t: number; seconds: number } | null = null;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -125,23 +186,40 @@ export class Stage {
     pmrem.dispose();
   }
 
-  setLighting(kind: Lighting): void {
-    const p = PRESETS[kind];
+  /** Switch to another preset, over `seconds` if given. */
+  setLighting(kind: Lighting, seconds = 0): void {
+    const to = look(kind);
+    this.change = seconds > 0 ? { from: this.current, to, t: 0, seconds } : null;
+    if (!this.change) this.apply(to);
+  }
+
+  /** Moves a running change along. */
+  update(dt: number): void {
+    const c = this.change;
+    if (!c || dt <= 0) return;
+    c.t = Math.min(1, c.t + dt / c.seconds);
+    this.apply(blend(c.from, c.to, c.t * c.t * (3 - 2 * c.t)));
+    if (c.t >= 1) this.change = null;
+  }
+
+  private apply(p: Look): void {
+    this.current = p;
     const w = this.world;
-    this.sun.color.set(p.sun);
-    this.sun.intensity = p.sunPower;
-    this.sunDir.set(...p.dir).normalize();
+    this.sun.color.copy(p.colors.sun);
+    this.sun.intensity = p.n.sunPower;
+    this.sunDir.copy(p.dir);
     w.uSun.value.copy(this.sunDir);
-    this.hemi.color.set(p.sky);
-    this.hemi.groundColor.set(p.ground);
-    this.hemi.intensity = p.ambient;
-    this.scene.environmentIntensity = p.env;
-    this.renderer.toneMappingExposure = p.exposure;
-    w.uHaze.value.set(p.haze);
-    w.uHazeRange.value.z = p.hazeMax;
-    w.uLampPower.value = p.lamps;
-    w.uRim.value.set(p.rim);
-    w.uFowDim.value.setRGB(...p.fowDim);
+    this.hemi.color.copy(p.colors.sky);
+    this.hemi.groundColor.copy(p.colors.ground);
+    this.hemi.intensity = p.n.ambient;
+    this.scene.environmentIntensity = p.n.env;
+    this.renderer.toneMappingExposure = p.n.exposure;
+    w.uHaze.value.copy(p.colors.haze);
+    w.uHazeRange.value.set(p.n.near, p.n.far, p.n.hazeMax);
+    w.uLampPower.value = p.n.lamps;
+    w.uRim.value.copy(p.colors.rim);
+    w.uFowDim.value.copy(p.colors.fowDim);
+    w.uMist.value.set(p.n.mist, p.n.mistHeight, p.n.mistLight);
     const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), this.sunDir).normalize();
     const up = new THREE.Vector3().crossVectors(this.sunDir, right);
     this.lightBasis.makeBasis(right, up, this.sunDir).invert();

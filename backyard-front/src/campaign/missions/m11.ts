@@ -24,7 +24,8 @@ export const mission11: MissionDef = {
     advice: [
       'The column needs both crossings open for two minutes before it moves. Take them when you are ready to keep them.',
       'The ants use the strip between the planters. Soldiers in the middle can help at either gap.',
-      'Zappers shine at narrow gaps. They need power to build.',
+      'Zappers and Snap-Lid Bunkers shine at narrow gaps. The bunker needs a Toolbox Annex on the Command Post.',
+      'The Workshop now builds the Spring Half-Track for escort duty and the Patch-Up Buggy, which mends vehicles while they wait.',
     ],
   },
   debrief:
@@ -72,8 +73,9 @@ export const mission11: MissionDef = {
     ],
   },
   rules: {
-    buildings: ['depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper'],
-    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank'],
+    buildings: ['depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper', 'tower', 'bunker'],
+    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank', 'scrapHauler', 'dozer', 'buggy', 'halftrack'],
+    upgrades: ['annex', 'locker'],
     unitCap: 50,
     lighting: 'noon',
   },
@@ -93,7 +95,7 @@ export const mission11: MissionDef = {
     ],
     buildings: [
       { building: 'hq', tx: 54, ty: 76 },
-      { building: 'barracks', tx: 47, ty: 78 },
+      { building: 'barracks', tx: 47, ty: 78, upgrades: ['locker'] },
       { building: 'burrow', tx: 6, ty: 40, tag: 'west-burrow' },
     ],
     nodes: [
@@ -116,14 +118,15 @@ export const mission11: MissionDef = {
     waves: [
       { id: 'middle-west', label: 'Attack on the South Crossing', warning: 20, from: at(12, 47), units: { antSoldier: 7, antSpitter: 2 }, target: at(28, 56) },
       { id: 'middle-east', label: 'Attack on the North Crossing', warning: 20, from: at(100, 46), units: { antSoldier: 7, antSpitter: 2 }, target: at(74, 34) },
-      { id: 'ambush', label: 'Ambush on the column', warning: 20, major: true, from: at(12, 24), units: { antSoldier: 7, antSpitter: 2, antMajor: 1 }, via: [at(44, 24)], target: at(74, 28) },
+      { id: 'ambush', label: 'Ambush on the column', warning: 20, major: true, from: at(12, 24), units: { antSoldier: 7, antSpitter: 2, antMajor: 1, antWinged: 3 }, via: [at(44, 24)], target: at(74, 28) },
       { id: 'last-push', label: 'Last push from the west', warning: 20, major: true, from: at(12, 47), units: { antSoldier: 9, antSpitter: 3 }, target: at(30, 54) },
+      { id: 'wings', label: 'Raiders over the planters', warning: 15, from: at(12, 24), units: { antWinged: 4 }, target: { tag: 'relief' } },
     ],
   },
   objectives: [
     { id: 'capture', kind: 'capture', zones: ['south', 'north'], text: 'Capture both crossings', hint: 'The South Crossing is the closer one. Everything else lies behind it.' },
     { id: 'open', kind: 'hold', zones: ['south', 'north'], seconds: 120, text: 'Keep both crossings open while the column lines up', after: ['capture'], hint: 'The clock runs only while both are yours. Attacks come from the west, the east and the north.' },
-    { id: 'column', kind: 'escort', tag: 'relief', count: 4, text: 'Get four vehicles through to the base', after: ['open'], hint: 'They drive on their own and stop for ants. Keep both gaps and the road between them clear.' },
+    { id: 'column', kind: 'escort', tag: 'relief', count: 4, text: 'Get four vehicles through to the base', after: ['open'], hint: 'They took damage on the terrace, so have a Patch-Up Buggy meet them. They drive on their own and stop for ants. Keep both gaps and the road between them clear.' },
   ],
   fail: [
     { kind: 'noHq', reason: 'The base fell. The reinforcements turned around at the first planter.' },
@@ -145,17 +148,18 @@ export const mission11: MissionDef = {
         {
           kind: 'spawnUnits',
           units: [
-            { unit: 'tank', x: 86, y: 6, faction: 'ally', tag: 'relief', facing: 2, convoy: relief(0) },
-            { unit: 'truck', x: 89, y: 5, faction: 'ally', tag: 'relief', facing: 3, convoy: relief(3) },
-            { unit: 'truck', x: 92, y: 5, faction: 'ally', tag: 'relief', facing: 3, convoy: relief(6) },
-            { unit: 'truck', x: 95, y: 5, faction: 'ally', tag: 'relief', facing: 3, convoy: relief(9) },
-            { unit: 'tank', x: 98, y: 5, faction: 'ally', tag: 'relief', facing: 3, convoy: relief(12) },
+            { unit: 'tank', x: 86, y: 6, faction: 'ally', tag: 'relief', hpFraction: 0.65, facing: 2, convoy: relief(0) },
+            { unit: 'truck', x: 89, y: 5, faction: 'ally', tag: 'relief', hpFraction: 0.65, facing: 3, convoy: relief(3) },
+            { unit: 'truck', x: 92, y: 5, faction: 'ally', tag: 'relief', hpFraction: 0.65, facing: 3, convoy: relief(6) },
+            { unit: 'truck', x: 95, y: 5, faction: 'ally', tag: 'relief', hpFraction: 0.65, facing: 3, convoy: relief(9) },
+            { unit: 'tank', x: 98, y: 5, faction: 'ally', tag: 'relief', hpFraction: 0.65, facing: 3, convoy: relief(12) },
           ],
         },
         { kind: 'ping', x: 88, y: 6 },
-        { kind: 'message', speaker: 'field', text: 'Column leader to base: we are moving. Please have the ants off the road. My drivers brake for ants, they are soft like that.' },
+        { kind: 'message', speaker: 'field', text: 'Column leader to base: we are moving, a little dented. Please have the ants off the road. My drivers brake for ants, they are soft like that.' },
       ],
     },
+    { id: 'wings', when: { kind: 'objective', id: 'open', delay: 28 }, do: [{ kind: 'startWave', wave: 'wings' }, { kind: 'message', speaker: 'field', text: 'Column leader here. Something is flying over the planters, and it is looking at my hats. Anyone with a gun that points up?', tone: 'warning' }] },
     {
       id: 'east-side', when: { kind: 'objective', id: 'capture', delay: 70 },
       do: [
@@ -182,6 +186,7 @@ export const mission11: MissionDef = {
     },
   ],
   tips: [
+    { id: 'buggy', text: 'At the Workshop, press E for a Patch-Up Buggy and R for a Spring Half-Track.', keys: ['E', 'R'], when: { kind: 'objective', id: 'capture' }, until: { kind: 'seconds', seconds: 15 } },
     { id: 'zapper', text: 'A Zapper (B, then Z) hits whole groups. Build it beside a crossing once you hold it.', keys: ['B', 'Z'], when: { kind: 'zoneOwner', zone: 'south', owner: 'player' }, until: { kind: 'seconds', seconds: 15 } },
   ],
   parTime: 600,

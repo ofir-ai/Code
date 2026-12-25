@@ -72,6 +72,16 @@ void bfRig( inout vec3 p, inout vec3 n, float time ) {
       q.z += w; n = normalize( n + vec3( - cos( d * ph - time * 5.0 ) * amp * 1.5, 0.0, 0.0 ) );
     } else if ( mode == 13 ) {
       q = bfRotY( q, - iC.x * amp ); n = bfRotY( n, - iC.x * amp );
+    } else if ( mode == 14 ) {
+      float a = - sign( aPivot.z ) * ( 0.22 + sin( time * 46.0 + ph + iD.w * 40.0 ) * amp );
+      q = bfRotX( q, a ); n = bfRotX( n, a );
+    } else if ( mode == 15 ) {
+      float a = amp * iB.z + sin( time * 1.1 + ph + iD.w * 9.0 ) * ( 0.012 + 0.03 * iB.z );
+      vec2 d = normalize( aPivot.xz ); float c = cos( a ), s = sin( a );
+      float r = dot( q.xz, d ); vec2 side = q.xz - d * r;
+      q = vec3( side.x + d.x * ( r * c + q.y * s ), q.y * c - r * s, side.y + d.y * ( r * c + q.y * s ) );
+      float nr = dot( n.xz, d ); vec2 ns = n.xz - d * nr;
+      n = vec3( ns.x + d.x * ( nr * c + n.y * s ), n.y * c - nr * s, ns.y + d.y * ( nr * c + n.y * s ) );
     }
     p = q + aPivot;
   }

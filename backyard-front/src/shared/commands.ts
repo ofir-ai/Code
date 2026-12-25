@@ -1,4 +1,4 @@
-import type { BuildingType, EntityId, UnitType } from './types';
+import type { BuildingType, EntityId, SupportId, UnitType, UpgradeId } from './types';
 
 /**
  * Shared contracts - the only way a player (human or scripted bot) changes the
@@ -27,6 +27,18 @@ export type Command =
   | { type: 'cancelTrain'; building: EntityId; index: number }
   /** Rally may target a node (workers auto-gather) or ground. */
   | { type: 'setRally'; building: EntityId; x: number; y: number; target?: EntityId }
+  /** Dozers shovel away a Dirt Mound or fill in a Tunnel Exit. */
+  | { type: 'clear'; units: EntityId[]; target: EntityId; queue?: boolean }
+  /** Sticker-Layers drive to the spot and put down one pad. */
+  | { type: 'placePad'; units: EntityId[]; x: number; y: number; queue?: boolean }
+  /** Pop-Up Bots release their foam right where they stand. */
+  | { type: 'burst'; units: EntityId[] }
+  /** Improve a building in place. Cost is paid at once. */
+  | { type: 'upgrade'; building: EntityId; upgrade: UpgradeId }
+  /** Stops the improvement under way with a full refund. */
+  | { type: 'cancelUpgrade'; building: EntityId }
+  /** Support call from a Command Post with a Signal Mast. */
+  | { type: 'support'; support: SupportId; x: number; y: number }
   /** Unfinished: cancel with full refund. Finished: dismantle for half. */
   | { type: 'demolish'; building: EntityId };
 
@@ -51,6 +63,8 @@ export type FailCode =
   | 'notExplored'
   | 'flooded'
   | 'tooCloseToNode'
+  | 'noCharges'
+  | 'notReady'
   | 'incomplete';
 
 /** `message` is a short player-facing English sentence, ready for the HUD. */

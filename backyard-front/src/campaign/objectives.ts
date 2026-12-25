@@ -1,4 +1,4 @@
-import { COMBAT_UNITS } from '../shared/catalog';
+import { COMBAT_UNITS, UNIT_DEFS } from '../shared/catalog';
 import type { ObjectiveDef, ObjectiveView } from '../shared/mission';
 import { FOG_HIDDEN, TICK_SECONDS, type EntityId, type UnitState, type UnitType, type Vec2 } from '../shared/types';
 import type { Ledger } from './ledger';
@@ -6,10 +6,12 @@ import type { Ledger } from './ledger';
 export interface Measure {
   current: number;
   target: number;
-  unit: 'count' | 'plastic' | 'power' | 'time';
+  unit: 'count' | 'plastic' | 'power' | 'time' | 'percent';
 }
 
 const isCombat = (t: UnitType) => (COMBAT_UNITS as UnitType[]).includes(t);
+/** Whoever only flies over a place is not there, unless the order is to fly over it. */
+const onGround = (u: UnitState) => !UNIT_DEFS[u.type].air;
 
 /** One live objective: measures progress and decides completed / impossible. */
 export class ObjectiveTracker {
@@ -86,6 +88,8 @@ export class ObjectiveTracker {
   isImpossible(): boolean {
     const d = this.def;
     const l = this.ledger;
+    if (d.kind === 'quiet') return l.awake.has(d.tag) && !l.objectiveDoneAt.has(d.until);
+    if (d.kind === 'protect') return l.seenCount(d.tag) >= d.minAlive && l.living(d.tag).length < d.minAlive;
     if (d.kind === 'escort' || d.kind === 'rescue' || (d.kind === 'reach' && d.tag)) {
       const tag = d.tag!;
       if (l.seenCount(tag) < d.count) return false; // more may still be spawned
@@ -119,6 +123,10 @@ export class ObjectiveTracker {
         for (const [type, count] of l.trained) if (d.unit === 'combat' ? isCombat(type as UnitType) : type === d.unit) n += count;
         return { current: n, target: d.count, unit: 'count' };
       }
+      case 'upgrade':
+        return { current: l.upgradesFitted(d.upgrade), target: d.count, unit: 'count' };
+      case 'protect':
+        return { current: l.crumbsBy(d.tag), target: d.food, unit: 'count' };
       case 'destroy':
         return { current: l.deadCount(d.tag), target: d.count, unit: 'count' };
       case 'defeatWaves':
@@ -138,6 +146,14 @@ export class ObjectiveTracker {
         return { current: this.held, target: d.seconds, unit: 'time' };
       case 'capture':
         return { current: d.zones.filter((z) => l.state.zones.get(z)?.owner === 'player').length, target: d.zones.length, unit: 'count' };
+      case 'quiet':
+        return { current: l.objectiveDoneAt.has(d.until) && !l.awake.has(d.tag) ? 1 : 0, target: 1, unit: 'count' };
+      case 'crush':
+        return { current: l.antsCrushed, target: d.count, unit: 'count' };
+      case 'drive': {
+        const h = l.state.hazards.find((x) => x.id === d.hazard);
+        return { current: l.hazardsDone.has(d.hazard) ? 100 : Math.min(99, Math.floor((h?.progress ?? 0) * 100)), target: 100, unit: 'percent' };
+      }
       case 'script':
         return null;
     }
@@ -145,7 +161,7 @@ export class ObjectiveTracker {
 
   private matchesReach(u: UnitState): boolean {
     const d = this.def;
-    if (d.kind !== 'reach') return false;
+    if (d.kind !== 'reach' || (!onGround(u) && d.unit !== u.type)) return false;
     if (d.tag !== undefined) {
       if (u.tag !== d.tag || (u.faction !== 'player' && u.faction !== 'ally')) return false;
     } else if (u.faction !== 'player') return false;
@@ -157,7 +173,7 @@ export class ObjectiveTracker {
     const z = this.ledger.state.zones.get(id);
     if (!z) return false;
     if (z.capturable) return z.owner === 'player';
-    return this.ledger.anyInZone(id, (u) => u.faction === 'player') && !this.ledger.anyInZone(id, (u) => u.faction === 'ants');
+    return this.ledger.anyInZone(id, (u) => u.faction === 'player' && onGround(u)) && !this.ledger.anyInZone(id, (u) => u.faction === 'ants' && onGround(u));
   }
 
   private locate(): Vec2[] {
@@ -187,6 +203,14 @@ export class ObjectiveTracker {
         out.push(...cluster(l.living(d.tag).filter((e) => !arrived?.has(e.id))));
         break;
       }
+      case 'drive': {
+        const h = l.state.hazards.find((x) => x.id === d.hazard);
+        if (h && h.phase !== 'done') out.push({ x: h.x, y: h.y });
+        break;
+      }
+      case 'protect':
+        out.push(...cluster(l.living(d.tag).filter((e) => this.discovered(e))));
+        break;
       case 'destroy':
         out.push(...cluster(l.living(d.tag).filter((e) => this.discovered(e))));
         break;

@@ -88,6 +88,7 @@ class Runtime implements MissionRuntime {
       else if (t.isImpossible()) {
         t.view.status = 'failed';
         t.refreshMarkers();
+        this.ledger.objectiveFailed.add(t.def.id);
         this.emit({ type: 'objectiveFailed', id: t.def.id });
       }
     }
@@ -147,6 +148,15 @@ class Runtime implements MissionRuntime {
         break;
       case 'zoneVisible':
         script.setZoneVisible(a.zone, a.visible);
+        break;
+      case 'ambient':
+        script.setAmbient(a.lighting, a.seconds, a.vision);
+        break;
+      case 'startHazard':
+        script.startHazard(a.hazard);
+        break;
+      case 'wake':
+        script.wakeTag(a.tag, a.hunt);
         break;
       case 'completeObjective': {
         const t = this.trackers.find((x) => x.def.id === a.id);

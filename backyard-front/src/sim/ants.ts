@@ -1,6 +1,8 @@
-import { isPlayerSide, edgeDistance, rectDistance, type AntBrain, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
-import { engage, pickTarget, validTarget } from './combat';
+import { TICK_SECONDS, type HazardState } from '../shared/types';
+import { isArmed, isPlayerSide, edgeDistance, rectDistance, type AntBrain, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
+import { engage, fire, hostile, lieDown, pickTarget, validTarget } from './combat';
 import { deliver, findNode, harvest, releaseSlot } from './economy';
+import { hazardDistance, hazardFlank } from './hazards';
 import { goBuilding, goPoint, halt } from './movement';
 import type { Colony } from './colony';
 import { seconds, type World } from './world';
@@ -13,6 +15,14 @@ const near: SimUnit[] = [];
 
 export function updateAnt(w: World, colony: Colony, u: SimUnit): void {
   const a = u.ant!;
+  if (u.asleep) {
+    halt(u);
+    u.anchored = true;
+    u.activity = 'idle';
+    return;
+  }
+  if (lieDown(w, u)) return;
+  if (u.skyward && spitUp(w, u)) return;
   switch (a.role) {
     case 'forager':
       forage(w, colony, u, a);
@@ -27,9 +37,55 @@ export function updateAnt(w: World, colony: Colony, u: SimUnit): void {
     case 'patrol':
       patrol(w, u, a);
       break;
+    case 'tunneler':
+      tunnel(w, colony, u, a);
+      break;
+    case 'queen':
+      holdCourt(w, u, a);
+      break;
     default:
       defendHome(w, u, a);
   }
+}
+
+// --- anti-air ------------------------------------------------------------------
+
+/** Rears up in plain sight before it spits, so a pilot who looks can still leave. */
+function spitUp(w: World, u: SimUnit): boolean {
+  const weapon = u.def.airWeapon!;
+  let t: SimUnit | null = null;
+  if (u.windupStart >= 0) {
+    const cur = w.units.get(u.target ?? 0);
+    if (cur && !cur.dead && cur.air && edgeDistance(u.x, u.y, cur) <= weapon.range + 1) t = cur;
+  } else if (u.cooldown <= 0 && (w.tick + u.id) % 4 === 0) {
+    let best = weapon.range;
+    for (const v of w.near(u.x, u.y, weapon.range + 1, near)) {
+      if (!v.air || !hostile(u, v)) continue;
+      const d = edgeDistance(u.x, u.y, v);
+      if (d <= best) {
+        best = d;
+        t = v;
+      }
+    }
+  }
+  if (!t) {
+    u.windupStart = -1;
+    u.windup = 0;
+    return false;
+  }
+  if (u.windupStart < 0) u.windupStart = w.tick;
+  halt(u);
+  u.anchored = true;
+  u.activity = 'attacking';
+  u.target = t.id;
+  u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+  u.windup = Math.min(1, ((w.tick - u.windupStart) * TICK_SECONDS) / weapon.windup!);
+  if (u.windup < 1) return true;
+  fire(w, u, weapon, t);
+  u.cooldown = weapon.cooldown;
+  u.windupStart = -1;
+  u.windup = 0;
+  return true;
 }
 
 // --- fighting ------------------------------------------------------------------
@@ -37,7 +93,7 @@ export function updateAnt(w: World, colony: Colony, u: SimUnit): void {
 /** Tell nearby fighters who is attacking, so that they respond together. */
 export function rouse(w: World, u: SimUnit | SimBuilding, enemy: number, radius: number): void {
   for (const v of w.near(u.x, u.y, radius, near)) {
-    if (v === u || !v.ant || v.target || v.ant.role === 'forager' || v.ant.role === 'scout') continue;
+    if (v === u || !v.ant || v.faction !== 'ants' || v.asleep || v.target || v.ant.role === 'forager' || v.ant.role === 'scout') continue;
     if (v.attackerTick > w.tick - 20) continue;
     v.attacker = enemy;
     v.attackerTick = w.tick;
@@ -114,6 +170,7 @@ function advance(w: World, u: SimUnit, a: AntBrain, go: () => void): void {
 // --- guards and patrols ----------------------------------------------------------
 
 function defendHome(w: World, u: SimUnit, a: AntBrain): void {
+  if (u.def.frontArmor) return keepDoor(w, u, a);
   const hit = u.attackerTick > w.tick - seconds(3);
   const reach = a.leash + (hit ? 9 : 5);
   const t = acquire(w, u, a, u.def.vision, true);
@@ -131,6 +188,88 @@ function defendHome(w: World, u: SimUnit, a: AntBrain): void {
     return;
   }
   wander(w, u, a, Math.min(3.5, a.leash * 0.5));
+}
+
+/**
+ * A Nest Guard bites whoever comes to the door and turns its plate toward one
+ * attacker at a time. It is slow to turn, so a second group gets a free flank.
+ */
+function keepDoor(w: World, u: SimUnit, a: AntBrain): void {
+  const t = acquire(w, u, a, a.leash + 1, true);
+  const near = t && edgeDistance(a.homeX, a.homeY, t) <= a.leash ? t : null;
+  let face = w.target(a.faceId);
+  if (!face || w.tick >= a.faceUntil) {
+    const hit = u.attackerTick > w.tick - seconds(2) ? w.target(u.attacker) : null;
+    face = near ?? hit;
+    a.faceId = face ? face.id : 0;
+    a.faceUntil = w.tick + seconds(3.5);
+  }
+  if (near) {
+    engage(w, u, near, true);
+    if (u.activity === 'attacking') return;
+  } else {
+    u.target = null;
+    if (Math.hypot(a.homeX - u.x, a.homeY - u.y) > 0.9 && u.stuck < 4 && u.pathState !== 'unreachable') {
+      goPoint(w, u, a.homeX, a.homeY);
+      u.activity = 'moving';
+      return;
+    }
+    halt(u);
+    u.pathState = 'ok';
+    u.activity = 'idle';
+  }
+  u.anchored = true;
+  if (face) u.lookAt = Math.atan2(face.y - u.y, face.x - u.x);
+  else {
+    const home = w.buildings.get(a.homeId);
+    if (home && !home.dead) u.lookAt = Math.atan2(u.y - home.y, u.x - home.x);
+  }
+}
+
+/** The Queen never chases. Once the entrance is lost to the player she goes below. */
+function holdCourt(w: World, u: SimUnit, a: AntBrain): void {
+  if (u.aura) {
+    const t = acquire(w, u, a, a.leash + 1, false);
+    if (t && edgeDistance(a.homeX, a.homeY, t) <= a.leash) {
+      engage(w, u, t, true);
+      return;
+    }
+    u.target = null;
+    if (Math.hypot(a.homeX - u.x, a.homeY - u.y) > 1.2) {
+      goPoint(w, u, a.homeX, a.homeY);
+      u.activity = 'moving';
+    } else {
+      halt(u);
+      u.activity = 'idle';
+    }
+    return;
+  }
+  const home = homeBuilding(w, u, a);
+  if (!a.timer) a.timer = w.tick + seconds(20);
+  if (!home || rectDistance(u.x, u.y, home.tx, home.ty, home.size) < u.radius + 0.5 || w.tick > a.timer || u.pathState === 'unreachable') return w.leave(u);
+  u.target = null;
+  goBuilding(w, u, home, 1.6);
+  u.activity = 'moving';
+}
+
+const DIG_SECONDS = 2.5;
+
+/** Walks to its digging spot, fighting only what stands in the way, then disappears. */
+function tunnel(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
+  const p = a.route[0];
+  if (Math.hypot(p.x - u.x, p.y - u.y) < 1 || a.waiting || u.stuck >= 6 || u.pathState === 'unreachable') {
+    a.waiting = true;
+    halt(u);
+    u.anchored = true;
+    u.target = null;
+    u.activity = 'digging';
+    u.workTimer += TICK_SECONDS;
+    if (u.workTimer >= DIG_SECONDS) colony.goUnder(u);
+    return;
+  }
+  const t = acquire(w, u, a, 1.8, false);
+  if (t && w.tick >= a.ignoreUntil && pursue(w, u, a, t)) return;
+  advance(w, u, a, () => goPoint(w, u, p.x, p.y));
 }
 
 /** Small aimless walks keep idle ants alive on screen. */
@@ -169,10 +308,11 @@ function patrol(w: World, u: SimUnit, a: AntBrain): void {
 
 function marchAndFight(w: World, colony: Colony, u: SimUnit, a: AntBrain, g: AntGroup): void {
   if (u.attackerTick === w.tick - 1 || u.attackerTick === w.tick) engagedGroup(w, u, g, u.attacker);
-  let t = acquire(w, u, a, NOTICE_GROUP, false);
+  // Flyers bound for the Haulers do not stop for the first soldier they see.
+  let t = acquire(w, u, a, u.air && g.target === 'gatherers' && !u.attacker ? 3.5 : NOTICE_GROUP, false);
   const goal = colony.groupGoal(g);
   if (!t && goal.target && edgeDistance(u.x, u.y, goal.target) < 6 && validTarget(w, u, goal.target)) t = goal.target;
-  if (!t && w.tick >= a.ignoreUntil) t = gunNear(w, u);
+  if (!t && !u.air && w.tick >= a.ignoreUntil) t = gunNear(w, u);
   if (t) {
     engagedGroup(w, u, g, t.id);
     if (pursue(w, u, a, t)) return;
@@ -213,6 +353,7 @@ function marchAndFight(w: World, colony: Colony, u: SimUnit, a: AntBrain, g: Ant
     }
     return;
   }
+  if (goal.machine) return swarmMachine(w, u, a, goal.machine);
   if (goal.point) {
     const p = goal.point;
     const d = Math.hypot(p.x - u.x, p.y - u.y);
@@ -229,6 +370,20 @@ function marchAndFight(w: World, colony: Colony, u: SimUnit, a: AntBrain, g: Ant
     return;
   }
   wanderFrom(w, u, a);
+}
+
+/** Climb into the works: enough of them stop the machine. */
+function swarmMachine(w: World, u: SimUnit, a: AntBrain, h: HazardState): void {
+  if (hazardDistance(h, u.x, u.y) < 1.5) {
+    halt(u);
+    u.target = null;
+    u.activity = 'attacking';
+    u.lookAt = Math.atan2(h.y - u.y, h.x - u.x);
+    return;
+  }
+  const p = hazardFlank(h, u.x, u.y);
+  advance(w, u, a, () => goPoint(w, u, p.x, p.y));
+  if (u.pathState === 'unreachable') wanderFrom(w, u, a);
 }
 
 function wanderFrom(w: World, u: SimUnit, a: AntBrain): void {
@@ -252,7 +407,7 @@ function engagedGroup(w: World, u: SimUnit, g: AntGroup, enemy: number): void {
 function gunNear(w: World, u: SimUnit): SimBuilding | null {
   let best: SimBuilding | null = null, bestD = 6.5;
   for (const b of w.buildingList) {
-    if (b.dead || !b.def.weapon || !isPlayerSide(b.faction)) continue;
+    if (b.dead || !b.weapon || !isPlayerSide(b.faction)) continue;
     const d = edgeDistance(u.x, u.y, b);
     if (d < bestD) {
       bestD = d;
@@ -266,10 +421,10 @@ function gunNear(w: World, u: SimUnit): SimBuilding | null {
 
 function homeBuilding(w: World, u: SimUnit, a: AntBrain): SimBuilding | null {
   const own = w.buildings.get(a.homeId);
-  if (own && !own.dead && own.faction === 'ants') return own;
+  if (own && !own.dead && own.faction === u.faction) return own;
   let best: SimBuilding | null = null, bestD = Infinity;
   for (const b of w.buildingList) {
-    if (b.dead || b.faction !== 'ants' || !b.def.dropOff) continue;
+    if (b.dead || b.faction !== u.faction || !b.def.dropOff) continue;
     const d = Math.hypot(b.x - u.x, b.y - u.y);
     if (d < bestD) {
       bestD = d;
@@ -284,12 +439,15 @@ function forage(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
   const home = homeBuilding(w, u, a);
   if ((w.tick + u.id) % 6 === 0) {
     let danger: SimUnit | null = null;
-    for (const v of w.near(u.x, u.y, 6, near)) if (isPlayerSide(v.faction) && v.def.weapon && v.type !== 'worker' && !v.concealed) danger = danger ?? v;
+    for (const v of w.near(u.x, u.y, 6, near)) {
+      const enemy = u.faction === 'ants' ? isPlayerSide(v.faction) && isArmed(v) && !v.concealed : v.faction === 'ants' && isArmed(v);
+      if (enemy) danger = danger ?? v;
+    }
     const hit = u.attackerTick > w.tick - 8 ? w.target(u.attacker) : null;
     if (danger || hit) {
       if (w.tick >= a.fleeUntil) releaseSlot(w, u);
       a.fleeUntil = w.tick + seconds(4);
-      rouse(w, u, (danger ?? hit)!.id, 13);
+      if (u.faction === 'ants') rouse(w, u, (danger ?? hit)!.id, 13);
     }
   }
   if (w.tick < a.fleeUntil) {
@@ -307,7 +465,7 @@ function forage(w: World, colony: Colony, u: SimUnit, a: AntBrain): void {
     const r = deliver(w, u);
     if (r === 'done') {
       a.waiting = false;
-      colony.food += amount;
+      if (u.faction === 'ants') colony.food += amount;
     } else if (r === 'noDepot') wanderFrom(w, u, a);
     return;
   }

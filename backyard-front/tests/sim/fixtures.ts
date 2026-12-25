@@ -1,8 +1,9 @@
-import type { AntColonyDef, MissionDef, NodeSpawn, BuildingSpawn, UnitSpawn, ZoneDef } from '../../src/shared/mission';
+import type { AntColonyDef, HazardDef, MissionDef, NodeSpawn, BuildingSpawn, UnitSpawn, ZoneDef } from '../../src/shared/mission';
 import type { MapDef } from '../../src/shared/terrain';
 import type { SimEvent } from '../../src/shared/events';
 import type { UnitState, UnitType } from '../../src/shared/types';
-import { UNIT_DEFS } from '../../src/shared/catalog';
+import { SUPPORTS, UNIT_DEFS, UPGRADES } from '../../src/shared/catalog';
+import type { PlayerUnitType } from '../../src/shared/types';
 import { GameSimulation } from '../../src/sim/simulation';
 
 export interface FixtureOptions {
@@ -14,6 +15,7 @@ export interface FixtureOptions {
   nodes?: NodeSpawn[];
   zones?: ZoneDef[];
   ants?: Partial<AntColonyDef>;
+  hazards?: HazardDef[];
   plastic?: number;
   power?: number;
   unitCap?: number;
@@ -34,8 +36,10 @@ export function mission(o: FixtureOptions = {}): MissionDef {
     debrief: '',
     map: { width: o.width ?? 64, height: o.height ?? 64, seed: 5, base: 'lawn', backdrop: 'garden', patches: [], hills: [], hoses: [], props: [], ...o.map },
     rules: {
-      buildings: ['hq', 'depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper', 'lightpost'],
+      buildings: ['hq', 'depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper', 'lightpost', 'tower', 'bunker'],
       units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank'],
+      upgrades: UPGRADES,
+      support: SUPPORTS,
       unitCap: o.unitCap ?? 60,
       visionScale: o.visionScale,
       lighting: 'noon',
@@ -51,12 +55,18 @@ export function mission(o: FixtureOptions = {}): MissionDef {
     },
     zones: o.zones ?? [],
     ants: { waves: [], ...o.ants },
+    hazards: o.hazards,
     objectives: [],
     fail: [],
     triggers: [],
     parTime: 600,
   };
 }
+
+/** Every unit the player can build, for tests of the later roster. */
+export const FULL_ROSTER: PlayerUnitType[] = [
+  'worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank', 'scrapHauler', 'dozer', 'buggy', 'halftrack', 'helicopter', 'stickerLayer', 'popbot', 'mortar',
+];
 
 export interface Rig {
   sim: GameSimulation;
@@ -124,7 +134,7 @@ export function overlaps(sim: GameSimulation): string[] {
   const bad: string[] = [];
   const { nav } = sim.world;
   for (const u of sim.world.unitList) {
-    if (u.dead || u.ejecting) continue;
+    if (u.dead || u.ejecting || u.air) continue;
     if (nav.solid[nav.tileAt(u.x, u.y)]) bad.push(`${u.type}#${u.id} inside a solid tile at ${u.x.toFixed(2)},${u.y.toFixed(2)}`);
     else if (!nav.circleFree(u.x, u.y, UNIT_DEFS[u.type].radius * 0.9)) bad.push(`${u.type}#${u.id} touching a wall at ${u.x.toFixed(2)},${u.y.toFixed(2)}`);
     if (u.x < 1 || u.y < 1 || u.x > nav.w - 1 || u.y > nav.h - 1) bad.push(`${u.type}#${u.id} off the map`);

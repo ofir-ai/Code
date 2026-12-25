@@ -1,20 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { MISSIONS } from '../../src/campaign/missions';
 import { createSession } from '../../src/app/session';
-import { ANT_BUILDINGS, BUILDING_DEFS, NODE_DEFS, SPEAKERS, UNIT_DEFS, isAntUnit } from '../../src/shared/catalog';
-import type { MissionDef, ObjectiveDef, TriggerAction, TriggerCondition, UnitSpawn } from '../../src/shared/mission';
+import { ANT_BUILDINGS, BUILDING_DEFS, NODE_DEFS, SPEAKERS, SUPPORTS, SUPPORT_DEFS, TUNNEL_GROUP, UNIT_DEFS, UPGRADES, UPGRADE_DEFS, isAntUnit } from '../../src/shared/catalog';
+import type { BuildingSpawn, MissionDef, ObjectiveDef, TriggerAction, TriggerCondition, UnitSpawn } from '../../src/shared/mission';
 import { MISSION_COUNT } from '../../src/shared/save';
-import { FOG_HIDDEN, type Vec2 } from '../../src/shared/types';
+import { FOG_HIDDEN, type AntUnitType, type BuildingType, type UnitType, type UpgradeId, type Vec2 } from '../../src/shared/types';
 import { distanceNear, fits, flood, inspectMap, standable, unitRadius } from './mapcheck';
 
 const TITLES = [
   'Sandbox Outpost', 'Beneath the Flowerpot', 'Stepping Stones', 'The Garden Hose', 'Block Fort', 'Under the Bench', 'Tall Grass', 'Sprinkler Surge',
   'Compost Corner', 'The Rescue Run', 'Planter Pass', 'Backyard After Dark', 'The Anthill', 'The Long Siege', 'The Nest Gate',
+  'Do Not Wake Them', 'Mowing Day', 'The Dark Below', 'The Quiet Colony', 'The Last Light',
 ];
 
 const actions = (m: MissionDef): TriggerAction[] => m.triggers.flatMap((t) => t.do);
 const allUnits = (m: MissionDef): UnitSpawn[] => [...m.start.units, ...actions(m).flatMap((a) => (a.kind === 'spawnUnits' ? a.units : []))];
-const allBuildings = (m: MissionDef) => [...m.start.buildings, ...actions(m).flatMap((a) => (a.kind === 'spawnBuildings' ? a.buildings : []))];
+const allBuildings = (m: MissionDef): BuildingSpawn[] => [...m.start.buildings, ...actions(m).flatMap((a) => (a.kind === 'spawnBuildings' ? a.buildings : []))];
 const isPlayerUnit = (u: UnitSpawn) => (u.faction ?? 'player') === 'player' && !isAntUnit(u.unit) && !u.stranded;
 const hqOf = (m: MissionDef) => m.start.buildings.find((b) => b.building === 'hq' && (b.faction ?? 'player') === 'player');
 const conditions = (c: TriggerCondition): TriggerCondition[] => (c.kind === 'all' || c.kind === 'any' ? [c, ...c.of.flatMap(conditions)] : [c]);
@@ -34,9 +35,110 @@ describe('campaign', () => {
     expect(MISSIONS.map((m) => m.title)).toEqual(TITLES);
   });
 
-  it('uses fifteen different layouts', () => {
+  it('uses a different layout every time', () => {
     const shape = (m: MissionDef) => JSON.stringify([m.map.patches, m.map.props.filter((p) => p.kind !== 'clover'), m.map.hoses]);
     expect(new Set(MISSIONS.map(shape)).size).toBe(MISSIONS.length);
+  });
+});
+
+const swarm = (m: MissionDef): Partial<Record<AntUnitType, number>>[] => [...m.ants.waves.map((v) => v.units), m.ants.garrison ?? {}, Object.fromEntries((m.ants.raids?.mix ?? []).map((u) => [u, 1]))];
+
+describe('the later roster', () => {
+  const firstWith = (test: (m: MissionDef) => boolean): number => MISSIONS.find(test)?.id ?? 99;
+  const meets = (m: MissionDef, u: UnitType) => m.rules.units.some((x) => x === u) || allUnits(m).some((x) => x.unit === u) || swarm(m).some((s) => u in s);
+
+  it('leaves the first two missions and the hose convoy as they were', () => {
+    for (const id of [1, 2, 4]) {
+      const m = MISSIONS[id - 1];
+      expect(m.rules.upgrades ?? [], m.title).toEqual([]);
+      expect(m.rules.buildings.some((b) => b === 'tower' || b === 'bunker')).toBe(false);
+    }
+  });
+
+  it('introduces every addition somewhere, at most a few at a time', () => {
+    const units: UnitType[] = ['scrapHauler', 'dozer', 'buggy', 'halftrack', 'helicopter', 'stickerLayer', 'popbot', 'mortar', 'antTunneler', 'antGuard', 'antWinged', 'antQueen', 'antHollow'];
+    const debut: Record<number, string[]> = {};
+    const note = (what: string, id: number) => (expect(id, `${what} never appears`).toBeLessThanOrEqual(MISSION_COUNT), (debut[id] ??= []).push(what));
+    for (const u of units) note(u, firstWith((m) => meets(m, u)));
+    for (const b of ['tower', 'bunker'] as BuildingType[]) note(b, firstWith((m) => (m.rules.buildings as BuildingType[]).includes(b)));
+    for (const u of UPGRADES) note(u, firstWith((m) => !!m.rules.upgrades?.includes(u)));
+    for (const s of SUPPORTS) note(s, firstWith((m) => !!m.rules.support?.includes(s)));
+    for (const [id, list] of Object.entries(debut)) expect(list.length, `mission ${id}: ${list.join()}`).toBeLessThanOrEqual(6);
+    expect(Object.keys(debut).length).toBeGreaterThanOrEqual(10);
+  });
+
+  it('keeps the Queen for the nest gate and Nest Guards out of the attacks', () => {
+    for (const m of MISSIONS) {
+      for (const s of swarm(m)) expect('antQueen' in s, m.title).toBe(false);
+      for (const v of m.ants.waves) expect('antGuard' in v.units, m.title).toBe(false);
+      expect(allUnits(m).some((u) => u.unit === 'antQueen')).toBe(m.id === 15);
+    }
+    const queen = allUnits(MISSIONS[14]).find((u) => u.unit === 'antQueen')!;
+    expect(queen.auraUntilZone).toBe('gate');
+    // She must not block the capture by standing in the circle.
+    const gate = MISSIONS[14].zones.find((z) => z.id === 'gate')!;
+    expect(Math.hypot(queen.x - gate.x, queen.y - gate.y)).toBeGreaterThan(gate.radius + 1);
+  });
+
+  it('offers an answer to flying ants before their first major attack', () => {
+    const first = MISSIONS.find((m) => m.ants.waves.some((v) => v.major && Object.keys(v.units).every((u) => u === 'antWinged')))!;
+    expect(first.id).toBe(12);
+    expect(first.objectives.some((o) => o.kind === 'upgrade' && o.upgrade === 'skyZapper' && !o.optional)).toBe(true);
+    expect(firstWith((m) => meets(m, 'halftrack'))).toBeLessThan(first.id);
+    for (const m of MISSIONS) if (swarm(m).some((s) => 'antWinged' in s)) expect(meets(m, 'halftrack'), m.title).toBe(true);
+  });
+
+  it('lets the player earn the help of a neutral colony in one mission', () => {
+    const hosts = MISSIONS.filter((m) => m.objectives.some((o) => o.kind === 'protect'));
+    expect(hosts.map((m) => m.id)).toEqual([9]);
+    const help = actions(hosts[0]).flatMap((a) => (a.kind === 'spawnUnits' ? a.units : [])).filter((u) => isAntUnit(u.unit));
+    expect(help.length).toBeGreaterThan(0);
+    for (const u of help) expect(u).toMatchObject({ faction: 'ally', leaveAfter: expect.any(Number) });
+  });
+});
+
+describe('the last five missions', () => {
+  const [shed, mowing, below, quiet, last] = MISSIONS.slice(15);
+
+  it('play five different ways', () => {
+    expect(shed.objectives.some((o) => o.kind === 'quiet')).toBe(true);
+    expect(mowing.hazards!.length).toBe(5);
+    expect(mowing.objectives.some((o) => o.kind === 'crush')).toBe(true);
+    expect(below.map.base).toBe('earth');
+    expect(below.fail.some((f) => f.kind === 'timeout' && f.after)).toBe(true);
+    expect(quiet.objectives.filter((o) => o.kind === 'destroy' && !o.optional)).toHaveLength(3);
+    expect(last.objectives.some((o) => o.kind === 'drive')).toBe(true);
+    // Two of them come without a base.
+    expect(MISSIONS.slice(15).filter((m) => !hqOf(m)).map((m) => m.id)).toEqual([16, 18]);
+  });
+
+  it('give the player something that keeps Hollow Ants down wherever they appear', () => {
+    for (const m of MISSIONS) {
+      if (!swarm(m).some((s) => 'antHollow' in s) && !allUnits(m).some((u) => u.unit === 'antHollow')) continue;
+      expect(m.map.props.filter((p) => p.kind === 'lantern').length, m.title).toBeGreaterThan(0);
+      expect(allUnits(m).some((u) => u.unit === 'sprayer' && isPlayerUnit(u)), m.title).toBe(true);
+      if (hqOf(m)) for (const b of ['lightpost', 'zapper']) expect(m.rules.buildings, m.title).toContain(b);
+    }
+  });
+
+  it('leave the lanes of the mower free of anything it could not drive over', () => {
+    for (const m of [mowing, last]) {
+      const { blocked } = inspectMap(m).terrain;
+      for (const h of m.hazards!) {
+        for (let i = 1; i < h.path.length; i++) {
+          const [a, b] = [h.path[i - 1], h.path[i]];
+          const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+          for (let s = 0; s <= n; s++) {
+            const x = Math.floor(a.x + ((b.x - a.x) * s) / n), y = Math.floor(a.y + ((b.y - a.y) * s) / n);
+            for (const [i2, j2] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+              const tx = x + i2, ty = y + j2;
+              if (tx < 1 || ty < 1 || tx >= m.map.width - 1 || ty >= m.map.height - 1) continue;
+              expect(blocked[ty * m.map.width + tx], `${m.title}: ${tx},${ty}`).toBe(0);
+            }
+          }
+        }
+      }
+    }
   });
 });
 
@@ -58,7 +160,7 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
     expect(m.briefing.orders.length).toBeGreaterThan(0);
     expect(m.briefing.advice.length).toBeGreaterThan(0);
     // The player sees names, never type ids.
-    const ids = [...Object.keys(UNIT_DEFS), ...Object.keys(BUILDING_DEFS)].filter((k) => /[A-Z]|^hq$|gunnest|lightpost/.test(k));
+    const ids = [...Object.keys(UNIT_DEFS), ...Object.keys(BUILDING_DEFS)].concat([...UPGRADES, ...SUPPORTS]).filter((k) => /[A-Z]|^hq$|gunnest|lightpost|popbot/.test(k));
     for (const t of texts(m)) for (const id of ids) expect(t.includes(id), `"${t}" contains ${id}`).toBe(false);
     expect(m.parTime).toBeGreaterThan(120);
   });
@@ -81,6 +183,9 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
     const tag = (id: string, count = 1) => expect(tags.get(id) ?? 0, `tag ${id}`).toBeGreaterThanOrEqual(count);
     const wave = (id: string) => expect(waves.has(id), `wave ${id}`).toBe(true);
     const objective = (id: string) => expect(objectives.has(id), `objective ${id}`).toBe(true);
+    const hazards = new Set((m.hazards ?? []).map((x) => x.id));
+    const hazard = (id: string) => expect(hazards.has(id), `machine ${id}`).toBe(true);
+    unique((m.hazards ?? []).map((x) => x.id));
 
     const visit = (o: ObjectiveDef) => {
       o.after?.forEach(objective);
@@ -91,6 +196,11 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
       if (o.kind === 'reach' && o.tag) tag(o.tag, o.count);
       if (o.kind === 'build') expect(m.rules.buildings).toContain(o.building);
       if (o.kind === 'train' && o.unit !== 'combat') expect(m.rules.units).toContain(o.unit);
+      if (o.kind === 'upgrade') expect(m.rules.upgrades).toContain(o.upgrade);
+      if (o.kind === 'protect' || o.kind === 'quiet') tag(o.tag, o.kind === 'protect' ? o.minAlive : 1);
+      if (o.kind === 'quiet') objective(o.until);
+      if (o.kind === 'drive') hazard(o.hazard);
+      if (o.kind === 'crush') expect(hazards.size).toBeGreaterThan(0);
       if (o.kind === 'script') expect(actions(m).some((a) => a.kind === 'completeObjective' && a.id === o.id)).toBe(true);
     };
     m.objectives.forEach(visit);
@@ -98,33 +208,62 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
       if (f.kind === 'tagLost') tag(f.tag, f.minAlive);
       if (f.kind === 'buildingLost') tag(f.tag);
       if (f.kind === 'zoneLost') f.zones.forEach(zone);
+      if (f.kind === 'timeout' && f.after) objective(f.after);
     }
     const conds = [...m.triggers.map((t) => t.when), ...(m.tips ?? []).flatMap((t) => [t.when, t.until])].flatMap((c) =>
       c && c.kind !== 'uiEvent' && c.kind !== 'seconds' ? conditions(c) : [],
     );
     for (const c of conds) {
       if ('zone' in c) zone(c.zone);
-      if (c.kind === 'objective') objective(c.id);
+      if (c.kind === 'objective' || c.kind === 'objectiveFailed') objective(c.id);
       if (c.kind === 'waveDefeated') wave(c.wave);
-      if (c.kind === 'destroyed' || c.kind === 'rescued') tag(c.tag);
+      if (c.kind === 'destroyed' || c.kind === 'rescued' || c.kind === 'awake') tag(c.tag);
+      if (c.kind === 'hazardAt') hazard(c.hazard);
       if (c.kind === 'zoneEntered' && c.tag) tag(c.tag);
     }
     for (const a of actions(m)) {
       if (a.kind === 'startWave') wave(a.wave);
       if (a.kind === 'completeObjective') objective(a.id);
-      if (a.kind === 'convertTag') tag(a.tag);
+      if (a.kind === 'convertTag' || a.kind === 'wake') tag(a.tag);
+      if (a.kind === 'startHazard') hazard(a.hazard);
       if (a.kind === 'zoneVisible') zone(a.zone);
       if (a.kind === 'message') expect(Object.keys(SPEAKERS)).toContain(a.speaker);
     }
     for (const v of m.ants.waves) {
       if (v.requiresTag) tag(v.requiresTag);
       if (typeof v.target === 'object' && 'tag' in v.target) tag(v.target.tag);
+      if (typeof v.target === 'object' && 'hazard' in v.target) hazard(v.target.hazard);
       // Something has to start every wave: the clock or the script.
       expect(v.at !== undefined || actions(m).some((a) => a.kind === 'startWave' && a.wave === v.id), `wave ${v.id} never starts`).toBe(true);
       expect(Object.values(v.units).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
     }
+    for (const u of allUnits(m)) if (u.auraUntilZone) zone(u.auraUntilZone);
     expect(m.objectives.some((o) => !o.optional)).toBe(true);
     expect(m.fail.length).toBeGreaterThan(0);
+  });
+
+  it('never offers something the player cannot get', () => {
+    const { buildings, units, upgrades = [], support = [] } = m.rules;
+    const fitted = new Set(m.start.buildings.flatMap((b) => (b.faction ? [] : (b.upgrades ?? []))));
+    const standing = new Set<BuildingType>([...buildings, ...m.start.buildings.filter((b) => !b.faction).map((b) => b.building)]);
+    const canHave = (id: UpgradeId): boolean => {
+      if (fitted.has(id)) return true;
+      const def = UPGRADE_DEFS[id];
+      return upgrades.includes(id) && standing.has(def.building) && def.requires.every((r) => standing.has(r)) && (!def.requiresUpgrade || canHave(def.requiresUpgrade));
+    };
+    for (const id of upgrades) expect(canHave(id), `upgrade ${id}`).toBe(true);
+    for (const b of buildings) {
+      const def = BUILDING_DEFS[b];
+      expect(def.requires.every((r) => standing.has(r)), `${b} requirements`).toBe(true);
+      if (def.requiresUpgrade) expect(canHave(def.requiresUpgrade), b).toBe(true);
+    }
+    for (const u of units) {
+      const def = UNIT_DEFS[u];
+      expect(def.trainedAt && standing.has(def.trainedAt), `${u} is trained nowhere`).toBe(true);
+      expect(def.requires.every((r) => standing.has(r)), `${u} requirements`).toBe(true);
+      if (def.requiresUpgrade) expect(canHave(def.requiresUpgrade), u).toBe(true);
+    }
+    for (const s of support) expect(canHave(SUPPORT_DEFS[s].requiresUpgrade), s).toBe(true);
   });
 
   it('puts units, buildings and resources on free ground', () => {
@@ -146,7 +285,9 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
       expect(near(n, r + 2), `${n.node} at ${n.x},${n.y} cannot be reached`).toBeGreaterThanOrEqual(0);
     }
     for (const u of allUnits(m)) {
-      const open = u.unit === 'tank' || u.unit === 'truck' ? vehicles : walkers;
+      const { air, radius } = UNIT_DEFS[u.unit];
+      if (air) continue;
+      const open = radius > 0.5 ? vehicles : walkers;
       expect(open[Math.floor(u.y) * w + Math.floor(u.x)], `${u.unit} at ${u.x},${u.y} stands in something (radius ${unitRadius(u)})`).toBe(1);
     }
   });
@@ -160,18 +301,25 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
       expect(near({ x: b.tx + size / 2, y: b.ty + size / 2 }, size / 2 + 2.5), `${b.building} at ${b.tx},${b.ty}`).toBeGreaterThanOrEqual(0);
     }
     for (const v of m.ants.waves) for (const p of [v.from, ...(v.via ?? [])]) expect(near(p, 2), `wave ${v.id} at ${p.x},${p.y}`).toBeGreaterThanOrEqual(0);
+    for (const v of m.ants.waves) {
+      if (!v.tunnel) continue;
+      expect(v.units.antTunneler).toBe(1);
+      expect(Object.values(v.units).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(TUNNEL_GROUP);
+      expect(near(v.tunnel.dig, 1), `digging spot of ${v.id}`).toBeGreaterThanOrEqual(0);
+      for (const p of v.tunnel.exits) expect(near(p, 1), `exit of ${v.id} at ${p.x},${p.y}`).toBeGreaterThanOrEqual(0);
+    }
     for (const p of [...(m.ants.scoutRoutes ?? []).flat(), ...allUnits(m).flatMap((u) => u.patrol ?? [])]) expect(near(p, 2), `route point ${p.x},${p.y}`).toBeGreaterThanOrEqual(0);
   });
 
   it('leaves room for vehicles where they have to go', () => {
     for (const u of allUnits(m)) {
       if (!u.convoy) continue;
-      const wide = u.unit === 'truck' || u.unit === 'tank' ? vehicles : walkers;
+      const wide = UNIT_DEFS[u.unit].radius > 0.5 ? vehicles : walkers;
       const dist = flood(wide, w, h, u);
       for (const p of u.convoy.path) expect(distanceNear(dist, w, h, p, 1.5), `convoy point ${p.x},${p.y}`).toBeGreaterThanOrEqual(0);
     }
     const hq = hqOf(m);
-    if (!m.rules.units.includes('tank') || !hq) return;
+    if (!m.rules.units.some((u) => UNIT_DEFS[u].radius > 0.5 && !UNIT_DEFS[u].air) || !hq) return;
     const start = { x: hq.tx + 2, y: hq.ty + 2 };
     // Any tank-sized spot around the base must connect to every goal.
     let from: Vec2 | null = null;
@@ -219,6 +367,7 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
     for (const o of m.objectives) {
       if (o.kind === 'collect' && o.resource === 'plastic') needed = Math.max(needed, o.amount);
       if (o.kind === 'build') needed += BUILDING_DEFS[o.building].cost.plastic * o.count;
+      if (o.kind === 'upgrade') needed += UPGRADE_DEFS[o.upgrade].cost.plastic * o.count;
       if (o.kind === 'train') needed += UNIT_DEFS[o.unit === 'combat' ? 'trooper' : o.unit].cost.plastic * o.count;
     }
     if (needed) expect(supply).toBeGreaterThanOrEqual(needed * 1.5);
@@ -237,7 +386,7 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
 
   it('keeps ants off the starting position', () => {
     for (const u of allUnits(m)) {
-      if (!isAntUnit(u.unit)) continue;
+      if (!isAntUnit(u.unit) || (u.faction ?? 'ants') !== 'ants' || u.asleep) continue;
       expect(near(u, 1), `${u.unit} at ${u.x},${u.y}`).toBeGreaterThan(14);
     }
     for (const v of m.ants.waves) if (v.at !== undefined) expect(v.at, `wave ${v.id}`).toBeGreaterThanOrEqual(90);

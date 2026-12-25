@@ -1,6 +1,6 @@
 import type { SimEvent } from '../shared/events';
 import type { MissionDef } from '../shared/mission';
-import type { BuildingState, EntityId, SimState, UnitState } from '../shared/types';
+import type { BuildingState, EntityId, SimState, UnitState, UpgradeId } from '../shared/types';
 
 interface TagRecord {
   /** Every entity that ever carried the tag. */
@@ -20,8 +20,16 @@ export class Ledger {
   readonly trained = new Map<string, number>();
   /** Buildings the player finished, i.e. not the ones the mission placed. */
   readonly playerBuilt = new Set<EntityId>();
+  readonly objectiveFailed = new Set<string>();
+  /** Tags of sleeping ants that did not stay asleep. */
+  readonly awake = new Set<string>();
+  readonly hazardsDone = new Set<string>();
+  antsCrushed = 0;
   hqSeen = false;
 
+  /** Improvements the player paid for, by building. Pre-fitted ones are not in here. */
+  private readonly fitted = new Map<EntityId, Set<UpgradeId>>();
+  private readonly crumbs = new Map<string, number>();
   private readonly tags = new Map<string, TagRecord>();
   private readonly wavesDefeated = new Set<string>();
   private readonly wavesLaunched = new Set<string>();
@@ -66,10 +74,18 @@ export class Ledger {
         case 'buildingDestroyed':
           if (e.tag) this.markDead(e.tag, e.id);
           this.playerBuilt.delete(e.id);
+          this.fitted.delete(e.id);
           break;
         case 'buildingRemoved':
           this.playerBuilt.delete(e.id);
+          this.fitted.delete(e.id);
           break;
+        case 'upgradeCompleted': {
+          let set = this.fitted.get(e.id);
+          if (!set) this.fitted.set(e.id, (set = new Set()));
+          set.add(e.upgrade);
+          break;
+        }
         case 'buildingCompleted':
           if (e.faction === 'player' && !this.missionPlaced.has(e.id)) this.playerBuilt.add(e.id);
           break;
@@ -84,6 +100,15 @@ export class Ledger {
           break;
         case 'waveDefeated':
           this.wavesDefeated.add(e.wave);
+          break;
+        case 'antWoke':
+          if (e.tag) this.awake.add(e.tag);
+          break;
+        case 'crushed':
+          if (e.unit && e.faction === 'ants') this.antsCrushed++;
+          break;
+        case 'hazardDone':
+          this.hazardsDone.add(e.hazard);
           break;
         case 'resourceDelivered':
           this.recordDelivery(e);
@@ -103,6 +128,10 @@ export class Ledger {
 
   private recordDelivery(e: Extract<SimEvent, { type: 'resourceDelivered' }>): void {
     const depot = this.state.buildings.get(e.depot);
+    if (e.resource === 'food' && depot?.faction === 'neutral') {
+      const tag = this.state.units.get(e.worker)?.tag;
+      if (tag) this.crumbs.set(tag, (this.crumbs.get(tag) ?? 0) + e.amount);
+    }
     if ((depot && depot.faction === 'ants') || e.resource === 'food') return;
     this.deliveries.push({ resource: e.resource, amount: e.amount, x: depot?.x ?? e.x, y: depot?.y ?? e.y, tag: depot?.tag ?? null });
   }
@@ -120,6 +149,17 @@ export class Ledger {
       if (zone ? Math.hypot(d.x - zone.x, d.y - zone.y) <= zone.radius : d.tag === place) sum += d.amount;
     }
     return sum;
+  }
+
+  /** Crumbs that Foragers with this tag brought home. */
+  crumbsBy(tag: string): number {
+    return this.crumbs.get(tag) ?? 0;
+  }
+
+  upgradesFitted(id: UpgradeId): number {
+    let n = 0;
+    for (const set of this.fitted.values()) if (set.has(id)) n++;
+    return n;
   }
 
   countHqs(): number {

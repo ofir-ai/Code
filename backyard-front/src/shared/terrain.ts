@@ -19,6 +19,7 @@ export const SURFACES = [
   'moss',
   'wood',
   'stone',
+  'earth',
 ] as const;
 export type Surface = (typeof SURFACES)[number];
 
@@ -42,7 +43,12 @@ export const SURFACE_DEFS: Record<Surface, SurfaceDef> = {
   moss: { speed: 1, buildable: true, conceals: false },
   wood: { speed: 1.05, buildable: true, conceals: false },
   stone: { speed: 1.1, buildable: true, conceals: false },
+  /** Solid ground between tunnels. Stands up as a wall. */
+  earth: { speed: 0, buildable: false, conceals: false },
 };
+
+/** How far solid earth rises above the tunnel floor. */
+export const EARTH_WALL = 2.7;
 
 export type PatchDef = {
   surface: Surface;
@@ -123,6 +129,15 @@ export const PROP_DEFS = {
   eggshell: { shape: { kind: 'circle', r: 1.2 }, cover: true, height: 1.3 },
   appleCore: { shape: { kind: 'circle', r: 1.1 }, cover: true, height: 2.2 },
   orangePeel: { shape: { kind: 'circle', r: 1.3 }, cover: true, height: 0.8 },
+  // Shed and underground
+  paintCan: { shape: { kind: 'circle', r: 1.7 }, cover: true, height: 3.4 },
+  crate: { shape: { kind: 'rect', w: 6, h: 4 }, cover: false, height: 4, resizable: true },
+  shelf: { shape: { kind: 'rect', w: 12, h: 2.4 }, cover: false, height: 8, resizable: true },
+  workLamp: { shape: { kind: 'circle', r: 1.3 }, cover: true, height: 5 },
+  root: { shape: { kind: 'rect', w: 6, h: 1.1 }, cover: true, height: 1.4, resizable: true },
+  glowcap: { shape: { kind: 'circle', r: 0.5 }, cover: false, height: 1.5 },
+  cocoon: { shape: { kind: 'circle', r: 0.8 }, cover: true, height: 1.7 },
+  antEgg: { shape: null, cover: false, height: 0.6 },
   // Decoration only
   leaf: { shape: null, cover: false, height: 0.1 },
   clover: { shape: null, cover: false, height: 0.6 },
@@ -158,7 +173,7 @@ export interface MapDef {
   hoses: HoseDef[];
   props: PropDef[];
   /** What lies beyond the map edge, for the renderer. */
-  backdrop: 'fence' | 'hedge' | 'patio' | 'house' | 'garden';
+  backdrop: 'fence' | 'hedge' | 'patio' | 'house' | 'garden' | 'shed' | 'earth';
 }
 
 export interface TerrainGrid {
@@ -266,6 +281,16 @@ export function rasterizeMap(map: MapDef): TerrainGrid {
       }
       elevation[j * (w + 1) + i] = z;
     }
+  }
+
+  const solidEarth = SURFACES.indexOf('earth');
+  if (surface.includes(solidEarth)) {
+    // A corner rises only where all the ground around it is solid, so walls
+    // stand on the first solid row and tunnel floors stay level.
+    const solid = (i: number, j: number) => i < 0 || j < 0 || i >= w || j >= h || surface[j * w + i] === solidEarth;
+    for (let j = 0; j <= h; j++)
+      for (let i = 0; i <= w; i++)
+        if (solid(i - 1, j - 1) && solid(i, j - 1) && solid(i - 1, j) && solid(i, j)) elevation[j * (w + 1) + i] += EARTH_WALL + (valueNoise(i * 0.45, j * 0.45, seed + 13) - 0.5) * 0.9;
   }
 
   const block = (i: number, j: number) => {

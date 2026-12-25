@@ -18,8 +18,8 @@ export const mission05: MissionDef = {
     ],
     advice: [
       'The attacks overlap. One squad at one gate is one gate too few.',
-      'Barricades slow the ants down in front of your guns. Leave a gap, or your own soldiers will be stuck as well.',
-      'Lobbers shoot over the wall. The ants cannot return the favour.',
+      'Barricades and Lookout Towers join into one wall in front of your guns. Leave a gap, or your own soldiers will be stuck as well.',
+      'Lobbers shoot over the wall. The Barracks needs a Specialist Locker before it can train them.',
     ],
   },
   debrief:
@@ -66,9 +66,9 @@ export const mission05: MissionDef = {
       ...strew(['clover', 'daisy', 'grassTuft'], 52, 2, 2, 78, 30, 44),
     ],
   },
-  rules: { buildings: ['depot', 'barracks', 'barricade', 'gunnest'], units: ['worker', 'trooper', 'scout', 'medic', 'lobber'], unitCap: 40, lighting: 'afternoon' },
+  rules: { buildings: ['depot', 'barracks', 'barricade', 'gunnest', 'tower'], units: ['worker', 'trooper', 'scout', 'medic', 'lobber'], upgrades: ['locker'], unitCap: 40, lighting: 'afternoon' },
   start: {
-    plastic: 380,
+    plastic: 460,
     power: 0,
     camera: at(41, 52),
     units: [
@@ -105,6 +105,7 @@ export const mission05: MissionDef = {
   },
   objectives: [
     { id: 'nests', kind: 'build', building: 'gunnest', count: 2, text: 'Build two Cap Gun Nests', hint: 'One behind each gate, close enough to cover the opening.', markers: [at(26.5, 46), at(55.5, 46)] },
+    { id: 'towers', kind: 'build', building: 'tower', count: 2, optional: true, text: 'Put a Lookout Tower at both gates', hint: 'Set each one in a row of Barricades: they join up, and the tower sees the whole road.', markers: [at(26.5, 35), at(55.5, 35)] },
     { id: 'hold', kind: 'defeatWaves', waves: ['w1', 'e1', 'w2', 'e2', 'w3', 'e3', 'w4', 'e4'], text: 'Hold both gates against every attack', hint: 'Attacks come down the west road and the east road, sometimes both at once.' },
   ],
   fail: [
@@ -113,6 +114,7 @@ export const mission05: MissionDef = {
   ],
   triggers: [
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'engineer', text: 'Finally, proper walls. Give me two Cap Gun Nests and I will give you a fort that says no.' }] },
+    { id: 'line', when: { kind: 'objective', id: 'towers', delay: 1 }, do: [{ kind: 'grant', plastic: 80 }, { kind: 'message', speaker: 'scout', text: 'From up here I can count their legs before they leave home. Best seat in the house.', tone: 'success' }] },
     { id: 'first', when: { kind: 'time', at: 87 }, do: [{ kind: 'message', speaker: 'scout', text: 'West road, five Biters. This is them testing the door handle.', tone: 'warning' }] },
     { id: 'both', when: { kind: 'time', at: 243 }, do: [{ kind: 'message', speaker: 'scout', text: 'Both roads this time, twenty seconds apart. Do not let them pull you to one side.', tone: 'warning' }] },
     {
@@ -133,7 +135,8 @@ export const mission05: MissionDef = {
   ],
   tips: [
     { id: 'gun', text: 'Press B, then G, and place a Cap Gun Nest just inside a gate.', keys: ['B', 'G'], until: { kind: 'uiEvent', event: 'placementStarted' } },
-    { id: 'wall', text: 'Barricades: press B, then R, and place a few in front of your guns.', keys: ['B', 'R'], when: { kind: 'objective', id: 'nests' }, until: { kind: 'seconds', seconds: 15 } },
+    { id: 'wall', text: 'Barricades: press B, then R, and drag out a line. A Lookout Tower (B, then T) fits right into it.', keys: ['B', 'R', 'T'], when: { kind: 'objective', id: 'nests' }, until: { kind: 'seconds', seconds: 15 } },
+    { id: 'locker', text: 'Lobbers need a Specialist Locker: select the Barracks and press U.', keys: ['U'], when: { kind: 'time', at: 130 }, until: { kind: 'seconds', seconds: 16 } },
     { id: 'repair', text: 'Right-click a damaged building with Haulers selected to repair it.', keys: ['Right Click'], when: { kind: 'waveDefeated', wave: 'w1' }, until: { kind: 'seconds', seconds: 14 } },
   ],
   parTime: 600,

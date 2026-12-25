@@ -4,13 +4,15 @@ import { h, svg } from './dom';
 import { medalPips, partArt } from './parts';
 
 const COLS = 5;
-const ROWS = 3;
+const ROWS = 4;
 /** Sprue drawing space; the part cells sit between the runners. */
 const W = 1000;
-const H = 624;
+const H = 700;
 const TOP = 12;
 const PITCH_X = (W - 24) / COLS;
 const PITCH_Y = (H - 24) / ROWS;
+/** Height of the side gates, level with the middle of the part. */
+const SIDE = 68;
 
 type State = 'locked' | 'available' | 'completed';
 
@@ -69,8 +71,8 @@ function frameMarkup(states: readonly State[]): string {
     const y0 = TOP + Math.floor(i / COLS) * PITCH_Y;
     const cx = x0 + PITCH_X / 2;
     const reach = state === 'completed' ? 12 : 34; // stubs remain after clipping
-    gates.push(`M${cx} ${y0}V${y0 + reach}M${x0} ${y0 + 76}H${x0 + reach + 6}M${x0 + PITCH_X} ${y0 + 76}H${x0 + PITCH_X - reach - 6}`);
-    if (state === 'available') cuts.push(`M${cx - 9} ${y0 + 15}h18M${x0 + 18} ${y0 + 66}v20M${x0 + PITCH_X - 18} ${y0 + 66}v20`);
+    gates.push(`M${cx} ${y0}V${y0 + reach}M${x0} ${y0 + SIDE}H${x0 + reach + 6}M${x0 + PITCH_X} ${y0 + SIDE}H${x0 + PITCH_X - reach - 6}`);
+    if (state === 'available') cuts.push(`M${cx - 9} ${y0 + 15}h18M${x0 + 18} ${y0 + SIDE - 10}v20M${x0 + PITCH_X - 18} ${y0 + SIDE - 10}v20`);
   });
   const outline = `M34 12H${W - 34}Q${W - 12} 12 ${W - 12} 34V${H - 34}Q${W - 12} ${H - 12} ${W - 34} ${H - 12}H34Q12 ${H - 12} 12 ${H - 34}V34Q12 12 34 12Z`;
   const tube = (d: string, width: number) =>

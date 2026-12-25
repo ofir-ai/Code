@@ -65,6 +65,8 @@ export class GrassView {
   private readonly width: number;
   private readonly height: number;
   private cleared = new Set<number>();
+  private mown: Uint8Array | null = null;
+  private mownVersion = 0;
   private crushed: number[] = [];
   private dirty = true;
 
@@ -164,7 +166,9 @@ export class GrassView {
           vec2 keep = vec2( 1.0, 0.0 );
           ivec2 cell = ivec2( floor( root ) );
           if ( cell.x >= 0 && cell.y >= 0 && root.x < uMap.x && root.y < uMap.y ) keep = texelFetch( uMask, cell, 0 ).rg;
-          float h = aLook.x * aBlade.z * keep.x * ( 1.0 - 0.68 * keep.y );
+          float cut = step( 0.1, keep.x ) * step( keep.x, 0.6 );
+          // Cut grass is all one height, whatever stood there before.
+          float h = mix( aLook.x * aBlade.z * keep.x, 0.13, cut ) * ( 1.0 - 0.68 * keep.y );
           float lean = ( aBlade.y + keep.y * 0.9 ) * h;
           float gust = bfNoise( root * 0.16 + vec2( uTime * 0.42, uTime * 0.2 ) );
           float sway = ( sin( uTime * 1.9 + root.x * 1.3 + root.y * 0.9 + aPlace.w * 6.0 ) * 0.045 + ( gust - 0.4 ) * 0.2 ) * h;
@@ -175,6 +179,7 @@ export class GrassView {
           float macro = bfNoise( root * 0.13 + 3.0 ) * 0.62 + bfNoise( root * 0.47 + 11.0 ) * 0.38;
           vec3 tip = mix( vec3( 0.062, 0.125, 0.026 ), vec3( 0.15, 0.225, 0.042 ), macro * 0.75 + aPlace.w * 0.35 );
           tip = mix( tip, mix( vec3( 0.17, 0.24, 0.05 ), vec3( 0.36, 0.33, 0.11 ), smoothstep( 0.5, 1.0, aPlace.w ) ), aLook.w * 0.75 );
+          tip = mix( tip, vec3( 0.2, 0.3, 0.075 ) * ( 0.85 + 0.3 * aPlace.w ), cut * 0.75 );
           vec3 low = mix( vec3( 0.02, 0.043, 0.01 ), vec3( 0.018, 0.034, 0.01 ), aLook.w );
           vTone = mix( low, tip, pow( t, mix( 0.8, 1.25, aLook.w ) ) );`,
         );
@@ -206,9 +211,22 @@ export class GrassView {
   /** Tiles that must stay bare (building footprints, resource piles). */
   setCleared(tiles: Set<number>): void {
     if (tiles.size === this.cleared.size && [...tiles].every((t) => this.cleared.has(t))) return;
-    for (const t of this.cleared) this.maskData[t * 2] = 255;
+    for (const t of this.cleared) this.maskData[t * 2] = this.length(t);
     for (const t of tiles) this.maskData[t * 2] = 0;
     this.cleared = tiles;
+    this.dirty = true;
+  }
+
+  /** Grass length a tile grows back to: stubble where the mower has been. */
+  private length(tile: number): number {
+    return this.mown?.[tile] ? 70 : 255;
+  }
+
+  setMown(mown: Uint8Array, version: number): void {
+    if (version === this.mownVersion) return;
+    this.mown = mown;
+    this.mownVersion = version;
+    for (let t = 0; t < mown.length; t++) if (mown[t] && !this.cleared.has(t)) this.maskData[t * 2] = 70;
     this.dirty = true;
   }
 

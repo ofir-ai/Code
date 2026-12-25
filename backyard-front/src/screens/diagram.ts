@@ -1,4 +1,4 @@
-import { BUILDING_DEFS, NODE_DEFS, isAntUnit } from '../shared/catalog';
+import { BUILDING_DEFS, NODE_DEFS, isAntBuilding, isAntUnit } from '../shared/catalog';
 import type { MissionDef } from '../shared/mission';
 import { HOSE_RADIUS, SURFACES, propExtent, rasterizeMap, smoothPath, type PropKind, type Surface } from '../shared/terrain';
 import type { Vec2 } from '../shared/types';
@@ -19,6 +19,7 @@ const TINT: Record<Surface, string> = {
   moss: '#cfd9a0',
   wood: '#dcbd8c',
   stone: '#d3d2c8',
+  earth: '#a08a6e',
 };
 
 const TALL_WALLS = new Set<PropKind>(['fence', 'planterBox', 'benchLeg']);
@@ -134,7 +135,7 @@ export function drawDiagram(canvas: HTMLCanvasElement, m: MissionDef, cssWidth: 
   }
   for (const b of m.start.buildings) {
     const size = BUILDING_DEFS[b.building].size * s;
-    const ant = (b.faction ?? 'player') === 'ants' || ['nest', 'burrow', 'mound'].includes(b.building);
+    const ant = (b.faction ?? 'player') === 'ants' || isAntBuilding(b.building);
     if (ant && b.building !== 'mound') continue; // the briefing does not know
     g.fillStyle = ant ? '#8a5a36' : '#3b4f23';
     g.fillRect(b.tx * s, b.ty * s, size, size);

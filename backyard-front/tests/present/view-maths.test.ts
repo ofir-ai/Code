@@ -50,15 +50,17 @@ describe('minimap', () => {
   });
 });
 
-function bounds(m: Model): { x: number; z: number; bad: number } {
+/** Reach of a model from its middle; `below` leaves out whatever hangs over people's heads. */
+function bounds(m: Model, below = Infinity): { x: number; z: number; bad: number } {
   const p = m.geometry.getAttribute('position').array;
   let x = 0;
   let z = 0;
   let bad = 0;
   for (let i = 0; i < p.length; i += 3) {
+    if (!Number.isFinite(p[i] + p[i + 1] + p[i + 2])) bad++;
+    if (p[i + 1] > below) continue;
     x = Math.max(x, Math.abs(p[i]));
     z = Math.max(z, Math.abs(p[i + 2]));
-    if (!Number.isFinite(p[i] + p[i + 1] + p[i + 2])) bad++;
   }
   return { x, z, bad };
 }
@@ -67,7 +69,7 @@ describe('models', () => {
   it.each(Object.keys(PROP_DEFS) as PropKind[])('prop %s fills its collision shape', (kind) => {
     const def = { kind, x: 0, y: 0, variant: 0 };
     const e = propExtent(def);
-    const b = bounds(buildProp(def));
+    const b = bounds(buildProp(def), 3);
     expect(b.bad).toBe(0);
     if (!e) return;
     const [hw, hh] = e.kind === 'circle' ? [e.r, e.r] : [e.w / 2, e.h / 2];

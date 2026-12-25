@@ -314,6 +314,34 @@ const PAINT: Record<Surface, (p: Painter) => void> = {
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
   },
+  earth(p) {
+    p.base((u, v) => {
+      const n = fbm(u, v, 5, 31, 5);
+      const strata = 0.5 + 0.5 * Math.sin((v * 9 + fbm(u, v, 4, 33, 3) * 2.2) * Math.PI * 2);
+      return mix([58, 40, 27], [112, 80, 52], Math.max(0, Math.min(1, n * 0.85 + strata * 0.2 - 0.06)));
+    });
+    pebbles(p, 700, [2, 6], [[126, 94, 64], [82, 58, 38], [104, 78, 54]]);
+    pebbles(p, 70, [8, 20], [[134, 124, 108], [108, 98, 84], [92, 72, 52]]);
+    const g = p.g;
+    g.lineCap = 'round';
+    p.many(60, 130, (r) => {
+      // Hair roots.
+      g.strokeStyle = rgb(r.pick<Rgb>([[176, 146, 104], [140, 110, 76], [96, 72, 48]]), 0.9);
+      g.lineWidth = r.range(1.5, 5);
+      let a = r.next() * 6;
+      let x = 0;
+      let y = 0;
+      g.beginPath();
+      g.moveTo(0, 0);
+      for (let i = 0; i < 7; i++) {
+        a += r.range(-0.6, 0.6);
+        x += Math.cos(a) * 16;
+        y += Math.sin(a) * 16;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+    });
+  },
   stone(p) {
     p.base((u, v) => mix([70, 68, 58], [92, 88, 74], fbm(u, v, 9, 14, 3)));
     const g = p.g;

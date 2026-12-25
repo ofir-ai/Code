@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import type { BuildingType, NodeType, UnitType } from '../../shared/types';
-import { buildingModel, nodeModel, unitModel } from '../gfx/cache';
+import { UPGRADE_DEFS, isAntBuilding } from '../../shared/catalog';
+import type { BuildingType, NodeType, SupportId, UnitType, UpgradeId } from '../../shared/types';
+import { buildingModel, cachedModel, nodeModel, unitModel, upgradeModel } from '../gfx/cache';
 import type { Model } from '../gfx/geo';
 import { Instance, ModelBatch, composeMatrix } from '../gfx/material';
+import { flareKite, parachute, parcel } from '../gfx/models-defences';
 import { FACTION_TINT } from '../gfx/palette';
 import { createWorldUniforms } from '../gfx/world';
 
-export type IconKey = `u:${UnitType}` | `b:${BuildingType}` | `n:${NodeType}`;
+export type IconKey = `u:${UnitType}` | `b:${BuildingType}` | `b:${BuildingType}+${string}` | `n:${NodeType}` | `g:${UpgradeId}` | `s:${SupportId}`;
 
 const SIZE = 144;
 /** Rendered portraits survive between missions. */
@@ -17,6 +19,19 @@ function encode(v: number): number {
   const x = Math.max(0, v) * 1.05;
   const t = Math.min(1, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
   return 255 * (t <= 0.0031308 ? t * 12.92 : 1.055 * Math.pow(t, 1 / 2.4) - 0.055);
+}
+
+function modelsFor(key: IconKey): Model[] {
+  const [kind, type] = key.split(':') as [string, string];
+  if (kind === 'u') return [unitModel(type as UnitType)];
+  if (kind === 'b') {
+    // A building with everything fitted to it: b:hq+annex+mast
+    const [base, ...kits] = type.split('+');
+    return [buildingModel(base as BuildingType), ...kits.map((id) => upgradeModel(id as UpgradeId))];
+  }
+  if (kind === 'n') return [nodeModel(type as NodeType)];
+  if (kind === 'g') return [upgradeModel(type as UpgradeId), buildingModel(UPGRADE_DEFS[type as UpgradeId].building)];
+  return type === 'airmail' ? [cachedModel('fx:parcel', parcel), cachedModel('fx:chute', parachute)] : [cachedModel('fx:kite', flareKite)];
 }
 
 /** Photographs the real 3D models for buttons and the selection panel. */
@@ -46,26 +61,31 @@ export class IconStudio {
 
   private shoot(key: IconKey): string {
     const [kind, type] = key.split(':') as [string, string];
-    const model: Model = kind === 'u' ? unitModel(type as UnitType) : kind === 'b' ? buildingModel(type as BuildingType) : nodeModel(type as NodeType);
-    const ant = type.startsWith('ant') || type === 'nest' || type === 'burrow' || type === 'mound';
-    const batch = new ModelBatch(model, this.world, { capacity: 1 });
+    const ant = kind === 'u' ? type.startsWith('ant') : kind === 'b' && isAntBuilding(type.split('+')[0] as BuildingType);
     const inst = new Instance();
     if (!ant) [inst.r, inst.g, inst.b] = type === 'truck' ? FACTION_TINT.ally : FACTION_TINT.player;
-    if (type === 'worker') inst.cargo = 1;
+    if (type === 'worker' || type === 'scrapHauler') inst.cargo = 1;
     if (type === 'antWorker') inst.cargo = 3;
-    batch.begin();
-    batch.push(composeMatrix(new THREE.Matrix4(), 0, 0, 0, kind === 'u' ? 0.72 : 0.35), inst);
-    batch.end();
-    this.scene.add(batch.group);
+    const m = composeMatrix(new THREE.Matrix4(), 0, 0, 0, kind === 'u' ? 0.72 : 0.35);
+    const box = new THREE.Box3();
+    const batches = modelsFor(key).map((model) => {
+      const batch = new ModelBatch(model, this.world, { capacity: 1 });
+      batch.begin();
+      batch.push(m, inst);
+      batch.end();
+      this.scene.add(batch.group);
+      model.geometry.computeBoundingBox();
+      box.union(model.geometry.boundingBox!);
+      return batch;
+    });
 
-    // Frame the actual bounds of the model.
-    model.geometry.computeBoundingBox();
-    const box = model.geometry.boundingBox!;
+    // Frame the actual bounds; for an upgrade, lean in on the part it adds.
     const c = new THREE.Vector3(0, (box.max.y + box.min.y) / 2, 0);
-    const r = Math.max(Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) * 0.44, (box.max.y - box.min.y) * 0.62);
+    if (kind === 'g') c.lerp(batches[0].model.geometry.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(m), 0.5);
+    const r = Math.max(Math.hypot(box.max.x - box.min.x, box.max.z - box.min.z) * 0.44, (box.max.y - box.min.y) * 0.62) * (kind === 'g' ? 0.86 : 1);
     const pitch = kind === 'u' && !ant ? 0.3 : 0.62;
     const d = r / Math.tan((this.camera.fov * Math.PI) / 360);
-    this.camera.position.set(0, c.y + Math.sin(pitch) * d, Math.cos(pitch) * d);
+    this.camera.position.set(c.x, c.y + Math.sin(pitch) * d, c.z + Math.cos(pitch) * d);
     this.camera.lookAt(c);
     this.camera.updateMatrixWorld();
 
@@ -83,8 +103,10 @@ export class IconStudio {
     renderer.setRenderTarget(before);
     renderer.setClearAlpha(alpha);
     renderer.shadowMap.autoUpdate = shadows;
-    this.scene.remove(batch.group);
-    batch.dispose();
+    for (const batch of batches) {
+      this.scene.remove(batch.group);
+      batch.dispose();
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = SIZE;
@@ -117,6 +139,9 @@ const PATHS: Record<string, string> = {
   hold: '<path fill-rule="evenodd" d="M12 2l8 3v6c0 5-3 9-8 11-5-2-8-6-8-11V5zm-1 5v4H8v2h3v4h2v-4h3v-2h-3V7z"/>',
   openBuild: '<path d="M14.500 2.500l7 7L19 12l-2-2-9 9a2.300 2.300 0 0 1-3-3l9-9-2-2z"/><path d="M3 21.500h18v-2H11z" opacity=".55"/>',
   returnCargo: '<path d="M3 10h18l-2 11H5z" opacity=".6"/><path d="M12 15L7 9h3V3h4v6h3z"/>',
+  clear: '<path d="M2 20c1-5 4-8 7-8 2 0 3 2 5 2 1.500 0 3 2 4 6z" opacity=".6"/><path d="M14 3h4l1 9 3 6h-5l-2-6z"/><path d="M4 8.500h6V6l4 4-4 4v-2.500H4z"/>',
+  placePad: '<path fill-rule="evenodd" d="M3 14l9-4.500 9 4.500-9 5.500zm6 0l3 1.700 3-1.700-3-1.500z"/><path d="M10.700 2h2.600v4H16l-4 4-4-4h2.700z" opacity=".75"/>',
+  burst: '<path d="M7 12a3.200 3.200 0 1 1 2-5.700A3.600 3.600 0 0 1 16 7a3 3 0 1 1 1 5.800z"/><path d="M8 15h8l1 7H7z" opacity=".75"/><path d="M11 .500h2V3h-2zM2.700 3.300l1.500-1.400L6 3.700 4.600 5.200zM21.300 3.300l-1.500-1.400L18 3.700l1.400 1.500z" opacity=".75"/>',
   back: '<path d="M10 4l-8 7 8 7v-4h11V8H10z"/>',
   demolish: '<path fill-rule="evenodd" d="M5 8h14l-1 13H6zm3 2l1 9h1.500L10 10zm6 0l-.5 9H15l1-9z"/><path d="M9 3h6l1 2h4v2H4V5h4z"/>',
   plastic: '<path d="M3 9l9-5 9 5-9 5z"/><path d="M3 11v5l8 5v-6zM21 11v5l-8 5v-6z" opacity=".7"/>',

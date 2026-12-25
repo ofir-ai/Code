@@ -1,8 +1,9 @@
 import { TICK_SECONDS } from '../shared/types';
-import { buildingExplored, canSee, engage, fireInPassing, hostile, pickTarget } from './combat';
-import { constructTick, deliver, findNode, harvest, NODE_SEARCH, releaseSlot, repairTick } from './economy';
-import { edgeDistance, isPlayerSide, type Order, type SimNode, type SimUnit, type Target } from './entities';
-import { goPoint, goUnit, halt } from './movement';
+import { buildingExplored, canSee, engage, fireInPassing, hostile, pickTarget, popFoam, reaches, worthShooting } from './combat';
+import { clearTick, constructTick, deliver, findNode, freeSlots, harvest, NODE_SEARCH, releaseSlot, repairTick } from './economy';
+import { edgeDistance, isArmed, isPlayerSide, rectDistance, type Order, type SimBuilding, type SimNode, type SimUnit, type Target } from './entities';
+import { goBuilding, goPoint, goUnit, halt } from './movement';
+import { layPad } from './special';
 import { seconds, type World } from './world';
 
 /** Behaviour of toy units: orders, self-defence, work. */
@@ -31,10 +32,14 @@ export function finishOrder(w: World, u: SimUnit): void {
 }
 
 export function updateToyUnit(w: World, u: SimUnit): void {
+  if (u.def.retreatAt) watchDamage(w, u);
+  if (u.def.mend) glueAura(w, u);
+  if (u.charges) printStickers(u);
+  if (u.faction === 'ally') guideAlly(w, u);
   const o = u.orders[0];
   if (!o) {
     if (u.def.heal) idleMedic(w, u);
-    else if (u.type === 'worker') idleWorker(w, u);
+    else if (u.def.civilian) idleWorker(w, u);
     else idleSoldier(w, u);
     return;
   }
@@ -67,6 +72,21 @@ export function updateToyUnit(w: World, u: SimUnit): void {
     case 'build':
     case 'repair':
       workOrder(w, u, o);
+      break;
+    case 'clear':
+      clearOrder(w, u, o);
+      break;
+    case 'pad':
+      padOrder(w, u, o);
+      break;
+    case 'burst':
+      popFoam(w, u);
+      return;
+    case 'retreat':
+      retreatOrder(w, u, o);
+      break;
+    case 'leave':
+      leaveOrder(w, u, o);
       break;
     case 'convoy':
       break;
@@ -131,20 +151,20 @@ function moveOrder(w: World, u: SimUnit, o: Order): void {
   const r = travel(w, u, o.x!, o.y!, o.shared);
   if (r === 'arrived') arrive(w, u, o);
   else if (r === 'failed') failTravel(w, u, o.x!, o.y!);
-  else if (u.def.vehicle && u.def.weapon) fireInPassing(w, u, false);
+  else if (u.def.turret) fireInPassing(w, u, false);
 }
 
 function attackMoveOrder(w: World, u: SimUnit, o: Order): void {
-  if (u.def.heal && healNearby(w, u, 7, u.x, u.y)) return;
-  if (u.def.weapon && u.type !== 'worker' && fightNearby(w, u, u.x, u.y, 99, true)) return;
+  if (helpNearby(w, u, 7, u.x, u.y)) return;
+  if (isArmed(u) && fightNearby(w, u, u.x, u.y, 99, true)) return;
   const r = travel(w, u, o.x!, o.y!, o.shared);
   if (r === 'arrived') arrive(w, u, o);
   else if (r === 'failed') failTravel(w, u, o.x!, o.y!);
 }
 
 function patrolOrder(w: World, u: SimUnit, o: Order): void {
-  if (u.def.heal && healNearby(w, u, 7, u.x, u.y)) return;
-  if (u.def.weapon && u.type !== 'worker' && fightNearby(w, u, u.x, u.y, 99, true)) return;
+  if (helpNearby(w, u, 7, u.x, u.y)) return;
+  if (isArmed(u) && fightNearby(w, u, u.x, u.y, 99, true)) return;
   const r = travel(w, u, o.x!, o.y!, o.shared);
   if (r === 'moving') return;
   if (r === 'failed') return failTravel(w, u, o.x!, o.y!);
@@ -167,7 +187,7 @@ function patrolOrder(w: World, u: SimUnit, o: Order): void {
 function fightNearby(w: World, u: SimUnit, cx: number, cy: number, leash: number, buildings: boolean): boolean {
   const weapon = u.def.weapon!;
   const radius = Math.max(weapon.range, Math.min(u.def.vision, Math.max(weapon.range + 2, 7.5)));
-  const t = pickTarget(w, u, radius, buildings);
+  const t = weapon.selfDestruct ? pickSwarm(w, u, radius) : pickTarget(w, u, radius, buildings);
   if (!t) {
     u.target = null;
     return false;
@@ -188,12 +208,38 @@ function fightNearby(w: World, u: SimUnit, cx: number, cy: number, leash: number
   return true;
 }
 
+const swarm: SimUnit[] = [];
+
+/** A Pop-Up Bot does not waste itself on a single Forager: only on a crowd, or on something big. */
+function pickSwarm(w: World, u: SimUnit, radius: number): Target | null {
+  const cur = w.target(u.target);
+  if (w.tick < u.scanTick && cur) return cur;
+  u.scanTick = w.tick + 6;
+  const splash = u.def.weapon!.splash ?? 2;
+  let best: SimUnit | null = null, bestS = 0;
+  for (const v of [...w.near(u.x, u.y, radius, swarm)]) {
+    if (!hostile(u, v) || v.air || !v.spotted || !worthShooting(u.def.weapon!, v)) continue;
+    let worth = 0;
+    for (const n of w.near(v.x, v.y, splash * 0.8, swarm)) if (n.faction === 'ants' && !n.air) worth += n.type === 'antWorker' ? 0.3 : n.def.armor >= 2 ? 2 : 1;
+    if (worth < 2.6) continue;
+    const s = worth - Math.hypot(v.x - u.x, v.y - u.y) * 0.25;
+    if (!best || s > bestS) {
+      best = v;
+      bestS = s;
+    }
+  }
+  return best;
+}
+
 function idleSoldier(w: World, u: SimUnit): void {
   if (!u.def.weapon) {
     halt(u);
     u.activity = 'idle';
+    u.anchorX = u.x;
+    u.anchorY = u.y;
     return;
   }
+  if (u.def.retreatAt && u.hp < u.maxHp && !u.engaged && landingPad(w, u, 3.5)) mendSelf(u);
   if (fightNearby(w, u, u.anchorX, u.anchorY, LEASH, true)) return;
   returnToAnchor(w, u);
 }
@@ -219,12 +265,12 @@ function holdOrder(w: World, u: SimUnit): void {
   u.anchored = true;
   u.activity = 'idle';
   if (u.def.heal) {
-    healNearby(w, u, u.def.heal.range, u.x, u.y, false);
+    helpNearby(w, u, u.def.mend?.range ?? u.def.heal.range, u.x, u.y, false);
     return;
   }
   const weapon = u.def.weapon;
-  if (!weapon || u.type === 'worker') return;
-  const t = pickTarget(w, u, weapon.range, true);
+  if (!weapon || !isArmed(u)) return;
+  const t = weapon.selfDestruct ? pickSwarm(w, u, weapon.range + 0.8) : pickTarget(w, u, weapon.range, true);
   if (t) engage(w, u, t, false);
   else u.target = null;
   u.anchored = true;
@@ -233,11 +279,13 @@ function holdOrder(w: World, u: SimUnit): void {
 function attackOrder(w: World, u: SimUnit, o: Order): void {
   const t = w.target(o.target);
   if (!t || !hostile(u, t)) return finishOrder(w, u);
+  // Beaten for now. Bullets do no more to a Hollow Ant on the ground.
+  if (t.kind === 'unit' && t.fallen > 0 && u.def.weapon && !u.def.weapon.cleans) return finishOrder(w, u);
   o.x = t.x;
   o.y = t.y;
-  if (!u.def.weapon) {
-    // Support units tag along with the attack.
-    if (u.def.heal && healNearby(w, u, 7, u.x, u.y)) return;
+  if (!u.def.weapon || !reaches(u, t)) {
+    // Support units, and guns that cannot point there, tag along with the attack.
+    if (helpNearby(w, u, 7, u.x, u.y)) return;
     if (edgeDistance(u.x, u.y, t) > 7) {
       goPoint(w, u, t.x, t.y);
       u.activity = 'moving';
@@ -274,14 +322,14 @@ function attackOrder(w: World, u: SimUnit, o: Order): void {
 
 function followOrder(w: World, u: SimUnit, o: Order): void {
   const t = w.units.get(o.target ?? 0);
-  if (!t || t.dead || (!isPlayerSide(t.faction) && !t.stranded)) return finishOrder(w, u);
+  if (!t || t.dead || t.faction === 'ants') return finishOrder(w, u);
   o.x = t.x;
   o.y = t.y;
   const d = Math.hypot(t.x - u.x, t.y - u.y);
   if (u.def.heal) {
-    if (t.hp < t.maxHp && healUnit(w, u, t)) return;
-    if (healNearby(w, u, 6, t.x, t.y)) return;
-  } else if (u.def.weapon && u.type !== 'worker' && d < 9 && fightNearby(w, u, t.x, t.y, 3, false)) return;
+    if (t.hp < t.maxHp && (u.def.mend ? t.def.vehicle && mendTarget(w, u, t) : healUnit(w, u, t))) return;
+    if (helpNearby(w, u, 6, t.x, t.y)) return;
+  } else if (isArmed(u) && d < 9 && fightNearby(w, u, t.x, t.y, 3, false)) return;
   const near = t.radius + u.radius + 1.3;
   if (d > near + (u.moving ? 0 : 1)) {
     goUnit(w, u, t);
@@ -339,8 +387,71 @@ function healUnit(w: World, u: SimUnit, t: SimUnit, chase = true): boolean {
   return true;
 }
 
+/** Patchers look after soldiers first; buggies mend what is made of metal and sticks. */
+function helpNearby(w: World, u: SimUnit, radius: number, cx: number, cy: number, chase = true): boolean {
+  if (u.def.mend) return mendNearby(w, u, radius, cx, cy, chase);
+  return !!u.def.heal && healNearby(w, u, radius, cx, cy, chase);
+}
+
+const wounded: SimUnit[] = [];
+
+/** A Patch-Up Buggy heals every soldier around it, whatever else it is doing. */
+function glueAura(w: World, u: SimUnit): void {
+  if ((w.tick + u.id) % 5) return;
+  const { perSecond, range } = u.def.heal!;
+  for (const v of w.near(u.x, u.y, range, wounded)) if (isPlayerSide(v.faction) && !v.def.vehicle && v.hp < v.maxHp) v.hp = Math.min(v.maxHp, v.hp + perSecond * TICK_SECONDS * 5);
+}
+
+const damaged = (t: Target): boolean => !t.dead && t.hp < t.maxHp && (t.kind === 'unit' ? t.def.vehicle && !t.air : t.complete);
+
+function mendNearby(w: World, u: SimUnit, radius: number, cx: number, cy: number, chase: boolean): boolean {
+  let t = w.target(u.healTarget);
+  if (!t || !damaged(t) || !isPlayerSide(t.faction) || edgeDistance(cx, cy, t) > radius + 3) {
+    t = null;
+    if (w.tick >= u.scanTick) {
+      u.scanTick = w.tick + 8;
+      let best = Infinity;
+      for (const v of [...w.near(cx, cy, radius + 1, patients), ...w.buildingList] as Target[]) {
+        if (v === u || !isPlayerSide(v.faction) || !damaged(v)) continue;
+        if (edgeDistance(cx, cy, v) > radius) continue;
+        // Vehicles in the fight come before walls at home.
+        const s = (v.hp / v.maxHp) * 6 + edgeDistance(u.x, u.y, v) * 0.5 + (v.kind === 'building' ? 2 : 0);
+        if (s < best) {
+          best = s;
+          t = v;
+        }
+      }
+    }
+    u.healTarget = t ? t.id : 0;
+  }
+  if (!t) {
+    u.target = null;
+    return false;
+  }
+  return mendTarget(w, u, t, chase);
+}
+
+/** Drives up to something damaged and glues it back together. Free of charge. */
+export function mendTarget(w: World, u: SimUnit, t: Target, chase = true): boolean {
+  const mend = u.def.mend!;
+  if (edgeDistance(u.x, u.y, t) > mend.range) {
+    if (!chase || u.pathState === 'unreachable') return false;
+    if (t.kind === 'unit') goUnit(w, u, t);
+    else goBuilding(w, u, t);
+    u.activity = 'moving';
+    return true;
+  }
+  halt(u);
+  u.anchored = true;
+  u.activity = 'repairing';
+  u.target = t.id;
+  u.lookAt = Math.atan2(t.y - u.y, t.x - u.x);
+  t.hp = Math.min(t.maxHp, t.hp + mend.perSecond * TICK_SECONDS);
+  return true;
+}
+
 function idleMedic(w: World, u: SimUnit): void {
-  if (healNearby(w, u, 9, u.anchorX, u.anchorY)) {
+  if (helpNearby(w, u, 9, u.anchorX, u.anchorY)) {
     u.engaged = true;
     return;
   }
@@ -398,7 +509,7 @@ function gatherOrder(w: World, u: SimUnit, o: Order): void {
   }
   // Busy pile: take a free one next door instead of queueing.
   if (!u.slotNode && (w.tick + u.id) % 20 === 0) {
-    const full = node.slots.length > 0 && node.slots.every((s) => !s.usable || (s.holder && s.holder !== u.id));
+    const full = freeSlots(w, u, node) === 0;
     if (full) {
       const other = findNode(w, u, node.resource, node.x, node.y, 9, true, node.id);
       if (other) {
@@ -416,7 +527,7 @@ function gatherOrder(w: World, u: SimUnit, o: Order): void {
     else {
       const { x, y } = node;
       finishOrder(w, u);
-      w.orderFailed([u], 'unreachable', 'Haulers cannot reach that pile.', x, y);
+      w.orderFailed([u], 'unreachable', `${u.def.plural} cannot reach that pile.`, x, y);
     }
   }
 }
@@ -441,7 +552,7 @@ function waitForDepot(w: World, u: SimUnit, o: Order): void {
   u.pathState = 'ok';
   if (o.warned) return;
   o.warned = true;
-  w.orderFailed([u], 'noDepot', 'Haulers have nowhere to unload. Build a Depot.', u.x, u.y);
+  w.orderFailed([u], 'noDepot', `${u.def.plural} have nowhere to unload. Build a Depot.`, u.x, u.y);
 }
 
 function returnOrder(w: World, u: SimUnit, o: Order): void {
@@ -454,7 +565,7 @@ function returnOrder(w: World, u: SimUnit, o: Order): void {
 
 /** Send an unoccupied worker to a pile near (x, y), or back to its old one. */
 function resumeGathering(w: World, u: SimUnit, x: number, y: number, radius: number): void {
-  if (!u.lastResource) return;
+  if (!u.lastResource || !u.def.gatherPerSecond) return;
   const old = w.nodes.get(u.lastNode);
   const n = old && old.amount > 0 && !old.flooded ? old : findNode(w, u, u.lastResource, x, y, radius, false);
   if (n) u.orders = [{ kind: 'gather', x: n.x, y: n.y, target: n.id, shared: -1 }];
@@ -465,6 +576,10 @@ function workOrder(w: World, u: SimUnit, o: Order): void {
   if (!t || !isPlayerSide(t.faction)) return afterWork(w, u, null);
   o.x = t.x;
   o.y = t.y;
+  if (u.def.mend) {
+    if (!damaged(t) || !mendTarget(w, u, t)) finishOrder(w, u);
+    return;
+  }
   const building = t.kind === 'building' && !t.complete;
   if (building) o.started = true;
   o.kind = building ? 'build' : 'repair';
@@ -472,7 +587,7 @@ function workOrder(w: World, u: SimUnit, o: Order): void {
   if (r === 'working') return;
   if (r === 'unreachable') {
     finishOrder(w, u);
-    w.orderFailed([u], 'unreachable', 'Haulers cannot reach that spot.', t.x, t.y);
+    w.orderFailed([u], 'unreachable', `${u.def.plural} cannot reach that spot.`, t.x, t.y);
     return;
   }
   if (r === 'noPlastic') {
@@ -487,7 +602,7 @@ function workOrder(w: World, u: SimUnit, o: Order): void {
 function afterWork(w: World, u: SimUnit, t: Target | null): void {
   const wasBuild = u.orders[0]?.started;
   finishOrder(w, u);
-  if (u.orders.length) return;
+  if (u.orders.length || !u.def.gatherPerSecond) return;
   if (t && wasBuild && t.kind === 'building') {
     const near = findNode(w, u, u.lastResource ?? 'plastic', t.x, t.y, 10, false) ?? findNode(w, u, 'plastic', t.x, t.y, 10, false);
     if (near) {
@@ -496,4 +611,146 @@ function afterWork(w: World, u: SimUnit, t: Target | null): void {
     }
   }
   resumeGathering(w, u, u.x, u.y, NODE_SEARCH);
+}
+
+// --- dozers ------------------------------------------------------------------------
+
+function clearOrder(w: World, u: SimUnit, o: Order): void {
+  const t = w.buildings.get(o.target ?? 0);
+  if (!t || t.dead || !isDirt(t)) {
+    const { x, y } = o;
+    finishOrder(w, u);
+    // Keep going while there is more dirt right next to it.
+    if (!u.orders.length && x !== undefined && y !== undefined) {
+      const next = w.buildingList.find((b) => !b.dead && b.type === 'mound' && isDirt(b) && buildingExplored(w, b) && Math.hypot(b.x - x, b.y - y) < 4.5);
+      if (next) u.orders = [{ kind: 'clear', target: next.id, x: next.x, y: next.y, shared: -1 }];
+    }
+    return;
+  }
+  if (clearTick(w, u, t) === 'unreachable') {
+    finishOrder(w, u);
+    w.orderFailed([u], 'unreachable', `${u.def.plural} cannot reach that spot.`, t.x, t.y);
+  }
+}
+
+export const isDirt = (b: SimBuilding): boolean => b.faction === 'ants' && (b.type === 'mound' || b.type === 'tunnel');
+
+// --- sticker layers -------------------------------------------------------------------
+
+const LAY_SECONDS = 1.1;
+
+function printStickers(u: SimUnit): void {
+  const c = u.charges!, pads = u.def.pads!;
+  if (c.left >= c.max) {
+    u.refill = pads.refill;
+    return;
+  }
+  u.refill -= TICK_SECONDS;
+  if (u.refill > 0) return;
+  c.left++;
+  u.refill = pads.refill;
+}
+
+function padOrder(w: World, u: SimUnit, o: Order): void {
+  if (!u.charges?.left) {
+    const { x, y } = o;
+    finishOrder(w, u);
+    w.orderFailed([u], 'noCharges', 'Out of sticker pads. New ones are printed over time.', x!, y!);
+    return;
+  }
+  const d = Math.hypot(o.x! - u.x, o.y! - u.y);
+  if (d > 0.9 && u.activity !== 'laying') {
+    const r = travel(w, u, o.x!, o.y!, o.shared);
+    if (r === 'failed') return failTravel(w, u, o.x!, o.y!);
+    if (r === 'moving' || d > 2.5) return r === 'moving' ? undefined : failTravel(w, u, o.x!, o.y!);
+  }
+  halt(u);
+  u.anchored = true;
+  u.activity = 'laying';
+  u.workTimer += TICK_SECONDS;
+  if (u.workTimer < LAY_SECONDS) return;
+  u.charges.left--;
+  layPad(w, u, o.x!, o.y!);
+  finishOrder(w, u);
+}
+
+// --- helicopters ------------------------------------------------------------------------
+
+const PAD_REPAIR = 13;
+
+function landingPad(w: World, u: SimUnit, within = Infinity): SimBuilding | null {
+  let best: SimBuilding | null = null, bestD = within;
+  for (const b of w.buildingList) {
+    if (b.dead || !b.complete || b.faction !== 'player' || (b.type !== 'workshop' && b.type !== 'hq')) continue;
+    const d = rectDistance(u.x, u.y, b.tx, b.ty, b.size) + (b.type === 'hq' && within === Infinity ? 6 : 0);
+    if (d < bestD) {
+      bestD = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+function mendSelf(u: SimUnit): void {
+  u.hp = Math.min(u.maxHp, u.hp + PAD_REPAIR * TICK_SECONDS);
+}
+
+/** Too many holes in the canopy: break off, whatever the orders were. */
+function watchDamage(w: World, u: SimUnit): void {
+  const share = u.hp / u.maxHp;
+  if (u.fallingBack) {
+    if (share > 0.7) u.fallingBack = false;
+    return;
+  }
+  if (share >= u.def.retreatAt! || w.tick - u.lastHitTick > 4) return;
+  u.fallingBack = true;
+  const pad = landingPad(w, u);
+  clearJob(w, u);
+  u.orders = [{ kind: 'retreat', target: pad?.id, x: pad ? pad.x : u.homeX, y: pad ? pad.y : u.homeY, shared: -1 }];
+  w.emit({ type: 'unitRetreating', id: u.id, unit: u.type, x: u.x, y: u.y });
+}
+
+function retreatOrder(w: World, u: SimUnit, o: Order): void {
+  const pad = o.target ? w.buildings.get(o.target) : landingPad(w, u);
+  if (o.target && (!pad || pad.dead)) {
+    const other = landingPad(w, u);
+    o.target = other?.id;
+    if (other) (o.x = other.x), (o.y = other.y);
+    return;
+  }
+  const close = pad ? rectDistance(u.x, u.y, pad.tx, pad.ty, pad.size) < 0.6 : Math.hypot(o.x! - u.x, o.y! - u.y) < 1.5;
+  u.target = null;
+  if (!close) {
+    goPoint(w, u, o.x!, o.y!);
+    u.activity = 'retreating';
+    return;
+  }
+  halt(u);
+  if (!pad) return finishOrder(w, u);
+  u.activity = 'repairing';
+  mendSelf(u);
+  if (u.hp >= u.maxHp) finishOrder(w, u);
+}
+
+// --- helpers on loan ------------------------------------------------------------------------
+
+/** Allied units walk their beat and go home when their time is up. */
+function guideAlly(w: World, u: SimUnit): void {
+  if (u.leaveTick && w.tick >= u.leaveTick) {
+    u.leaveTick = 0;
+    u.beat = [];
+    clearJob(w, u);
+    u.orders = [{ kind: 'leave', x: u.homeX, y: u.homeY, shared: -1 }];
+  }
+  if (u.beat.length && !u.orders.length && !u.engaged) {
+    // Loose files instead of everybody on the same tile.
+    const side = (u.id % 5) - 2, back = (u.id % 3) - 1;
+    u.orders = u.beat.map((p) => ({ kind: 'attackMove', x: p.x + side * 0.9, y: p.y + back * 0.9, shared: -1 }));
+  }
+}
+
+function leaveOrder(w: World, u: SimUnit, o: Order): void {
+  if (Math.hypot(o.x! - u.x, o.y! - u.y) < 2.5 || u.stuck >= 6 || u.pathState === 'unreachable') return w.leave(u);
+  goPoint(w, u, o.x!, o.y!);
+  u.activity = 'moving';
 }

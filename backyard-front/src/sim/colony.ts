@@ -1,10 +1,12 @@
-import { UNIT_DEFS } from '../shared/catalog';
+import { TUNNEL_GROUP, UNIT_DEFS } from '../shared/catalog';
 import type { AntMix, WaveDef } from '../shared/mission';
-import type { AntUnitType, Vec2 } from '../shared/types';
+import type { AntUnitType, DigState, Vec2 } from '../shared/types';
 import { rouse } from './ants';
-import { isPlayerSide, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
+import { isArmed, isPlayerSide, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
 import { assignSlots } from './formation';
 import { halt } from './movement';
+import type { SimHazard } from './hazards';
+import { startle } from './sleepers';
 import { seconds, type World } from './world';
 
 /** Colony-level decisions: scheduled waves, reactive raids, scouts, garrisons. */
@@ -14,10 +16,16 @@ const RAID_WARNING = 12;
 const SPAWN_EVERY = 3;
 const STAGING = 15;
 const RELEASE_TIMEOUT = seconds(10);
-const SPAWN_ORDER: AntUnitType[] = ['antSoldier', 'antMajor', 'antSpitter', 'antScout', 'antWorker'];
+const SPAWN_ORDER: AntUnitType[] = ['antTunneler', 'antGuard', 'antSoldier', 'antMajor', 'antSpitter', 'antWinged', 'antHollow', 'antScout', 'antWorker'];
 /** Price of each type in "soldier equivalents". */
-const WEIGHT: Record<AntUnitType, number> = { antWorker: 0.4, antScout: 0.6, antSoldier: 1, antSpitter: 1.2, antMajor: 4 };
-const TARGET_VALUE: Partial<Record<string, number>> = { depot: 3, power: 3, outpost: 3, lightpost: 1.5, barracks: 2, workshop: 2, gunnest: 1, zapper: 1, hq: 1.5 };
+const WEIGHT: Record<AntUnitType, number> = {
+  antWorker: 0.4, antScout: 0.6, antSoldier: 1, antSpitter: 1.2, antMajor: 4, antWinged: 1.3, antTunneler: 1.5, antGuard: 3, antHollow: 1.6, antQueen: 20,
+};
+const SOIL_SECONDS = 8;
+const CLIMB_TICKS = 16;
+/** The hole falls in by itself this long after the last ant is out. */
+const COLLAPSE = seconds(7);
+const TARGET_VALUE: Partial<Record<string, number>> = { depot: 3, power: 3, outpost: 3, lightpost: 1.5, barracks: 2, workshop: 2, gunnest: 1, zapper: 1, tower: 1, bunker: 0.5, hq: 1.5 };
 
 interface Pending {
   id: string;
@@ -32,6 +40,7 @@ interface Pending {
   via: Vec2[];
   target: AntGroup['target'];
   requiresTag?: string;
+  tunnel?: WaveDef['tunnel'];
   repeat?: WaveDef['repeat'];
   /** How many times this wave has gone out already. */
   round: number;
@@ -44,11 +53,29 @@ interface Nest {
   foragerTimer: number;
 }
 
+/** One attempt to get behind the player's line. */
+interface Tunnel {
+  g: AntGroup;
+  exits: Vec2[];
+  soil: number;
+  /** The Tunneler while it is still on its way. */
+  digger: SimUnit;
+  /** Everybody still below, in the order they climb out. */
+  below: AntUnitType[];
+  phase: 'walking' | 'soil' | 'open';
+  view: DigState | null;
+  start: number;
+  hole: SimBuilding | null;
+  next: number;
+  closing: number;
+}
+
 type RaidTarget = Vec2 & { id: number };
 
 interface Goal {
   target: Target | null;
   point: Vec2 | null;
+  machine: SimHazard | null;
 }
 
 export class Colony {
@@ -57,6 +84,9 @@ export class Colony {
   private readonly pending: Pending[] = [];
   private readonly nests = new Map<number, Nest>();
   private spawning: { g: AntGroup; from: Vec2; list: AntUnitType[] }[] = [];
+  private readonly tunnels: Tunnel[] = [];
+  /** Next time each Spore Cap grows somebody. */
+  private readonly sprouting = new Map<number, number>();
   private nextGroup = 1;
   private raidCount = 0;
   private nextRaid = Infinity;
@@ -93,6 +123,7 @@ export class Colony {
     this.trackNests(false);
     this.updatePending();
     this.updateSpawning();
+    if (this.tunnels.length) this.updateTunnels();
     if (w.tick % 10 === 0) {
       for (const g of this.groups) this.updateGroup(g);
       // An entrance under fire calls every defender in earshot.
@@ -100,7 +131,50 @@ export class Colony {
     }
     this.finishGroups();
     if (w.mission.ants.raids) this.updateRaids();
+    if (w.mission.ants.sprouts && w.tick % 20 === 0) this.sprout(w.mission.ants.sprouts);
     if (w.tick >= this.nextScout) this.sendScout();
+  }
+
+  // --- Spore Caps and sleepers -----------------------------------------------------
+
+  private sprout({ every, max }: { every: number; max: number }): void {
+    const { w } = this;
+    for (const b of w.buildingList) {
+      if (b.dead || b.type !== 'sporecap') continue;
+      // The first one comes soon; afterwards at a steady pace while there is room.
+      const due = this.sprouting.get(b.id) ?? w.tick + seconds(4 + (b.id % 5));
+      this.sprouting.set(b.id, due);
+      if (w.tick < due) continue;
+      const around = w.unitList.filter((u) => !u.dead && u.type === 'antHollow' && u.ant?.homeId === b.id).length;
+      if (around >= max) continue;
+      this.sprouting.set(b.id, w.tick + seconds(every));
+      this.addGarrison(b, 'antHollow');
+    }
+  }
+
+  /** Everybody with this tag wakes up within a few seconds. Hunters then come as one group. */
+  wakeTag(tag: string, hunt: boolean): void {
+    const { w } = this;
+    const list = w.unitList.filter((u) => !u.dead && u.asleep && u.tag === tag);
+    if (!list.length) return;
+    for (const u of list) startle(w, u, 0, 4 + w.rng.int(60));
+    if (!hunt) return;
+    const g = this.newGroup({ id: tag, label: 'Woken ants', major: false, isRaid: false, via: [], target: 'squad' }, list.reduce((s, u) => Math.min(s, u.def.speed), Infinity));
+    g.alive = list.length;
+    g.released = true;
+    for (const u of list) {
+      u.ant!.role = 'group';
+      u.ant!.group = g;
+    }
+  }
+
+  private newGroup(p: Pick<Pending, 'id' | 'label' | 'major' | 'isRaid' | 'via' | 'target'>, speed: number): AntGroup {
+    const g: AntGroup = {
+      id: this.nextGroup++, wave: p.id, label: p.label, major: p.major, isRaid: p.isRaid, via: p.via, leg: 0, node: -1, nodeProfile: 2, target: p.target, targetId: 0,
+      alive: 0, toSpawn: 0, released: false, waitUntil: 0, speed, engagedTick: -9999, arrived: false, arrivedTick: 0, retargetTick: 0, givenUp: [], legStart: this.w.tick,
+    };
+    this.groups.push(g);
+    return g;
   }
 
   // --- waves -------------------------------------------------------------------
@@ -111,7 +185,7 @@ export class Colony {
     for (const t of SPAWN_ORDER) if (d.units[t]) units[t] = Math.max(1, Math.round(d.units[t]! * growth));
     this.pending.push({
       id: d.id, label: d.label, major: !!d.major, isRaid: false, from: d.from, launch, warnAt: launch - seconds(d.warning ?? DEFAULT_WARNING), warned: false,
-      units, via: d.via ?? [], target: d.target, requiresTag: d.requiresTag, repeat: d.repeat, round,
+      units, via: d.via ?? [], target: d.target, requiresTag: d.requiresTag, tunnel: d.tunnel, repeat: d.repeat, round,
     });
   }
 
@@ -157,12 +231,10 @@ export class Colony {
       if (n) speed = Math.min(speed, UNIT_DEFS[t].speed);
     }
     if (list.length) {
-      const g: AntGroup = {
-        id: this.nextGroup++, wave: p.id, label: p.label, major: p.major, isRaid: p.isRaid, via: p.via, leg: 0, node: -1, nodeProfile: 2, target: p.target, targetId: 0,
-        alive: 0, toSpawn: list.length, released: false, waitUntil: 0, speed, engagedTick: -9999, arrived: false, arrivedTick: 0, retargetTick: 0, givenUp: [], legStart: w.tick,
-      };
-      this.groups.push(g);
-      this.spawning.push({ g, from: p.from, list });
+      const g = this.newGroup(p, speed);
+      g.toSpawn = list.length;
+      if (p.tunnel) this.sendTunneler(g, p, list);
+      else this.spawning.push({ g, from: p.from, list });
     }
     w.emit({ type: 'waveLaunched', wave: p.id, label: p.label, major: p.major, x: p.from.x, y: p.from.y, count: list.length });
     const r = p.repeat;
@@ -196,6 +268,10 @@ export class Colony {
     const { w } = this;
     const profile = w.profileFor(type, 'ants');
     const r = UNIT_DEFS[type].radius;
+    if (UNIT_DEFS[type].air) {
+      const p = w.airSpot(x, y, r);
+      return w.createUnit(type, 'ants', p.x, p.y, source, { facing: Math.atan2(p.y - y, p.x - x) });
+    }
     const spot = w.freeSpot(x, y, r + 0.03, profile, [], 0, 16) ?? w.freeSpot(x, y, r * 0.6, profile, [], 0, 4) ?? this.anyOpenSpot(x, y, profile) ?? { x, y };
     return w.createUnit(type, 'ants', spot.x, spot.y, source, { facing: Math.atan2(spot.y - y, spot.x - x) });
   }
@@ -203,6 +279,129 @@ export class Colony {
   private anyOpenSpot(x: number, y: number, profile: SimUnit['profile']): Vec2 | null {
     const n = this.w.nav.startNode(profile, x, y, 40);
     return n >= 0 ? { x: this.w.nav.nodeX(profile, n), y: this.w.nav.nodeY(profile, n) } : null;
+  }
+
+  // --- tunnels --------------------------------------------------------------------
+
+  /** Only the Tunneler shows itself; the others follow underground. */
+  private sendTunneler(g: AntGroup, p: Pending, list: AntUnitType[]): void {
+    const below = list.filter((t) => t !== 'antTunneler').slice(0, TUNNEL_GROUP - 1);
+    const digger = this.spawnAnt('antTunneler', p.from.x, p.from.y, 'wave');
+    const a = digger.ant!;
+    a.role = 'tunneler';
+    a.group = g;
+    a.route = [p.tunnel!.dig];
+    g.alive = 1;
+    g.toSpawn = below.length;
+    this.tunnels.push({ g, exits: p.tunnel!.exits, soil: p.tunnel!.soil ?? SOIL_SECONDS, digger, below, phase: 'walking', view: null, start: 0, hole: null, next: 0, closing: 0 });
+  }
+
+  /** The Tunneler has dug itself in: from here on the soil tells where it goes. */
+  goUnder(u: SimUnit): void {
+    const { w } = this;
+    const t = this.tunnels.find((x) => x.digger === u);
+    if (!t) return w.removeUnit(u);
+    t.g.toSpawn++;
+    t.below.unshift('antTunneler');
+    w.removeUnit(u);
+    const at = this.quietest(t.exits);
+    t.phase = 'soil';
+    t.start = w.tick;
+    t.view = { id: w.newId(), x: at.x, y: at.y, progress: 0 };
+    w.state.digs = [...w.state.digs, t.view];
+    w.emit({ type: 'soilDisturbed', id: t.view.id, x: at.x, y: at.y, eta: t.soil });
+  }
+
+  /** The exit with the fewest guns around it. */
+  private quietest(exits: readonly Vec2[]): Vec2 {
+    const { w } = this;
+    let best = exits[0], bestS = Infinity;
+    for (const p of exits) {
+      let s = 0;
+      for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction) && isArmed(u) && Math.hypot(u.x - p.x, u.y - p.y) < 9) s++;
+      for (const b of w.buildingList) if (!b.dead && b.weapon && isPlayerSide(b.faction) && Math.hypot(b.x - p.x, b.y - p.y) < 9) s += 3;
+      if (s < bestS) {
+        bestS = s;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Free 2x2 tiles close to the disturbed soil; structures on top push the exit aside. */
+  private holeSpot(p: Vec2): { tx: number; ty: number } | null {
+    const { nav } = this.w;
+    let best: { tx: number; ty: number } | null = null, bestD = Infinity;
+    const ci = Math.round(p.x) - 1, cj = Math.round(p.y) - 1;
+    for (let ty = cj - 4; ty <= cj + 4; ty++) {
+      for (let tx = ci - 4; tx <= ci + 4; tx++) {
+        if (tx < 2 || ty < 2 || tx + 3 >= nav.w || ty + 3 >= nav.h) continue;
+        const d = Math.hypot(tx + 1 - p.x, ty + 1 - p.y);
+        if (d >= bestD) continue;
+        const k = ty * nav.w + tx;
+        if ([k, k + 1, k + nav.w, k + nav.w + 1].some((t) => nav.solid[t] || nav.flooded[t])) continue;
+        best = { tx, ty };
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  private updateTunnels(): void {
+    const { w } = this;
+    for (let i = this.tunnels.length - 1; i >= 0; i--) {
+      const t = this.tunnels[i];
+      const over = (): void => {
+        t.g.toSpawn = 0;
+        this.tunnels.splice(i, 1);
+      };
+      if (t.phase === 'walking') {
+        // Killed on the way: nobody else knows where to dig.
+        if (t.digger.dead) over();
+        continue;
+      }
+      if (t.phase === 'soil') {
+        const view = t.view!;
+        view.progress = Math.min(1, (w.tick - t.start) / Math.max(1, seconds(t.soil)));
+        if (view.progress < 1) continue;
+        t.view = null;
+        const spot = this.holeSpot(view);
+        if (!spot) {
+          over();
+          continue;
+        }
+        t.hole = w.createBuilding('tunnel', 'ants', spot.tx, spot.ty, true, null);
+        t.phase = 'open';
+        t.next = w.tick + CLIMB_TICKS;
+        w.emit({ type: 'tunnelOpened', id: t.hole.id, x: t.hole.x, y: t.hole.y });
+        continue;
+      }
+      const hole = t.hole!;
+      if (hole.dead) {
+        w.emit({ type: 'tunnelClosed', x: hole.x, y: hole.y, byPlayer: true });
+        over();
+        continue;
+      }
+      if (t.below.length) {
+        if (w.tick < t.next) continue;
+        t.next = w.tick + CLIMB_TICKS;
+        const u = this.spawnAnt(t.below.shift()!, hole.x, hole.y, 'wave');
+        const a = u.ant!;
+        a.role = 'group';
+        a.group = t.g;
+        t.g.alive++;
+        t.g.toSpawn--;
+        // Straight into the fight, one by one.
+        t.g.leg = t.g.via.length;
+        t.g.released = true;
+        if (!t.below.length) t.closing = w.tick + COLLAPSE;
+      } else if (w.tick >= t.closing) {
+        w.emit({ type: 'tunnelClosed', x: hole.x, y: hole.y, byPlayer: false });
+        w.dismantle(hole);
+        this.tunnels.splice(i, 1);
+      }
+    }
+    w.state.digs = this.tunnels.flatMap((t) => (t.view ? [t.view] : []));
   }
 
   // --- groups on the march -------------------------------------------------------
@@ -220,7 +419,7 @@ export class Colony {
     if (g.leg >= g.via.length || !ms.length) return;
     const p = g.via[g.leg];
     const slots = assignSlots(w, ms, p.x, p.y);
-    g.nodeProfile = ms[0].profile;
+    g.nodeProfile = (ms.find((u) => !u.air) ?? ms[0]).profile;
     g.node = w.nav.startNode(g.nodeProfile, p.x, p.y, 8);
     for (const u of ms) {
       const s = slots.get(u)!;
@@ -273,13 +472,19 @@ export class Colony {
     return null;
   }
 
-  private readonly goal: Goal = { target: null, point: null };
+  private readonly goal: Goal = { target: null, point: null, machine: null };
 
   /** What a group is after right now. */
   groupGoal(g: AntGroup): Goal {
     const { w, goal } = this;
     goal.target = null;
     goal.point = null;
+    goal.machine = null;
+    if (typeof g.target === 'object' && 'hazard' in g.target) {
+      const { hazard } = g.target;
+      goal.machine = w.hazards.find((h) => h.id === hazard && h.phase !== 'done') ?? null;
+      if (goal.machine) return goal;
+    }
     if (isPoint(g.target) && !g.arrived) {
       goal.point = g.target;
       return goal;
@@ -324,6 +529,12 @@ export class Colony {
     if (g.target === 'hq') {
       const hq = closest(w.buildingList.filter((b) => b.type === 'hq' && b.faction === 'player'));
       if (hq) return hq;
+    } else if (g.target === 'gatherers') {
+      const prey = this.exposedGatherer(x, y, g);
+      if (prey) return prey;
+    } else if (g.target === 'squad') {
+      const prey = closest(w.unitList.filter((u) => !u.stranded));
+      if (prey) return prey;
     } else if ('id' in g.target) {
       const t = w.target(g.target.id);
       if (t && ok(t)) return t;
@@ -333,6 +544,22 @@ export class Colony {
       if (tagged) return tagged;
     }
     return closest(w.buildingList.filter((b) => b.type !== 'barricade' && b.type !== 'lightpost')) ?? closest(w.unitList) ?? closest(w.buildingList);
+  }
+
+  /** Hauler with the least protection, not too far out of the way. */
+  private exposedGatherer(x: number, y: number, g: AntGroup): SimUnit | null {
+    const { w } = this;
+    let best: SimUnit | null = null, bestS = Infinity;
+    for (const u of w.unitList) {
+      if (u.dead || u.faction !== 'player' || !u.def.gatherPerSecond || g.givenUp.includes(u.id)) continue;
+      let s = Math.hypot(u.x - x, u.y - y) * 0.25;
+      for (const v of w.unitList) if (!v.dead && isPlayerSide(v.faction) && isArmed(v) && Math.hypot(v.x - u.x, v.y - u.y) < 8) s += 1;
+      if (s < bestS) {
+        bestS = s;
+        best = u;
+      }
+    }
+    return best;
   }
 
   private finishGroups(): void {
@@ -400,8 +627,8 @@ export class Colony {
     let best: RaidTarget | null = null, bestS = -Infinity;
     const consider = (x: number, y: number, value: number, id: number) => {
       let guard = 0;
-      for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction) && u.def.weapon && u.type !== 'worker' && Math.hypot(u.x - x, u.y - y) < 10) guard += u.type === 'tank' ? 4 : 1;
-      for (const b of w.buildingList) if (b.def.weapon && b.complete && isPlayerSide(b.faction) && Math.hypot(b.x - x, b.y - y) < 10) guard += 3;
+      for (const u of w.unitList) if (!u.dead && isPlayerSide(u.faction) && isArmed(u) && Math.hypot(u.x - x, u.y - y) < 10) guard += u.type === 'tank' ? 4 : u.type === 'halftrack' ? 3 : 1;
+      for (const b of w.buildingList) if (b.weapon && b.complete && isPlayerSide(b.faction) && Math.hypot(b.x - x, b.y - y) < 10) guard += 3;
       let s = value + away(x, y) * 1.5 - guard * 0.35 + w.rng.range(0, 1.6);
       for (const r of this.reports) if (Math.hypot(r.x - x, r.y - y) < 13) s += 4;
       if (s > bestS) {
@@ -410,7 +637,7 @@ export class Colony {
       }
     };
     for (const b of w.buildingList) if (!b.dead && isPlayerSide(b.faction) && b.type !== 'barricade') consider(b.x, b.y, TARGET_VALUE[b.type] ?? 1, b.id);
-    for (const u of w.unitList) if (!u.dead && u.type === 'worker' && u.faction === 'player' && u.activity === 'gathering') consider(u.x, u.y, 2.5, u.id);
+    for (const u of w.unitList) if (!u.dead && u.def.gatherPerSecond && u.faction === 'player' && u.activity === 'gathering') consider(u.x, u.y, 2.5, u.id);
     for (const z of w.zones.values()) if (z.capturable && z.owner !== 'ants') consider(z.x, z.y, z.owner === 'player' ? 4 : 2, 0);
     if (this.reports.length && !best) best = { x: this.reports[0].x, y: this.reports[0].y, id: 0 };
     this.reports.length = 0;
@@ -424,7 +651,7 @@ export class Colony {
     const { garrison, foragersPerNest } = w.mission.ants;
     if (!start && w.tick % 20) return;
     for (const b of w.buildingList) {
-      if (b.dead || b.faction !== 'ants' || b.type === 'mound' || this.nests.has(b.id)) continue;
+      if (b.dead || b.faction !== 'ants' || !b.def.dropOff || this.nests.has(b.id)) continue;
       const total = garrison ? SPAWN_ORDER.reduce((s, t) => s + (garrison[t] ?? 0), 0) : 0;
       this.nests.set(b.id, { b, timer: 0, reserve: total, foragerTimer: 0 });
       if (garrison) for (const t of SPAWN_ORDER) for (let i = 0; i < (garrison[t] ?? 0); i++) this.addGarrison(b, t);
@@ -441,14 +668,29 @@ export class Colony {
     const a = u.ant!;
     a.role = 'garrison';
     a.homeId = b.id;
-    a.leash = b.size / 2 + 6;
-    const ang = this.w.rng.range(0, Math.PI * 2);
-    a.homeX = b.x + Math.cos(ang) * (b.size / 2 + 2);
-    a.homeY = b.y + Math.sin(ang) * (b.size / 2 + 2);
+    // Nest Guards stay right at the door, on the side the player comes from.
+    const door = type === 'antGuard';
+    a.leash = b.size / 2 + (door ? 2.5 : 6);
+    const ang = door ? this.towardPlayer(b) + this.w.rng.range(-0.7, 0.7) : this.w.rng.range(0, Math.PI * 2);
+    a.homeX = b.x + Math.cos(ang) * (b.size / 2 + (door ? 1.3 : 2));
+    a.homeY = b.y + Math.sin(ang) * (b.size / 2 + (door ? 1.3 : 2));
+    if (door) u.facing = u.prevFacing = u.aim = ang;
     if (!this.w.nav.circleFree(a.homeX, a.homeY, u.radius)) {
       a.homeX = u.x;
       a.homeY = u.y;
     }
+  }
+
+  private towardPlayer(b: SimBuilding): number {
+    let x = this.w.nav.w / 2, y = this.w.nav.h / 2, bestD = Infinity;
+    for (const o of this.w.buildingList) {
+      const d = Math.hypot(o.x - b.x, o.y - b.y);
+      if (o.dead || o.faction !== 'player' || d >= bestD) continue;
+      bestD = d;
+      x = o.x;
+      y = o.y;
+    }
+    return Math.atan2(y - b.y, x - b.x);
   }
 
   private addForager(b: SimBuilding): void {

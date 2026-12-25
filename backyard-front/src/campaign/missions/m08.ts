@@ -17,12 +17,14 @@ export const mission08: MissionDef = {
       'Move at least eight units to the rockery ridge in the north-east.',
       'Build a new Command Post on the ridge.',
       'Deliver 600 plastic there to get the new base going.',
+      'Fit it with a Toolbox Annex and build a Snap-Lid Bunker.',
       'Beat back whoever else wants a dry place to stand.',
     ],
     advice: [
       'A Command Post costs 300 plastic. Whatever you do down here, keep that in your pocket.',
       'Standing water damages units and structures. Leave before it reaches you, not after.',
       'Dismantling a building returns half its price. The water returns nothing.',
+      'A Snap-Lid Bunker fires at four ants at once in every direction, but not far. Put it where they have to pass.',
     ],
   },
   debrief:
@@ -67,7 +69,7 @@ export const mission08: MissionDef = {
       ...strew(['clover', 'petal', 'grassTuft'], 82, 2, 2, 60, 28, 26),
     ],
   },
-  rules: { buildings: ['hq', 'depot', 'barracks', 'barricade', 'gunnest'], units: ['worker', 'trooper', 'scout', 'medic', 'lobber'], unitCap: 40, lighting: 'overcast' },
+  rules: { buildings: ['hq', 'depot', 'barracks', 'barricade', 'gunnest', 'tower', 'bunker'], units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'scrapHauler', 'dozer'], upgrades: ['annex', 'locker'], unitCap: 40, lighting: 'overcast' },
   start: {
     plastic: 340,
     power: 0,
@@ -97,13 +99,15 @@ export const mission08: MissionDef = {
     waves: [
       { id: 'wet-ants', label: 'Soaked ants', warning: 25, major: true, from: at(94, 60), units: { antSoldier: 7, antSpitter: 2 }, via: [at(82, 38)], target: at(78, 23) },
       { id: 'wet-ants-2', label: 'More soaked ants', warning: 25, major: true, from: at(56, 4), units: { antSoldier: 6, antSpitter: 2 }, via: [at(63, 14)], target: at(76, 18) },
-      { id: 'wet-ants-3', label: 'The whole wet colony', warning: 30, major: true, from: at(94, 60), units: { antSoldier: 9, antSpitter: 3, antMajor: 1 }, via: [at(82, 38)], target: at(78, 23) },
+      { id: 'wet-ants-3', label: 'The whole wet colony', warning: 30, major: true, from: at(94, 60), units: { antSoldier: 13, antSpitter: 3, antMajor: 1 }, via: [at(82, 38)], target: at(78, 23) },
     ],
   },
   objectives: [
     { id: 'move', kind: 'reach', zone: 'ridge', count: 8, text: 'Move eight units to the ridge', hint: 'Troopers first, Haulers behind them. There are ants on the ridge.' },
     { id: 'hq', kind: 'build', building: 'hq', count: 1, zone: 'ridge', text: 'Build a Command Post on the ridge', hint: 'Costs 300 plastic. Several Haulers build faster than one.' },
     { id: 'supply', kind: 'collect', resource: 'plastic', amount: 600, zone: 'ridge', text: 'Deliver 600 plastic on the ridge', after: ['hq'], hint: 'There is a collapsed toy castle on the east side of the ridge.' },
+    { id: 'annex', kind: 'upgrade', upgrade: 'annex', count: 1, text: 'Fit a Toolbox Annex to the Command Post', after: ['hq'], hint: 'Select the new Command Post and press U. It opens the heavier construction plans.' },
+    { id: 'bunker', kind: 'build', building: 'bunker', count: 1, zone: 'ridge', text: 'Build a Snap-Lid Bunker on the ridge', after: ['annex'], hint: 'Needs a Barracks. The southern slope is where most of them climb up.' },
     { id: 'defend', kind: 'defeatWaves', waves: ['wet-ants', 'wet-ants-2', 'wet-ants-3'], text: 'Hold the ridge against three attacks', after: ['hq'], hint: 'They climb up wherever the slope is gentle. The rocks give good cover.' },
   ],
   fail: [
@@ -116,13 +120,15 @@ export const mission08: MissionDef = {
     { id: 'flood-1', when: { kind: 'time', at: 60 }, do: [{ kind: 'water', level: -0.95, seconds: 60 }, { kind: 'message', speaker: 'engineer', text: 'Water in the corner by the mud. About three minutes until it reaches the Command Post.', tone: 'warning' }, { kind: 'ping', x: 10, y: 76, tone: 'warning' }] },
     { id: 'flood-2', when: { kind: 'time', at: 150 }, do: [{ kind: 'water', level: -0.6, seconds: 90 }, { kind: 'message', speaker: 'engineer', text: 'It is climbing. The robot pile goes under next, then us. Pack what you can.', tone: 'warning' }] },
     { id: 'flood-3', when: { kind: 'time', at: 260 }, do: [{ kind: 'water', level: 0.35, seconds: 170 }, { kind: 'message', speaker: 'command', text: 'The whole lawn is going under. If you are not on a hill, get on a hill. Now.', tone: 'warning' }] },
-    { id: 'hq-up', when: { kind: 'objective', id: 'hq', delay: 2 }, do: [{ kind: 'message', speaker: 'engineer', text: 'New Command Post is up, and level this time. There is a castle next door. Get the Haulers on it.', tone: 'success' }] },
+    { id: 'hq-up', when: { kind: 'objective', id: 'hq', delay: 2 }, do: [{ kind: 'message', speaker: 'engineer', text: 'New Command Post is up, and level this time. There is a castle next door. Get the Haulers on it, and then I want my toolbox.', tone: 'success' }] },
+    { id: 'annex-up', when: { kind: 'objective', id: 'annex', delay: 1 }, do: [{ kind: 'message', speaker: 'engineer', text: 'Toolbox Annex is bolted on. Now I can build you a Snap-Lid Bunker: thick walls, four slits, one lid. Ants hate the lid.', tone: 'success' }] },
     { id: 'wave-1', when: { kind: 'objective', id: 'hq', delay: 30 }, do: [{ kind: 'startWave', wave: 'wet-ants' }, { kind: 'message', speaker: 'scout', text: 'We are not the only ones looking for a dry spot. Wet, angry ants, coming up from the south.', tone: 'warning' }] },
     { id: 'wave-2', when: { kind: 'objective', id: 'hq', delay: 115 }, do: [{ kind: 'startWave', wave: 'wet-ants-2' }, { kind: 'message', speaker: 'scout', text: 'Second lot, from the west this time. They swam. I did not know they could do that.', tone: 'warning' }] },
     { id: 'wave-3', when: { kind: 'objective', id: 'hq', delay: 200 }, do: [{ kind: 'startWave', wave: 'wet-ants-3' }, { kind: 'message', speaker: 'command', text: 'Everything with six legs and wet feet is coming up the southern slope. This hill is taken. Tell them.', tone: 'warning' }] },
   ],
   tips: [
     { id: 'all', text: 'Press Ctrl + A to select every soldier at once, then right-click the ridge on the minimap.', keys: ['Ctrl', 'A'], when: { kind: 'time', at: 16 }, until: { kind: 'seconds', seconds: 16 } },
+    { id: 'annex', text: 'Select the Command Post and press U to add the Toolbox Annex. Work goes on while it is fitted.', keys: ['U'], when: { kind: 'objective', id: 'hq' }, until: { kind: 'objective', id: 'annex' } },
     { id: 'hq', text: 'With Haulers on the ridge, press B and then H to place the new Command Post.', keys: ['B', 'H'], when: { kind: 'objective', id: 'move' }, until: { kind: 'objective', id: 'hq' } },
   ],
   parTime: 480,

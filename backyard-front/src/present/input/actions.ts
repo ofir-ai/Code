@@ -1,12 +1,13 @@
-import { BUILDING_DEFS, type Cost } from '../../shared/catalog';
+import { BUILDING_DEFS, SUPPORT_DEFS, UNIT_DEFS, type Cost } from '../../shared/catalog';
 import type { Command, CommandResult } from '../../shared/commands';
 import type { GameSession, UiEvent } from '../../shared/mission';
 import type { EntityId, PlayerBuildingType, UnitState } from '../../shared/types';
 import type { CardAction, CardPage } from './card';
-import { contextOrders, lineTiles, snapFootprint, type MarkerKind, type Target } from './orders';
+import { contextOrders, isDirt, lineTiles, snapFootprint, type MarkerKind, type Target } from './orders';
 import { allCombatUnits, nextIdleWorker, type Selection } from './selection';
 
-export type TargetOrder = 'move' | 'attackMove' | 'patrol';
+/** Orders that wait for a click. Named like the button that arms them. */
+export type TargetOrder = 'move' | 'attackMove' | 'patrol' | 'clear' | 'placePad' | 'support:flare';
 
 export type Mode =
   | { kind: 'normal' }
@@ -106,8 +107,26 @@ export class Actions {
   target(order: TargetOrder, target: Target, x: number, y: number, queue: boolean): void {
     const units = this.units;
     const ids = units.map((u) => u.id);
-    if (!queue) this.mode = { kind: 'normal' };
+    if (order === 'clear' && !isDirt(target)) {
+      this.fx.toast('Click a Dirt Mound or a Tunnel Exit.');
+      this.fx.marker(x, y, 'fail');
+      return;
+    }
+    if (!queue || order === 'support:flare') this.mode = { kind: 'normal' };
+    if (order === 'support:flare') {
+      if (this.issue({ type: 'support', support: 'flare', x, y }, { x, y }).ok) this.fx.marker(x, y, 'gather');
+      return;
+    }
     if (!ids.length) return;
+    if (order === 'clear' || order === 'placePad') {
+      const crew = units.filter((u) => (order === 'clear' ? UNIT_DEFS[u.type].digSpeed : u.charges)).map((u) => u.id);
+      const at = order === 'clear' ? target! : { x, y };
+      if (!this.issue(order === 'clear' ? { type: 'clear', units: crew, target: target!.id, queue } : { type: 'placePad', units: crew, x, y, queue }, { x, y }).ok) return;
+      this.fx.marker(at.x, at.y, 'build');
+      if (order === 'clear') this.fx.flash(target!.id);
+      this.fx.acknowledge(crew, 'build');
+      return;
+    }
     if (order === 'attackMove' && target && 'faction' in target && target.faction === 'ants') {
       this.context(target, x, y, queue);
       return;
@@ -127,7 +146,12 @@ export class Actions {
       case 'move':
       case 'attackMove':
       case 'patrol':
+      case 'clear':
+      case 'placePad':
         this.mode = { kind: 'target', order: a.do };
+        break;
+      case 'burst':
+        this.issue({ type: 'burst', units: this.units.filter((u) => UNIT_DEFS[u.type].weapon?.selfDestruct).map((u) => u.id) });
         break;
       case 'stop':
       case 'hold':
@@ -160,6 +184,16 @@ export class Actions {
           this.fx.ui('trainOrdered');
         }
         break;
+      case 'upgrade':
+        if (b && this.issue({ type: 'upgrade', building: b.id, upgrade: a.upgrade }).ok) this.fx.acknowledge([b.id], 'build');
+        break;
+      case 'support': {
+        const block = this.session.sim.supportBlocker(a.support);
+        if (block) this.refuse(block.message, SUPPORT_DEFS[a.support].cost);
+        else if (a.support === 'flare') this.mode = { kind: 'target', order: 'support:flare' };
+        else this.issue({ type: 'support', support: a.support, x: 0, y: 0 });
+        break;
+      }
       case 'demolish':
         if (!b) break;
         if (b.complete && this.demolishArmed !== b.id) {
@@ -178,6 +212,11 @@ export class Actions {
     if (b) this.issue({ type: 'cancelTrain', building: b.id, index });
   }
 
+  cancelUpgrade(): void {
+    const b = this.selection.building(this.session.state);
+    if (b) this.issue({ type: 'cancelUpgrade', building: b.id });
+  }
+
   /** Tiles the ghost covers right now: one footprint, or a barricade line. */
   ghostSpots(x: number, y: number): { tx: number; ty: number }[] {
     if (this.mode.kind !== 'place') return [];
@@ -191,7 +230,7 @@ export class Actions {
     if (this.mode.kind !== 'place') return false;
     const { building } = this.mode;
     const { sim } = this.session;
-    const workers = this.units.filter((u) => u.type === 'worker').map((u) => u.id);
+    const workers = this.units.filter((u) => UNIT_DEFS[u.type].buildSpeed).map((u) => u.id);
     const spots = this.ghostSpots(x, y);
     this.mode.anchor = null;
     let placed = 0;
@@ -227,7 +266,7 @@ export class Actions {
     const cur = this.selection.size === 1 ? this.selection.ids[0] : null;
     const u = nextIdleWorker(this.session.state, cur);
     if (!u) {
-      this.fx.toast('No idle Haulers.', 'info');
+      this.fx.toast('No idle Haulers or work vehicles.', 'info');
       return;
     }
     this.select([u.id]);

@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { BUILDING_DEFS, SPEAKERS, UNIT_DEFS, type Cost } from '../../shared/catalog';
+import { BUILDING_DEFS, SPEAKERS, SUPPORT_DEFS, UNIT_DEFS, UPGRADE_DEFS, type Cost } from '../../shared/catalog';
 import type { GameEvent } from '../../shared/events';
 import type { GameSession, ObjectiveView, UiEvent } from '../../shared/mission';
 import type { Settings } from '../../shared/save';
@@ -74,6 +74,7 @@ export function hudScale(width: number, height: number): number {
 }
 
 export function progressLabel(p: NonNullable<ObjectiveView['progress']>): string {
+  if (p.unit === 'percent') return `${Math.floor(Math.min(p.current, p.target))}%`;
   const show = (v: number) => (p.unit === 'time' ? clock(v) : `${Math.floor(v)}`);
   return `${show(Math.min(p.current, p.target))} / ${show(p.target)}`;
 }
@@ -120,6 +121,7 @@ export class Hud {
   private nextFloat = 0;
   private readonly ghostTag = el('div', 'ghost-tag');
   private readonly zones = new Map<string, HTMLElement>();
+  private readonly held = new Set<string>();
   private readonly outcome = el('div', 'h-outcome');
   private readonly pointers: HTMLButtonElement[] = [];
   private readonly pointed: Point[] = Array.from({ length: POINTERS }, () => ({ x: 0, y: 0 }));
@@ -172,7 +174,7 @@ export class Hud {
     this.rate = this.res.power.node.querySelector('small')!;
     this.idle = el('button', 'h-idle', `${svg('idle')}<b>0</b>`);
     this.idle.dataset.cmd = 'idle';
-    this.idle.title = 'Idle Haulers (Tab)';
+    this.idle.title = 'Idle Haulers and work vehicles (Tab)';
     this.idle.tabIndex = -1;
     this.idle.addEventListener('click', () => ctx.actions.selectIdleWorker());
     resPart.append(this.idle);
@@ -415,6 +417,56 @@ export class Hud {
       case 'objectiveCompleted':
         this.rows.get(e.id)?.row.classList.add('fresh');
         break;
+      case 'upgradeCompleted':
+        this.alert(`${UPGRADE_DEFS[e.upgrade].name} fitted`, 'info', e.x, e.y, 5);
+        break;
+      case 'soilDisturbed':
+        this.alert('The ground is moving: a tunnel is coming up', 'warning', e.x, e.y, 7);
+        minimap.ping(e.x, e.y, '#ff9a42', 7);
+        break;
+      case 'tunnelOpened':
+        this.alert('A Tunnel Exit is open. Close it!', 'warning', e.x, e.y, 7);
+        minimap.ping(e.x, e.y, '#ff5b42', 6);
+        break;
+      case 'tunnelClosed':
+        if (e.byPlayer) this.alert('Tunnel Exit closed', 'info', e.x, e.y, 4);
+        break;
+      case 'unitRetreating':
+        this.alert(`${UNIT_DEFS[e.unit].name} badly damaged and flying home`, 'warning', e.x, e.y, 6);
+        break;
+      case 'auraEnded':
+        this.alert('The Queen has lost her grip on the nest', 'info', e.x, e.y, 6);
+        break;
+      case 'antWoke':
+        this.alert(`${UNIT_DEFS[e.unit].name} awake!`, 'warning', e.x, e.y, 5);
+        minimap.ping(e.x, e.y, '#ff5b42', 5);
+        this.pulse(false);
+        break;
+      case 'capShut':
+        this.alert('The Spore Cap has closed. It needs light.', 'info', e.x, e.y, 5);
+        break;
+      case 'hazardWarning':
+        minimap.ping(e.x, e.y, '#ffb82e', 6);
+        break;
+      case 'hazardStarted': {
+        const own = this.ctx.session.state.hazards.find((x) => x.id === e.hazard)?.escorted;
+        this.alert(own ? `${e.label} is rolling` : `${e.label} coming through!`, own ? 'info' : 'warning', e.x, e.y, 6);
+        if (!own) this.pulse(false);
+        break;
+      }
+      case 'hazardHalted':
+        this.alert(e.reason === 'jammed' ? 'Ants are clinging to the mower. Get them off!' : 'The mower waits: soldiers must walk beside it', 'warning', e.x, e.y, 7);
+        minimap.ping(e.x, e.y, '#ff9a42', 5);
+        break;
+      case 'supportCalled':
+        minimap.ping(e.x, e.y, '#8fd0f8', Math.max(3, e.eta));
+        break;
+      case 'supportArrived':
+        if (e.support === 'airmail') {
+          this.float(e.x, e.y, `+${SUPPORT_DEFS.airmail.plastic}`, 'plastic');
+          this.bump('plastic');
+        }
+        break;
       case 'waveLaunched':
         this.alert(`${e.label} on the move`, 'warning', e.x, e.y, 6);
         minimap.ping(e.x, e.y, '#ff5b42', 5);
@@ -425,7 +477,11 @@ export class Hud {
         break;
       case 'zoneCaptured': {
         const z = this.ctx.session.state.zones.get(e.zone);
-        if (z) this.alert(e.owner === 'player' ? `${z.label} captured` : `${z.label} lost`, e.owner === 'player' ? 'info' : 'warning', z.x, z.y, 5);
+        // Ground the player never held cannot be lost.
+        const held = this.held.has(e.zone);
+        if (e.owner === 'player') this.held.add(e.zone);
+        else this.held.delete(e.zone);
+        if (z && (held || e.owner === 'player')) this.alert(e.owner === 'player' ? `${z.label} captured` : `${z.label} lost`, e.owner === 'player' ? 'info' : 'warning', z.x, z.y, 5);
         break;
       }
       case 'convoyHalted': {
@@ -456,7 +512,9 @@ export class Hud {
 
   private message(speaker: string, text: string, tone: string): void {
     const name = (SPEAKERS as Record<string, string>)[speaker] ?? speaker;
-    const node = el('div', `h-msg ${tone}`, `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper')}" alt=""><div><b></b><p></p></div>`);
+    const stranger = name === SPEAKERS.unknown;
+    const face = stranger ? '<span class="h-nobody" aria-hidden="true">?</span>' : `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper')}" alt="">`;
+    const node = el('div', `h-msg ${tone}${stranger ? ' stranger' : ''}`, `${face}<div><b></b><p></p></div>`);
     setText(node.querySelector('b')!, name);
     setText(node.querySelector('p')!, text);
     this.radio.append(node);
@@ -639,7 +697,9 @@ export class Hud {
 
   private waveBanners(): void {
     const { state } = this.ctx.session;
-    const soon = [...state.waves].sort((a, b) => a.eta - b.eta).slice(0, 2);
+    // A mower on its way gets the same countdown as a raid.
+    const mowers = state.hazards.filter((z) => z.phase === 'warning').map((z): UpcomingWave => ({ id: `hazard:${z.id}`, label: z.label, eta: z.eta, x: z.x, y: z.y, major: true }));
+    const soon = [...state.waves, ...mowers].sort((a, b) => a.eta - b.eta).slice(0, 2);
     for (const [id, n] of this.waveNodes)
       if (!soon.some((w) => w.id === id)) {
         n.node.remove();
@@ -711,7 +771,7 @@ export class Hud {
     const m = actions.mode;
     const active = m.kind === 'target' ? m.order : m.kind === 'place' ? `build:${m.building}` : actions.demolishArmed && selection.has(actions.demolishArmed) ? 'demolish' : '';
     const { plastic, power } = session.state.economy;
-    const sig = `${active}|${this.buttons.map((b) => `${b.cmd}${b.enabled}${b.cost ? plastic >= b.cost.plastic : ''}${b.cost ? power >= b.cost.power : ''}`).join()}`;
+    const sig = `${active}|${this.buttons.map((b) => `${b.cmd}${b.enabled}${b.cost ? plastic >= b.cost.plastic : ''}${b.cost ? power >= b.cost.power : ''}${b.badge ?? ''}`).join()}`;
     if (sig !== this.cardSig) {
       this.cardSig = sig;
       this.cardGrid.innerHTML = this.buttons
@@ -720,11 +780,13 @@ export class Hud {
           const price = b.cost
             ? `<span class="h-price">${b.cost.plastic ? `<i class="plastic${plastic < b.cost.plastic ? ' short' : ''}">${b.cost.plastic}</i>` : ''}${b.cost.power ? `<i class="power${power < b.cost.power ? ' short' : ''}">${b.cost.power}</i>` : ''}</span>`
             : `<span class="h-name">${escapeHtml(b.label)}</span>`;
-          return `<button data-cmd="${b.cmd}" tabindex="-1" aria-label="${escapeHtml(b.label)}" aria-disabled="${!b.enabled}" class="${b.enabled ? '' : 'off'}${b.cmd === active ? ' active' : ''}">${b.key ? `<kbd>${b.key}</kbd>` : ''}${art}${price}</button>`;
+          return `<button data-cmd="${b.cmd}" tabindex="-1" aria-label="${escapeHtml(b.label)}" aria-disabled="${!b.enabled}" class="${b.enabled ? '' : 'off'}${b.cmd === active ? ' active' : ''}">${b.key ? `<kbd>${b.key}</kbd>` : ''}${b.badge ? `<em>${b.badge}</em>` : ''}${art}${price}</button>`;
         })
         .join('');
       const b = selection.building(session.state);
       setText(this.cardTitle, !this.buttons.length ? 'Commands' : actions.page === 'build' ? 'Build' : b ? 'Production' : 'Commands');
+      // Everything stays within two rows.
+      setClass(this.card, 'wide', this.buttons.length > 10);
       setClass(this.card, 'blank', !this.buttons.length);
     }
     this.showTooltip();

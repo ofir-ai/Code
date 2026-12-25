@@ -15,6 +15,8 @@ export const DECAL = {
   pulse: 7,
   line: 8,
   corners: 9,
+  /** Slanted stripes across a whole lane; p = distance along it, width = how fast they run. */
+  lane: 10,
 } as const;
 
 /** sRGB colours for orders and ownership, shared by decals and the minimap. */
@@ -28,6 +30,11 @@ export const OVERLAY = {
   neutral: [0.92, 0.92, 0.84] as Rgb,
   objective: [1.0, 0.72, 0.18] as Rgb,
   ants: [0.93, 0.25, 0.16] as Rgb,
+  /** The Queen's influence. */
+  royal: [0.78, 0.36, 0.98] as Rgb,
+  sticker: [1.0, 0.84, 0.28] as Rgb,
+  soil: [0.98, 0.5, 0.16] as Rgb,
+  spores: [0.55, 0.95, 0.42] as Rgb,
 };
 
 /**
@@ -98,13 +105,13 @@ class DecalLayer {
 }
 
 /** Screen-sized bars and glyphs floating over units. */
-const GLYPHS = ['help', 'idle', 'glue', 'hidden', 'cover', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const GLYPHS = ['help', 'idle', 'glue', 'hidden', 'cover', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'dig', 'home', 'sleep', 'wake'] as const;
 export type Glyph = (typeof GLYPHS)[number];
 
 function glyphAtlas(): THREE.CanvasTexture {
   const S = 64;
   const c = document.createElement('canvas');
-  c.width = S * 16;
+  c.width = S * GLYPHS.length;
   c.height = S;
   const g = c.getContext('2d')!;
   g.textAlign = 'center';
@@ -133,6 +140,16 @@ function glyphAtlas(): THREE.CanvasTexture {
       g.fillStyle = '#23261d';
       g.font = '700 30px "Barlow Condensed", "Arial Narrow", sans-serif';
       g.fillText('Zz', 0, 3);
+    } else if (name === 'sleep') {
+      disc('#31486e', '#a9bfe6');
+      g.fillStyle = '#e4edff';
+      g.font = '700 32px "Barlow Condensed", "Arial Narrow", sans-serif';
+      g.fillText('Zz', 0, 3);
+    } else if (name === 'wake') {
+      disc('#c3271a', '#fff4d8');
+      g.fillStyle = '#fff4d8';
+      g.font = '700 46px "Barlow Condensed", "Arial Narrow", sans-serif';
+      g.fillText('!', 0, 3);
     } else if (name === 'glue') {
       disc('#6fae3a', '#f1e9d2');
       g.fillStyle = '#f1e9d2';
@@ -155,6 +172,29 @@ function glyphAtlas(): THREE.CanvasTexture {
       g.lineTo(14, -10);
       g.quadraticCurveTo(14, 8, 0, 17);
       g.quadraticCurveTo(-14, 8, -14, -10);
+      g.fill();
+    } else if (name === 'dig') {
+      disc('#c2491c', '#fff4d8');
+      g.fillStyle = '#fff4d8';
+      g.beginPath();
+      g.moveTo(-17, 13);
+      g.lineTo(-8, -4);
+      g.lineTo(-2, 4);
+      g.lineTo(5, -10);
+      g.lineTo(17, 13);
+      g.fill();
+      for (const [x, y] of [[-10, -13], [0, -17], [12, -15]]) g.fillRect(x - 2.5, y - 2.5, 5, 5);
+    } else if (name === 'home') {
+      disc('#b8321f', '#fff4d8');
+      g.fillStyle = '#fff4d8';
+      g.beginPath();
+      g.moveTo(-16, 0);
+      g.lineTo(-2, -14);
+      g.lineTo(-2, -6);
+      g.lineTo(15, -6);
+      g.lineTo(15, 6);
+      g.lineTo(-2, 6);
+      g.lineTo(-2, 14);
       g.fill();
     } else {
       g.fillStyle = 'rgba(29,36,20,0.92)';
@@ -219,7 +259,7 @@ class TagLayer {
         varying vec2 vUv; varying vec4 vB; varying vec4 vC; varying vec2 vPx;
         void main() {
           if ( vB.x > 0.5 ) {
-            vec2 uv = vec2( ( vB.y + vUv.x * 0.5 + 0.5 ) / 16.0, vUv.y * 0.5 + 0.5 );
+            vec2 uv = vec2( ( vB.y + vUv.x * 0.5 + 0.5 ) / ${GLYPHS.length}.0, vUv.y * 0.5 + 0.5 );
             vec4 t = texture2D( uAtlas, uv );
             gl_FragColor = t; if ( t.a < 0.05 ) discard;
             return;
@@ -418,6 +458,14 @@ export class Overlays {
           else if ( k == 8 ) {
             float d = fract( ( vUv.x * vSize.x ) * 1.1 - uTime * 1.4 );
             a = smoothstep( 1.0, 0.6, abs( vUv.y ) ) * smoothstep( 0.0, 0.08, d ) * smoothstep( 0.62, 0.54, d );
+          }
+          else if ( k == 10 ) {
+            float along = vB.z + vUv.x * vSize.x; float across = vUv.y * vSize.y;
+            float d = ( along + abs( across ) * 0.8 ) * 0.2 - uTime * vB.w * 0.35;
+            float f = fract( d ); float w = fwidth( d ) + 0.004;
+            float bars = smoothstep( 0.0, w * 1.5, f ) * smoothstep( 0.42, 0.42 - w * 1.5, f );
+            float rim = smoothstep( 0.34, 0.26, abs( abs( across ) - vSize.y + 0.34 ) );
+            a = max( bars * 0.42, rim );
           }
           else {
             vec2 e = ( 1.0 - abs( vUv ) ) * vSize; float m = min( e.x, e.y ); float l = max( e.x, e.y );

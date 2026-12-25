@@ -3,6 +3,8 @@ import { PROP_DEFS, type PropDef, type PropKind, type PropShape } from '../../sh
 import { hash2, valueNoise } from '../../shared/rng';
 import { ModelBuilder, RIG, displace, facet, rawLathe, rawSphere, type Model, type Place, type Style, type V3 } from './geo';
 import { bottleCap, crayon, lump, rnd, scatter } from './kit';
+import { antEgg, cocoon, glowcap, root } from './models-fungus';
+import { crate, paintCan, shelf, workLamp } from './models-indoor';
 import { TOY } from './palette';
 
 /**
@@ -821,6 +823,14 @@ const FACTORIES: Record<PropKind, Factory> = {
   bottleCap: (p) => bottleCapDecor(p.v),
   twig: () => twig(),
   petal: (p) => petal(p.v),
+  paintCan: (p) => paintCan(p.v),
+  crate: (p) => crate(p.w, p.h, p.v),
+  shelf: (p) => shelf(p.w, p.h, p.v),
+  workLamp: () => workLamp(),
+  root: (p) => root(p.w, p.h, p.v),
+  glowcap: (p) => glowcap(p.v),
+  cocoon: (p) => cocoon(p.v),
+  antEgg: (p) => antEgg(p.v),
 };
 
 /** Unscaled width/depth used to build the model of this prop. */

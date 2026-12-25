@@ -1,7 +1,7 @@
 import { h, svg } from './dom';
 
 /**
- * The fifteen kit parts, one per mission, drawn in a 100 x 80 box. Classes:
+ * The twenty kit parts, one per mission, drawn in a 100 x 80 box. Classes:
  * a/b/c are surfaces, l is a raised line. On the sprue they are all one colour
  * of plastic; a finished part is painted.
  */
@@ -36,6 +36,16 @@ const PARTS: string[] = [
   `<path class="b" d="M52 8l28 9-28 9z"/><path class="c" d="M48 6h5v38h-5z"/><path class="a" d="M8 60h26v14H8zM37 60h26v14H37zM66 60h26v14H66zM22 44h26v14H22zM52 44h26v14H52z"/><path class="l" d="M14 67h12M44 67h12M73 67h12M29 51h12M59 51h12" fill="none"/>`,
   // 15 nest gate
   `<path class="a" d="M6 76V46C6 20 26 4 50 4s44 16 44 42v30H74V48c0-14-10-24-24-24S26 34 26 48v28z"/><path class="b" d="M38 48c0-9 5-14 12-14s12 5 12 14-5 14-12 14-12-5-12-14z"/><path class="c" d="M42 58c-8 3-9 11-2 17l4-3c-3-4-2-7 3-10zM58 58c8 3 9 11 2 17l-4-3c3-4 2-7-3-10z"/><path class="l" d="M44 36l-6-8M56 36l6-8M16 44c1-14 10-24 20-28" fill="none"/>`,
+  // 16 bench lamp over a sleeping ant
+  `<path class="b" d="M22 70h30v6H22z"/><path class="c" d="M34 70h6V38l22-20 5 5-21 19v28z"/><path class="a" d="M56 14l18-8 20 26-30 14z"/><path class="c" d="M70 40l12-6c3 5 1 10-3 12s-8-1-9-6z"/><path class="l" d="M76 54l4 18M88 48l10 16M66 56l-6 14" fill="none"/>`,
+  // 17 lawn mower
+  `<path class="c" d="M4 10l5-4 28 38-5 4z"/><path class="a" d="M24 44c2-10 8-14 20-14h30c12 0 18 8 18 22v8H24z"/><path class="b" d="M46 14h26v16H46zM52 8h14v6H52z"/><circle class="c" cx="36" cy="62" r="13"/><circle class="c" cx="82" cy="64" r="11"/><circle class="b" cx="36" cy="62" r="5"/><circle class="b" cx="82" cy="64" r="4"/><path class="l" d="M50 19h18M50 24h18" fill="none"/>`,
+  // 18 lantern going down on a rope
+  `<path class="b" d="M8 4h84v8H8z"/><path class="l" d="M50 12v14" fill="none"/><path class="b" d="M38 30c0-6 24-6 24 0l6 8H32zM32 68h36v8H32z"/><path class="c" d="M36 38h28v30H36z"/><path class="a" d="M50 42c6 8 8 11 8 16a8 8 0 01-16 0c0-5 2-8 8-16z"/><path class="l" d="M36 38v30M64 38v30M10 14c4 10 2 18 6 28M90 14c-4 12 0 20-5 30" fill="none"/>`,
+  // 19 spore cap
+  `<path class="b" d="M42 46h16l5 30H37z"/><path class="a" d="M8 46C8 20 26 6 50 6s42 14 42 40c0 5-14 8-42 8S8 51 8 46z"/><circle class="c" cx="34" cy="24" r="6"/><circle class="c" cx="60" cy="18" r="5"/><circle class="c" cx="74" cy="34" r="7"/><circle class="c" cx="48" cy="38" r="6"/><circle class="c" cx="21" cy="40" r="4"/><path class="l" d="M20 64l-6-4M80 62l7-5M26 74l-9 1M75 73l9 1" fill="none"/>`,
+  // 20 sunrise over the hedge
+  `<path class="c" d="M50 14a28 28 0 0128 28v6H22v-6a28 28 0 0128-28z"/><path class="l" d="M50 8V1M27 17l-6-6M73 17l6-6M15 38H6M85 38h9" fill="none"/><path class="a" d="M4 76V54c0-8 10-12 15-6 3-9 16-9 19 0 4-8 18-8 22 0 4-9 17-9 20 0 6-5 16-1 16 7v21z"/><path class="b" d="M4 66h92v10H4z"/>`,
 ];
 
 /** Paint for finished parts: surfaces a, b, c. */
@@ -55,6 +65,11 @@ const PAINT: [string, string, string][] = [
   ['#8a5a36', '#2a211c', '#4a3020'],
   ['#c2a878', '#e8641b', '#55583f'],
   ['#7a5a42', '#2a211c', '#c4372c'],
+  ['#4f7a55', '#55606a', '#8f9aa0'],
+  ['#c4372c', '#55606a', '#2a2c26'],
+  ['#f2b92e', '#3a2c22', '#ead9a4'],
+  ['#4a3352', '#b9ad92', '#6fbf4a'],
+  ['#4f7a35', '#7a5a34', '#f2a02e'],
 ];
 
 /** `paint` shows the finished look; otherwise the part keeps the sprue's plastic. */

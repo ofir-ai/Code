@@ -17,7 +17,7 @@ const win = { time: 300, par: 400, unitsLost: 2 };
 describe('campaign progress', () => {
   it('starts with only mission 1 unlocked', () => {
     const p = createProgressStore(new FakeStorage());
-    expect(Array.from({ length: 15 }, (_, i) => p.isUnlocked(i + 1))).toEqual([true, ...Array(14).fill(false)]);
+    expect(Array.from({ length: MISSION_COUNT }, (_, i) => p.isUnlocked(i + 1))).toEqual([true, ...Array(MISSION_COUNT - 1).fill(false)]);
     expect(p.isUnlocked(0)).toBe(false);
     expect(p.isUnlocked(1.5)).toBe(false);
   });
@@ -115,7 +115,7 @@ describe('campaign progress', () => {
         settings: { difficulty: 'impossible', cameraSpeed: 'fast', edgeScroll: false },
       }),
     );
-    expect(d.unlocked).toBe(15);
+    expect(d.unlocked).toBe(MISSION_COUNT);
     expect(d.missions).toEqual({ 1: { completed: true, bestTime: null, medals: 3, attempts: 3 } });
     expect(d.campaignComplete).toBe(false);
     expect(d.settings).toEqual({ ...DEFAULT_SETTINGS, edgeScroll: false });

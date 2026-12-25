@@ -1,15 +1,17 @@
+import { SUPPORTS, SUPPORT_DEFS } from '../shared/catalog';
 import { TICK_SECONDS, type Faction } from '../shared/types';
-import { applyDamage, fireInPassing } from './combat';
-import { isPlayerSide, type SimUnit } from './entities';
+import { applyDamage, fireInPassing, slowDown } from './combat';
+import { isPlayerSide, isUp, type SimUnit } from './entities';
 import { settleSpot } from './formation';
 import { goPoint, halt } from './movement';
 import { seconds, type World } from './world';
 
-/** Mission mechanics: zones, stranded soldiers, convoys, rising water. */
+/** Mission mechanics: zones, stranded soldiers, convoys, sticker pads, the Queen, support calls, rising water. */
 
 const near: SimUnit[] = [];
 
-export const isFighter = (u: SimUnit): boolean => (u.faction === 'ants' ? u.type !== 'antWorker' : u.type !== 'worker' && u.type !== 'truck');
+/** Takes and contests ground. Nothing that only flies by does, and neither do working vehicles. */
+export const isFighter = (u: SimUnit): boolean => !u.def.civilian && !u.air;
 
 // --- zones ---------------------------------------------------------------------
 
@@ -19,7 +21,7 @@ export function updateZones(w: World): void {
   for (const z of w.zones.values()) {
     let player = 0, ants = 0;
     for (const u of w.near(z.x, z.y, z.radius, near)) {
-      if (u.stranded || !isFighter(u)) continue;
+      if (u.stranded || !isFighter(u) || !isUp(u)) continue;
       if (u.faction === 'ants') ants++;
       else if (isPlayerSide(u.faction)) player++;
     }
@@ -52,7 +54,7 @@ export function updateStranded(w: World): void {
   if (w.tick % 4) return;
   for (const u of w.unitList) {
     if (u.dead || !u.stranded) continue;
-    if (w.near(u.x, u.y, RESCUE_RANGE, near).some((v) => v.faction === 'player' && !v.stranded)) rescue(w, u);
+    if (w.near(u.x, u.y, RESCUE_RANGE, near).some((v) => v.faction === 'player' && !v.stranded && !v.air)) rescue(w, u);
   }
 }
 
@@ -135,7 +137,7 @@ function checkEscort(w: World, u: SimUnit): void {
   const c = u.convoy!;
   const escort = c.def.escortRadius ?? 7, danger = c.def.haltRadius ?? 5;
   let reason: 'noEscort' | 'enemies' | null = null;
-  if (danger > 0 && w.near(u.x, u.y, danger, near).some((v) => v.faction === 'ants' && v.spotted)) reason = 'enemies';
+  if (danger > 0 && w.near(u.x, u.y, danger, near).some((v) => v.faction === 'ants' && v.spotted && isUp(v))) reason = 'enemies';
   else if (escort > 0 && !w.near(u.x, u.y, escort, near).some((v) => v.faction === 'player' && isFighter(v) && !v.stranded)) reason = 'noEscort';
   if (reason) {
     c.clearSince = w.tick;
@@ -159,7 +161,7 @@ function checkEscort(w: World, u: SimUnit): void {
 /** Stop for ants on the road and for the truck in front. */
 function roadBlocked(w: World, u: SimUnit): boolean {
   for (const v of w.near(u.x, u.y, u.radius + 2.2, near)) {
-    if (v === u) continue;
+    if (v === u || v.air) continue;
     const dx = v.x - u.x, dy = v.y - u.y;
     const ahead = dx * Math.cos(u.facing) + dy * Math.sin(u.facing);
     const side = Math.abs(-dx * Math.sin(u.facing) + dy * Math.cos(u.facing));
@@ -183,6 +185,80 @@ function aheadOf(v: SimUnit, u: SimUnit): boolean {
 /** The end of the road is taken by a truck that got there first: park behind it. */
 function behindArrived(w: World, u: SimUnit): boolean {
   return w.near(u.x, u.y, u.radius + 2.2, near).some((v) => v !== u && v.convoy?.arrived && Math.hypot(v.x - u.x, v.y - u.y) < u.radius + v.radius + 0.9);
+}
+
+// --- sticker pads ------------------------------------------------------------------------
+
+const PAD_TICKS = 2;
+
+export function layPad(w: World, u: SimUnit, x: number, y: number): void {
+  const def = u.def.pads!;
+  const id = w.newId();
+  w.pads.set(id, { id, x, y, radius: def.radius, left: def.catches, max: def.catches, expires: def.life, slow: def.slow, caught: new Set(), until: w.tick + seconds(def.life) });
+  w.emit({ type: 'padPlaced', id, x, y });
+}
+
+/** Every ant gets stuck once per pad and takes a bit of the glue with it. */
+export function updatePads(w: World): void {
+  if (!w.pads.size || w.tick % PAD_TICKS) return;
+  for (const p of w.pads.values()) {
+    p.expires = Math.max(0, (p.until - w.tick) * TICK_SECONDS);
+    for (const v of w.near(p.x, p.y, p.radius, near)) {
+      if (v.faction !== 'ants' || v.air || p.caught.has(v.id) || p.left <= 0) continue;
+      p.caught.add(v.id);
+      p.left--;
+      slowDown(w, v, p.slow);
+    }
+    if (p.left > 0 && w.tick < p.until) continue;
+    w.pads.delete(p.id);
+    w.emit({ type: 'padSpent', id: p.id, x: p.x, y: p.y });
+  }
+}
+
+// --- the Ant Queen ---------------------------------------------------------------------------
+
+const AURA_TICKS = 5;
+const court: SimUnit[] = [];
+
+/** Every defender near her is tougher and meaner, until the player owns the entrance. */
+export function updateAuras(w: World): void {
+  if (w.tick % AURA_TICKS) return;
+  let any = false;
+  for (const u of w.unitList) {
+    if (u.dead || !u.aura) continue;
+    any = true;
+    const zone = u.aura.zone ? w.zones.get(u.aura.zone) : undefined;
+    if (zone?.owner === 'player') {
+      u.aura = null;
+      w.emit({ type: 'auraEnded', id: u.id, x: u.x, y: u.y });
+    }
+  }
+  if (!any) return;
+  for (const u of w.unitList) u.empowered = false;
+  for (const q of w.unitList) {
+    if (q.dead || !q.aura) continue;
+    const { radius, regen } = q.def.aura!;
+    for (const v of w.near(q.x, q.y, radius, court)) {
+      if (v.faction !== q.faction || v === q) continue;
+      v.empowered = true;
+      if (v.hp < v.maxHp) v.hp = Math.min(v.maxHp, v.hp + regen * AURA_TICKS * TICK_SECONDS);
+    }
+  }
+}
+
+// --- support calls -----------------------------------------------------------------------------
+
+export function updateSupport(w: World): void {
+  for (const id of SUPPORTS) if (w.state.support[id] > 0) w.state.support[id] = Math.max(0, w.state.support[id] - TICK_SECONDS);
+  if (!w.deliveries.length) return;
+  for (const d of w.deliveries) {
+    if (d.tick > w.tick) continue;
+    const def = SUPPORT_DEFS[d.support];
+    w.state.economy.plastic += def.plastic ?? 0;
+    if (def.reveal) w.reveals.push({ x: d.x, y: d.y, radius: def.reveal.radius, until: w.tick + seconds(def.reveal.seconds), light: true });
+    w.emit({ type: 'supportArrived', support: d.support, x: d.x, y: d.y });
+  }
+  w.deliveries = w.deliveries.filter((d) => d.tick > w.tick);
 }
 
 // --- water --------------------------------------------------------------------------------
@@ -266,7 +342,7 @@ export class Water {
 
   private soak(dt: number): void {
     const { w } = this;
-    for (const u of w.unitList) if (!u.dead && w.nav.flooded[w.nav.tileAt(u.x, u.y)]) applyDamage(w, u, UNIT_DROWN * dt);
+    for (const u of w.unitList) if (!u.dead && !u.air && w.nav.flooded[w.nav.tileAt(u.x, u.y)]) applyDamage(w, u, UNIT_DROWN * dt);
     for (const b of w.buildingList) if (!b.dead && b.flooded) applyDamage(w, b, b.maxHp * BUILDING_SOAK * dt);
   }
 }

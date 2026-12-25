@@ -8,10 +8,10 @@ import { at, prop, props, strew, wall } from './kit';
 export const mission15: MissionDef = {
   id: 15,
   title: 'The Nest Gate',
-  focus: 'Final assault',
+  focus: 'Assault',
   briefing: {
     situation:
-      'One gate left. It sits against the shed wall, wide, dark and busy. If we take it and hold it long enough for Sergeant Sprue to do his work, the colony has nowhere left to come from.',
+      'One gate left on the lawn. It sits against the shed wall, wide, dark and busy, and the Ant Queen herself has come up to guard it. If we take it and hold it long enough for Sergeant Sprue to do his work, the colony has nowhere left to come from.',
     orders: [
       'Build a combined force: sixteen combat units, two of them Windup Tanks.',
       'Capture the nest gate.',
@@ -19,13 +19,14 @@ export const mission15: MissionDef = {
       'Do not lose the Command Post.',
     ],
     advice: [
+      'Every ant near the Queen bites harder and heals. She leaves once the gate is ours, so take the gate, not the Queen.',
       'Two side entrances feed the gate. Closing them first makes the last stand a lot quieter.',
-      'Tanks in front, Lobbers and Patchers behind, rifles on the sides.',
+      'Tanks in front, Foam Mortars and Patchers behind, rifles on the sides.',
       'The colony will strike at your base while you are away. Leave it something to bite on.',
     ],
   },
   debrief:
-    'The gate is shut. Sergeant Sprue used all the glue we had and signed it. For the first time since the sandbox, the lawn is quiet.',
+    'The gate is shut. Sergeant Sprue used all the glue we had and signed it. For the first time since the sandbox, the lawn is quiet. Quiet enough to hear that something on the other side is knocking.',
   map: {
     width: 126,
     height: 102,
@@ -81,14 +82,16 @@ export const mission15: MissionDef = {
     ],
   },
   rules: {
-    buildings: ['hq', 'depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper', 'lightpost'],
-    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank'],
+    buildings: ['hq', 'depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper', 'lightpost', 'tower', 'bunker'],
+    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'tank', 'scrapHauler', 'dozer', 'buggy', 'halftrack', 'helicopter', 'mortar', 'stickerLayer', 'popbot'],
+    upgrades: ['annex', 'mast', 'locker', 'gearworks', 'arcCoil', 'skyZapper'],
+    support: ['airmail', 'flare'],
     unitCap: 70,
     lighting: 'dusk',
   },
   start: {
-    plastic: 600,
-    power: 80,
+    plastic: 700,
+    power: 120,
     camera: at(20, 80),
     units: [
       { unit: 'worker', x: 21, y: 86, count: 6 },
@@ -102,11 +105,14 @@ export const mission15: MissionDef = {
       // At the gate.
       { unit: 'antSoldier', x: 94, y: 27, count: 9, guard: { radius: 9 } },
       { unit: 'antSpitter', x: 100, y: 22, count: 4, guard: { radius: 9 } },
-      { unit: 'antMajor', x: 97, y: 24, count: 2, guard: { radius: 9 } },
+      { unit: 'antMajor', x: 97, y: 24, guard: { radius: 9 } },
+      { unit: 'antGuard', x: 95, y: 21, guard: { radius: 4 }, facing: 2.4 },
+      { unit: 'antGuard', x: 99, y: 29, guard: { radius: 4 }, facing: 2.4 },
+      { unit: 'antQueen', x: 104.5, y: 18.5, tag: 'queen', auraUntilZone: 'gate', facing: 2.4 },
     ],
     buildings: [
-      { building: 'hq', tx: 18, ty: 79 },
-      { building: 'barracks', tx: 11, ty: 80 },
+      { building: 'hq', tx: 18, ty: 79, upgrades: ['annex'] },
+      { building: 'barracks', tx: 11, ty: 80, upgrades: ['locker'] },
       { building: 'power', tx: 18, ty: 75 },
       { building: 'nest', tx: 105, ty: 10, tag: 'nest' },
       { building: 'burrow', tx: 44, ty: 11, tag: 'mulch-door' },
@@ -130,21 +136,22 @@ export const mission15: MissionDef = {
     garrison: { antSoldier: 3, antSpitter: 1 },
     scoutInterval: 110,
     scoutRoutes: [[at(94, 30), at(70, 46), at(40, 60)], [at(46, 20), at(48, 36), at(40, 60)]],
-    raids: { firstAt: 160, interval: 100, size: 4, growth: 0.8, maxSize: 10, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
+    raids: { firstAt: 160, interval: 100, size: 4, growth: 0.8, maxSize: 10, mix: ['antSoldier', 'antSoldier', 'antSpitter', 'antWinged'] },
     waves: [
       { id: 'base-1', label: 'Attack on the base', at: 260, warning: 30, major: true, from: at(92, 32), units: { antSoldier: 9, antSpitter: 3 }, via: [at(70, 46), at(40, 60)], target: 'hq' },
       { id: 'base-2', label: 'Attack on the base', at: 440, warning: 30, major: true, from: at(92, 32), units: { antSoldier: 11, antSpitter: 3, antMajor: 1 }, via: [at(70, 46), at(40, 60)], target: 'hq', repeat: { every: 190, growth: 1.12, times: 8 } },
+      { id: 'under', label: 'Tunneler near the base', at: 350, warning: 25, from: at(47, 17), units: { antTunneler: 1, antSoldier: 6 }, target: 'hq', tunnel: { dig: at(42, 56), exits: [at(25, 87), at(35, 86), at(8, 71)] } },
       { id: 'gate-1', label: 'Counterattack at the gate', warning: 15, from: at(107, 18), units: { antSoldier: 8, antSpitter: 2 }, target: at(98, 24) },
       { id: 'gate-2', label: 'Counterattack from the mulch', warning: 20, from: at(47, 17), units: { antSoldier: 9, antSpitter: 3 }, target: at(94, 26), requiresTag: 'mulch-door' },
       { id: 'gate-3', label: 'Counterattack from the stones', warning: 20, from: at(103, 68), units: { antSoldier: 9, antSpitter: 3 }, target: at(96, 28), requiresTag: 'stone-door' },
-      { id: 'gate-4', label: 'The last of them', warning: 25, major: true, from: at(107, 18), units: { antSoldier: 12, antSpitter: 4, antMajor: 2 }, target: at(98, 24) },
+      { id: 'gate-4', label: 'The last of them', warning: 25, major: true, from: at(107, 18), units: { antSoldier: 12, antSpitter: 4, antMajor: 1, antWinged: 5 }, target: at(98, 24) },
       { id: 'home-last', label: 'Strike at the base', warning: 25, from: at(4, 30), units: { antSoldier: 9, antSpitter: 2 }, target: 'hq' },
     ],
   },
   objectives: [
     { id: 'army', kind: 'train', unit: 'combat', count: 16, text: 'Train sixteen combat units', hint: 'Lobbers, Sprayers and Patchers make the rifles worth twice as much.' },
     { id: 'tanks', kind: 'train', unit: 'tank', count: 2, text: 'Assemble two Windup Tanks', hint: 'Workshop first. A second Battery Station pays for itself quickly.' },
-    { id: 'capture', kind: 'capture', zones: ['gate'], text: 'Capture the nest gate', after: ['army', 'tanks'], hint: 'Follow the road north-east. Go in with everything, all at once.' },
+    { id: 'capture', kind: 'capture', zones: ['gate'], text: 'Capture the nest gate', after: ['army', 'tanks'], hint: 'Follow the road north-east. The Queen strengthens every ant around her until the gate is yours, so go in with everything at once.' },
     { id: 'hold', kind: 'hold', zones: ['gate'], seconds: 150, text: 'Hold the gate while it is sealed', after: ['capture'], hint: 'Stay inside the circle. The clock stops whenever the ants take it back.' },
     { id: 'mulch', kind: 'destroy', tag: 'mulch-door', count: 1, optional: true, text: 'Close the entrance in the mulch, north' },
     { id: 'stones', kind: 'destroy', tag: 'stone-door', count: 1, optional: true, text: 'Close the entrance on the stone path, east' },
@@ -154,13 +161,14 @@ export const mission15: MissionDef = {
     { id: 'hello', when: { kind: 'time', at: 2 }, do: [{ kind: 'message', speaker: 'command', text: 'Fourteen missions ago we had one Command Post and a bucket. Look at us now. Build me an army, and let us finish this.' }] },
     { id: 'doors', when: { kind: 'time', at: 16 }, do: [{ kind: 'message', speaker: 'scout', text: 'Two side entrances left: one in the mulch to the north, one on the stone path to the east. They will feed the gate if we leave them open.' }] },
     { id: 'ready', when: { kind: 'all', of: [{ kind: 'objective', id: 'army' }, { kind: 'objective', id: 'tanks' }] }, do: [{ kind: 'reveal', x: 98, y: 24, radius: 9, seconds: 40 }, { kind: 'ping', x: 98, y: 24 }, { kind: 'message', speaker: 'command', text: 'That is an army. The gate is at the shed wall. Take everyone, but leave the lights on at home.' }] },
+    { id: 'queen', when: { kind: 'time', at: 34 }, do: [{ kind: 'message', speaker: 'scout', text: 'There is something very large at the gate, and everything around it stands up straighter. I think that is the Queen.' }] },
     { id: 'mulch-closed', when: { kind: 'destroyed', tag: 'mulch-door' }, do: [{ kind: 'grant', plastic: 200 }, { kind: 'message', speaker: 'engineer', text: 'Mulch entrance closed. One less thing to sweep.', tone: 'success' }] },
     { id: 'stone-closed', when: { kind: 'destroyed', tag: 'stone-door' }, do: [{ kind: 'grant', plastic: 200 }, { kind: 'message', speaker: 'engineer', text: 'Stone path entrance closed. That one had carpet.', tone: 'success' }] },
     {
       id: 'taken', when: { kind: 'objective', id: 'capture', delay: 1 },
       do: [
         { kind: 'startWave', wave: 'gate-1' },
-        { kind: 'message', speaker: 'engineer', text: 'We have the gate! Glue is out, give me two and a half minutes. And please keep them off my hands, they are sticky.', tone: 'success' },
+        { kind: 'message', speaker: 'engineer', text: 'We have the gate, and Her Majesty is going downstairs! Glue is out, give me two and a half minutes. And please keep them off my hands, they are sticky.', tone: 'success' },
       ],
     },
     { id: 'taken-2', when: { kind: 'objective', id: 'capture', delay: 30 }, do: [{ kind: 'startWave', wave: 'gate-2' }, { kind: 'startWave', wave: 'gate-3' }, { kind: 'message', speaker: 'scout', text: 'If those side entrances are still open, you will meet everyone who lives there in about half a minute.', tone: 'warning' }] },
@@ -168,6 +176,7 @@ export const mission15: MissionDef = {
     { id: 'taken-4', when: { kind: 'objective', id: 'capture', delay: 80 }, do: [{ kind: 'startWave', wave: 'gate-4' }, { kind: 'message', speaker: 'command', text: 'This is the last of them. All of them. Hold that gate!', tone: 'warning' }, { kind: 'ping', x: 104, y: 20, tone: 'warning' }] },
   ],
   tips: [
+    { id: 'under', text: 'Moving soil near your base means a Tunneler. The exit can be shot down or filled in with a Toy Dozer.', when: { kind: 'time', at: 330 }, until: { kind: 'seconds', seconds: 16 } },
     { id: 'home', text: 'Two or three Cap Gun Nests and a Zapper at home let the whole army march.', keys: ['B', 'G'], when: { kind: 'time', at: 30 }, until: { kind: 'seconds', seconds: 14 } },
   ],
   parTime: 900,

@@ -61,7 +61,7 @@ export const PLANS: Record<number, Plan> = {
     let crossed = false;
     return () => {
       const ready = p.army().length >= 9;
-      if (p.done('clear')) p.wishes = [{ type: 'barracks' }, { type: 'depot', near: at(62, 41), radius: 7, workers: 3 }, { type: 'gunnest', near: at(70, 32), radius: 6 }];
+      if (p.done('clear')) p.wishes = [{ type: 'barracks' }, { type: 'depot', near: at(62, 41), radius: 7, workers: 3 }, { type: 'gunnest', near: at(70, 32), radius: 6 }, { type: 'tower', near: at(72, 28), radius: 5 }];
       p.runBase();
       if (p.done('depot') && p.every(5)) {
         // Shift most Haulers to the castle.
@@ -71,6 +71,12 @@ export const PLANS: Record<number, Plan> = {
         if (castle && far.length < 5 && home.length > 2) p.session.issue({ type: 'gather', units: home.slice(0, 5 - far.length).map((w) => w.id), node: castle.id });
       }
       crossed ||= ready;
+      if (p.thorough && p.done('depot') && !p.done('burrow') && p.army().length >= 12) {
+        const door = p.antBuildings().find((b) => b.type === 'burrow');
+        const guards = p.threat(at(79, 13), 9);
+        if (guards || !door) return p.send('main', guards ?? at(78, 16));
+        return p.attack('main', door.id);
+      }
       const home = p.threat(at(12, 36), 14);
       if (!crossed) p.guard('main', at(24, 30), at(14, 36), 16);
       else if (home && p.done('depot')) p.send('main', home);
@@ -101,6 +107,9 @@ export const PLANS: Record<number, Plan> = {
     p.wishes = [
       { type: 'gunnest', near: at(26.5, 44), radius: 5 },
       { type: 'gunnest', near: at(55.5, 44), radius: 5 },
+      { upgrade: 'locker' },
+      { type: 'tower', near: at(26.5, 33), radius: 5 },
+      { type: 'tower', near: at(55.5, 33), radius: 5 },
       { type: 'depot', near: at(46, 68), radius: 8 },
       { type: 'gunnest', near: at(30, 44), radius: 7, count: 2 },
       { type: 'gunnest', near: at(52, 44), radius: 7, count: 2 },
@@ -127,11 +136,16 @@ export const PLANS: Record<number, Plan> = {
   6: (p) => {
     p.workerGoal = 9;
     p.mix = { trooper: 3, medic: 0.6, lobber: 0.8, tank: 4 };
-    p.wishes = [{ type: 'power' }, { type: 'workshop', radius: 14, workers: 3 }, { type: 'depot', near: at(20, 52), radius: 6 }, { type: 'power', count: 2 }];
+    p.wishes = [{ type: 'power' }, { type: 'workshop', radius: 14, workers: 3 }, { type: 'depot', near: at(20, 52), radius: 6 }, { type: 'power', count: 2 }, { upgrade: 'locker' }];
+    p.dozerGoal = 0;
     return () => {
+      if (p.buildings('workshop').length) p.dozerGoal = 1;
       p.runBase(2);
       const tanks = p.own('tank');
       const mounds = p.antBuildings().filter((b) => b.type === 'mound');
+      const dozer = p.own('dozer')[0];
+      // The dozer shovels while the tank keeps the far side busy.
+      if (dozer && tanks.length && !p.done('mounds') && mounds.length && p.at('main', at(40, 34)) && !dozer.orders.some((o) => o.kind === 'clear')) p.session.issue({ type: 'clear', units: [dozer.id], target: mounds[0].id });
       if (!tanks.length || (!p.done('mounds') && p.army().length < 8)) p.guard('main', at(18, 38), at(14, 46), 18);
       else if (!p.done('mounds')) {
         if (p.fighting('main')) p.send('main', p.threat(tanks[0], 12) ?? at(39, 34.5));
@@ -145,6 +159,7 @@ export const PLANS: Record<number, Plan> = {
     p.workerGoal = 6;
     p.mix = { trooper: 3, scout: 1.5, medic: 0.6 };
     // Lookout points on the trails, about ten tiles short of each landmark.
+    p.scrapGoal = 1;
     const sites = [at(18, 51), at(26, 17), at(86, 28), at(78, 49), at(49, 36)];
     const seen: Vec2[] = [];
     const looked = new Set<number>();
@@ -152,7 +167,10 @@ export const PLANS: Record<number, Plan> = {
     return () => {
       const scouts = p.own('scout');
       p.mix = scouts.length >= 2 ? { trooper: 3, medic: 0.6 } : { trooper: 3, scout: 1.5, medic: 0.6 };
-      if (p.army().length > 12) p.wishes = [{ type: 'gunnest', near: at(48, 58), radius: 6 }];
+      const can = at(46, 26);
+      const salvaging = p.thorough && !p.done('salvage') && p.army().length >= 12;
+      if (salvaging && p.at('main', can, 6) && !p.threat(can, 12)) p.wishes = [{ type: 'depot', near: at(47, 24), radius: 5, workers: 2 }];
+      else if (p.army().length > 12) p.wishes = [{ type: 'gunnest', near: at(48, 58), radius: 6 }];
       p.runBase();
       p.assign('eyes', scouts);
       if (scouts.length && looked.size < sites.length) {
@@ -167,6 +185,18 @@ export const PLANS: Record<number, Plan> = {
       } else p.send('eyes', at(48, 62), 'move');
       // Someone is still out there: go round again.
       if (looked.size === sites.length && !p.done('find') && !p.strandedInSight().length && p.every(15)) looked.clear();
+      if (salvaging) {
+        // First the wreck at the watering can, then the search.
+        const main = p.squad('main');
+        const wreck = p.nodes('plastic').find((n) => dist(n, can) < 6);
+        p.send('main', p.threat(can, 12) ?? p.threat(centre(main), 9) ?? can);
+        if (p.at('main', can, 6) && !p.threat(can, 12) && wreck) {
+          const depot = p.buildings('depot').some((b) => b.complete && dist(b, can) < 7);
+          const haulers = [...p.own('scrapHauler'), ...p.workers().filter((w) => dist(w, can) < 9)];
+          if (depot && p.every(3)) for (const h of haulers) if (!['gathering', 'returning'].includes(h.activity) || (h.type === 'scrapHauler' && !h.carrying && dist(h, can) > 12)) p.session.issue({ type: 'gather', units: [h.id], node: wreck.id });
+        }
+        return;
+      }
       const visible = p.strandedInSight();
       for (const u of visible) if (!seen.some((s) => dist(s, u) < 6)) seen.push({ x: u.x, y: u.y });
       const waiting = p.objective('find').markers;
@@ -191,7 +221,8 @@ export const PLANS: Record<number, Plan> = {
       const settled = p.buildings('hq').some((b) => dist(b, ridge) < 14 && b.complete);
       if (settled) {
         p.reserve = 0;
-        p.wishes = [{ type: 'barracks', near: at(74, 17), radius: 9 }, { type: 'gunnest', near: at(78, 28), radius: 6 }];
+        p.scrapGoal = 1;
+        p.wishes = [{ type: 'barracks', near: at(74, 17), radius: 9 }, { upgrade: 'annex' }, { type: 'bunker', near: at(78, 27), radius: 6, workers: 4 }, { type: 'gunnest', near: at(74, 25), radius: 6 }];
       } else if (p.squad('main').some((u) => dist(u, ridge) < 10) && !p.ants(ridge, 12).length) p.wishes = [{ type: 'hq', near: at(77, 19), radius: 9, workers: 5 }];
       const camp = p.hq();
       if (settled || p.time < 45) p.runBase();
@@ -215,14 +246,21 @@ export const PLANS: Record<number, Plan> = {
       { id: 'eggshell', post: at(48, 11), nest: at(53, 14) },
       { id: 'apple', post: at(86, 54), nest: at(90, 62) },
     ];
+    const amber = at(66, 77);
     return () => {
       const held = sites.filter((s) => p.zone(s.id).owner === 'player');
       p.wishes = [
         { type: 'power' },
+        { upgrade: 'locker' as const },
         ...held.map((s) => ({ type: 'gunnest' as const, near: s.nest, radius: 6 })),
         { type: 'depot', near: at(56, 59), radius: 6 },
       ];
       p.runBase();
+      // A few soldiers keep the neighbours' crumbs safe.
+      const guarding = p.objective('amber').status === 'active' && p.time > 70;
+      if (guarding && p.squad('amber').length < 5 && p.squad('main').length > 6) p.detach('main', 'amber', 1, 'trooper');
+      if (guarding) p.guard('amber', amber, amber, 14);
+      else if (p.squad('amber').length) p.assign('main', p.squad('amber'));
       for (const s of held) if (!p.squad(s.id).length && p.squad('main').length > 9) p.detach('main', s.id, 4);
       for (const s of sites) {
         if (p.squad(s.id).length) p.guard(s.id, s.post, s.post, 12);
@@ -260,7 +298,7 @@ export const PLANS: Record<number, Plan> = {
   // Planter Pass: gather an army, take both gaps, hold them until the column is home.
   11: (p) => {
     p.workerGoal = 10;
-    p.mix = { trooper: 3, medic: 0.6, lobber: 1.2, sprayer: 1, tank: 2 };
+    p.mix = { trooper: 3, medic: 0.6, lobber: 1.2, sprayer: 1, tank: 1.5, halftrack: 1.2, buggy: 0.5 };
     return () => {
       const south = p.zone('south').owner === 'player';
       const north = p.zone('north').owner === 'player';
@@ -269,6 +307,8 @@ export const PLANS: Record<number, Plan> = {
         ...(south ? [{ type: 'gunnest' as const, near: at(24, 54), radius: 6 }] : []),
         { type: 'depot', near: at(61, 85), radius: 6 },
         { type: 'workshop', radius: 14, workers: 3 },
+        { upgrade: 'annex' as const },
+        ...(south ? [{ type: 'bunker' as const, near: at(27, 54), radius: 5 }] : []),
         ...(south ? [{ type: 'zapper' as const, near: at(31, 54), radius: 6 }] : []),
         ...(north ? [{ type: 'gunnest' as const, near: at(71, 37), radius: 6 }] : []),
       ];
@@ -292,16 +332,19 @@ export const PLANS: Record<number, Plan> = {
   // Backyard After Dark: four lights, a ring of guns, two patrols and a reserve.
   12: (p) => {
     p.workerGoal = 9;
-    p.mix = { trooper: 3, medic: 0.6, lobber: 1, sprayer: 1.2, tank: 1.5 };
+    p.mix = { trooper: 3, medic: 0.6, lobber: 1, sprayer: 1.2, tank: 1, halftrack: 1.2 };
     const lights = [at(43, 30), at(56, 44), at(43, 58), at(29, 46)];
     p.wishes = [
       ...lights.map((near) => ({ type: 'lightpost' as const, near, radius: 5, workers: 1 })),
       { type: 'gunnest', near: at(43, 34), radius: 6 },
+      { type: 'zapper', near: at(43, 53), radius: 5 },
+      { upgrade: 'mast' },
+      { upgrade: 'skyZapper' },
       { type: 'power', count: 2 },
       { type: 'gunnest', near: at(53, 44), radius: 5 },
       { type: 'gunnest', near: at(33, 48), radius: 5 },
-      { type: 'zapper', near: at(43, 54), radius: 5 },
       { type: 'workshop', radius: 14, workers: 3 },
+      { type: 'zapper', near: at(43, 34), radius: 7 },
     ];
     return () => {
       p.runBase();
@@ -320,12 +363,13 @@ export const PLANS: Record<number, Plan> = {
   // The Anthill: guns at home, then one door after the other around the hill.
   13: (p) => {
     p.workerGoal = 11;
-    p.mix = { trooper: 3, medic: 0.8, lobber: 1.4, sprayer: 1, tank: 2.5 };
+    p.mix = { trooper: 3, medic: 0.8, lobber: 1, sprayer: 1, tank: 2, mortar: 1.6, helicopter: 0.5, buggy: 0.4 };
     p.wishes = [
       { type: 'gunnest', near: at(44, 76), radius: 6 },
       { type: 'gunnest', near: at(62, 77), radius: 6 },
       { type: 'workshop', radius: 14, workers: 3 },
       { type: 'power', count: 2 },
+      { upgrade: 'gearworks' },
       { type: 'zapper', near: at(52, 75), radius: 6 },
       { type: 'depot', near: at(60, 91), radius: 6 },
     ];
@@ -337,6 +381,9 @@ export const PLANS: Record<number, Plan> = {
     ];
     return () => {
       p.runBase(1);
+      const look = p.objective('look');
+      if (p.thorough && look.status === 'active' && p.squad('air').length) p.send('air', at(56, 44), 'move', 1);
+      else p.flyAlong('main');
       const door = doors.find((d) => !p.done(d.id));
       const threat = p.threat(home, 20);
       if (!door) return p.guard('main', home, home, 20);
@@ -355,8 +402,9 @@ export const PLANS: Record<number, Plan> = {
   // The Long Siege: a small home guard behind guns, everyone else to the terrace.
   14: (p) => {
     p.workerGoal = 12;
-    p.mix = { trooper: 3, medic: 0.8, lobber: 1.6, sprayer: 1, tank: 1.5 };
+    p.mix = { trooper: 3, medic: 0.8, lobber: 1.6, sprayer: 1, tank: 1, halftrack: 1, popbot: 0.6 };
     p.recruitTo = 'forward';
+    p.dozerGoal = 1;
     p.wishes = [
       { type: 'gunnest', near: at(16, 27), radius: 6 },
       { type: 'gunnest', near: at(97, 35), radius: 5, count: 2 },
@@ -379,8 +427,9 @@ export const PLANS: Record<number, Plan> = {
         const near = p.squad('forward').filter((u) => u.x < 40);
         if (near.length) p.assign('home', near.slice(0, 1));
       }
-      p.guard('home', yard, at(16, 37), 19);
-      p.guard('forward', terrace, at(94, 38), 17);
+      p.layPads([at(104, 41), at(94, 25), at(107, 42), at(94, 22)]);
+      if (!p.plugTunnels('home')) p.guard('home', yard, at(16, 37), 19);
+      if (!p.plugTunnels('forward')) p.guard('forward', terrace, at(94, 38), 17);
     };
   },
 
@@ -388,7 +437,7 @@ export const PLANS: Record<number, Plan> = {
   15: (p) => {
     p.workerGoal = 14;
     p.armyGoal = 52;
-    p.mix = { trooper: 3, medic: 0.8, lobber: 1.5, sprayer: 1.2, tank: 2.5 };
+    p.mix = { trooper: 3, medic: 0.8, lobber: 1.2, sprayer: 1.2, tank: 2, halftrack: 1, mortar: 1, buggy: 0.4 };
     p.wishes = [
       { type: 'gunnest', near: at(28, 70), radius: 6 },
       { type: 'workshop', radius: 14, workers: 3 },
@@ -396,8 +445,11 @@ export const PLANS: Record<number, Plan> = {
       { type: 'power', count: 2 },
       { type: 'zapper', near: at(26, 72), radius: 7 },
       { type: 'depot', near: at(33, 81), radius: 6 },
+      { upgrade: 'gearworks' },
       { type: 'gunnest', near: at(33, 74), radius: 6 },
       { type: 'barracks', count: 2 },
+      { upgrade: 'mast' },
+      { type: 'bunker', near: at(25, 70), radius: 8 },
     ];
     const yard = at(28, 72);
     const gate = at(98, 24);
@@ -411,10 +463,236 @@ export const PLANS: Record<number, Plan> = {
         p.detach('main', 'home', 4, 'trooper');
       }
       if (marching && size < 9) marching = false;
-      p.guard('home', yard, at(22, 78), 20);
-      if (!marching) return p.guard('main', yard, at(24, 76), 22);
+      if (!p.plugTunnels('home')) p.guard('home', yard, at(22, 78), 20);
+      if (!marching) return p.plugTunnels('main') ? undefined : p.guard('main', yard, at(24, 76), 22);
+      if (p.thorough) {
+        // Close both side doors on the way.
+        const doors = [
+          { id: 'mulch', path: [at(46, 56), at(48, 36), at(48, 22)], spot: at(47, 15) },
+          { id: 'stones', path: [at(50, 58), at(84, 60), at(98, 72)], spot: at(103, 73) },
+        ];
+        const door = doors.find((d) => !p.done(d.id));
+        if (door) {
+          if (!p.march('main', door.path, { rest: 0.6 })) return;
+          const b = p.antBuildings().find((x) => dist(x, door.spot) < 8);
+          const near = p.threat(door.spot, 10);
+          return b && !near ? p.attack('main', b.id) : p.send('main', near ?? door.spot);
+        }
+      }
       if (!p.march('main', [at(46, 56), at(66, 47), at(84, 35)], { rest: 0.75 })) return;
       p.send('main', p.threat(gate, 11) ?? gate);
+    };
+  },
+
+  // Do Not Wake Them: tiptoe from pair to pair, pull the chain, run.
+  16: (p) => {
+    const rounds = [
+      { who: at(5, 17), path: [at(9, 54), at(9, 44), at(10, 36), at(11, 28), at(11, 21), at(7, 18)] },
+      { who: at(68, 60), path: [at(11, 22), at(11, 28), at(10, 36), at(9, 44), at(10, 56), at(24, 59), at(36, 59), at(48, 60), at(60, 61), at(67, 61)] },
+      { who: at(95, 36), path: [at(74, 60), at(83, 60), at(84, 53), at(86, 47), at(91, 42), at(94, 38)] },
+    ];
+    let round = 0;
+    let quiet = 0;
+    return () => {
+      p.runField();
+      if (p.done('lamp')) {
+        // Down to the gap between the shelves, wait for the tanks, then home together.
+        if (!p.march('main', [at(84, 17), at(88, 26), at(89, 40), at(85, 48), at(82, 59)], { key: 'gap', mode: 'move', share: 0.5 })) return;
+        const c = centre(p.squad('main'));
+        const near = p.threat(c, 9);
+        if (near) quiet = p.time;
+        if (p.time - quiet < 5) return p.send('main', near ?? c);
+        return void p.march('main', [at(60, 60), at(38, 60), at(20, 60), at(8, 61)], { key: 'home', share: 0.6 });
+      }
+      const awake = p.threat(centre(p.squad('main')), 8);
+      if (awake) return p.send('main', awake);
+      if (round < rounds.length) {
+        if (p.march('main', rounds[round].path, { key: `r${round}`, mode: 'move' })) round++;
+        return;
+      }
+      p.march('main', [at(92, 30), at(88, 25), at(84, 17), at(83, 12)], { key: 'lamp', mode: 'move' });
+    };
+  },
+
+  // Mowing Day: Skaters fetch the lookouts, guns along the patio do the rest.
+  17: (p) => {
+    p.workerGoal = 10;
+    p.scrapGoal = 2;
+    p.mix = { trooper: 3, medic: 0.6, lobber: 1.2, sprayer: 1.4, tank: 1.4, halftrack: 1 };
+    p.wishes = [
+      { type: 'gunnest', near: at(50, 63), radius: 5 },
+      { type: 'gunnest', near: at(60, 63), radius: 5 },
+      { type: 'workshop', near: at(70, 74), radius: 12, workers: 3 },
+      { type: 'zapper', near: at(55, 63), radius: 5 },
+      { type: 'gunnest', near: at(38, 64), radius: 6 },
+      { type: 'gunnest', near: at(72, 64), radius: 6 },
+      { type: 'zapper', near: at(44, 64), radius: 7 },
+      { type: 'barracks', count: 2 },
+    ];
+    // The near camps first; the far one only when there is time for it.
+    const camps = [
+      { path: [at(34, 52), at(24, 38), at(20, 23)], before: 262 },
+      { path: [at(78, 52), at(88, 42), at(90, 33)], before: 378 },
+    ];
+    const step = at(54, 65);
+    let camp = 0;
+    return () => {
+      p.runBase(1);
+      const due = p.state.hazards.find((h) => h.phase === 'warning' || h.phase === 'running');
+      const clear = (y: number) => !due || Math.abs(y - due.path[0].y) > 8 || due.eta > 14;
+      // Whoever was set free walks home at once.
+      const saved = p.army().filter((u) => u.tag === 'lookouts');
+      if (saved.length) p.assign('saved', saved);
+      p.send('saved', at(54, 67), 'move');
+      if (due && p.every(2)) {
+        const lane = due.path[0].y;
+        const caught = p.gatherers().filter((u) => Math.abs(u.y - lane) < 7.5 && due.eta < 12);
+        if (caught.length) p.session.issue({ type: 'move', units: caught.map((u) => u.id), x: 54, y: 67 });
+      }
+      const c = camps[camp];
+      if (c && p.time > c.before - 25) camp++;
+      else if (c) {
+        if (!p.squad('party').length && p.squad('main').length >= 9) p.detach('main', 'party', 9);
+        const party = p.squad('party');
+        const middle = party.length ? centre(party) : at(0, 0);
+        if (party.length && !clear(middle.y)) p.send('party', at(middle.x, due!.path[0].y + 12), 'move');
+        else if (party.length && p.march('party', c.path, { key: `camp${camp}` })) {
+          const lost = p.strandedInSight().find((u) => dist(u, middle) < 14);
+          if (lost) p.send('party', lost, 'move', 1);
+          else camp++;
+        }
+      }
+      if (!c && p.squad('party').length) p.assign('main', p.squad('party'));
+      p.guard('main', step, at(54, 72), due && due.path[0].y > 45 ? 14 : 18);
+    };
+  },
+
+  // The Dark Below: down past both larders, one look, then out by the short way.
+  18: (p) => {
+    const down = [at(12, 66), at(16, 55), at(27, 48), at(40, 50), at(52, 46.4), at(62, 55), at(74, 65), at(83, 69)];
+    const deep = [at(74, 65), at(62, 55), at(52, 47), at(56, 34), at(58, 20), at(70, 20), at(84, 20)];
+    const home = [at(70, 20), at(58, 18), at(56, 34), at(53, 46), at(62, 55), at(74, 65), at(80, 69), at(66, 76), at(48, 78), at(30, 82), at(13, 79)];
+    let cleared = false;
+    return () => {
+      p.runField();
+      const dozer = p.own('dozer')[0];
+      if (dozer && !p.squad('dig').length) p.assign('dig', [dozer]);
+      const mound = [...p.state.buildings.values()].find((b) => b.tag === 'shortcut');
+      if (dozer && mound && p.every(2) && dozer.activity !== 'clearing' && !dozer.orders.some((o) => o.kind === 'clear')) p.session.issue({ type: 'clear', units: [dozer.id], target: mound.id });
+      if (!mound) cleared = true;
+      if (p.done('deep') && !p.done('sketch')) return;
+      if (p.done('sketch')) {
+        const c = centre(p.squad('main'));
+        if (p.ants(c, 6).length > 2) return p.send('main', p.threat(c, 6) ?? c);
+        return void p.march('main', cleared ? home : [...deep].reverse().slice(1, 5).concat([at(40, 50), at(28, 48), at(16, 55), at(12, 66), at(13, 79)]), { key: 'home', mode: 'move', share: 0.5 });
+      }
+      if (dozer && p.every(3) && !mound) p.send('dig', at(16, 78), 'move');
+      if (!p.done('prisoners')) return void p.march('main', down, { key: 'down', rest: 0.8 });
+      p.march('main', deep, { key: 'deep', rest: 0.85 });
+    };
+  },
+
+  // The Quiet Colony: lamps at home, then a lamp next to every cap.
+  19: (p) => {
+    p.workerGoal = 10;
+    p.dozerGoal = 1;
+    p.mix = { trooper: 2.4, sprayer: 2.4, medic: 0.8, lobber: 1.6, tank: 1, mortar: 1 };
+    const caps = [
+      { id: 'east', spot: at(95.5, 28.5), path: [at(74, 58), at(84, 46), at(91, 37)], lamp: at(92, 35) },
+      { id: 'west', spot: at(17.5, 23.5), path: [at(40, 58), at(28, 44), at(21, 32)], lamp: at(21, 30) },
+      { id: 'north', spot: at(56.5, 10.5), path: [at(56, 50), at(60, 36), at(57, 20)], lamp: at(57, 17) },
+    ];
+    const home = at(57, 66);
+    return () => {
+      const cap = caps.find((c) => !p.done(c.id));
+      const size = p.squad('main').length;
+      const there = !!cap && size > 0 && dist(centre(p.squad('main')), cap.spot) < 14;
+      p.wishes = [
+        ...(there ? [{ type: 'lightpost' as const, near: cap.lamp, radius: 5, workers: 1 }] : []),
+        { type: 'lightpost', near: at(46, 63), radius: 5, workers: 1 },
+        { type: 'lightpost', near: at(68, 63), radius: 5, workers: 1 },
+        { type: 'gunnest', near: at(57, 65), radius: 5 },
+        { type: 'zapper', near: at(48, 65), radius: 5 },
+        { type: 'zapper', near: at(66, 65), radius: 5 },
+        { type: 'workshop', near: at(58, 80), radius: 14, workers: 3 },
+        { upgrade: 'gearworks' },
+        { type: 'power', count: 2 },
+        { type: 'depot', near: at(29, 61), radius: 6 },
+        { type: 'gunnest', near: at(48, 66), radius: 6 },
+        { type: 'gunnest', near: at(66, 66), radius: 6 },
+      ];
+      p.runBase(2);
+      const threat = p.threat(home, 20);
+      if (p.thorough && !p.done('lamplighters') && p.squad('main').length >= 14 && !threat) {
+        if (p.march('main', [at(40, 68), at(22, 73), at(14, 74)], { key: 'lamps' })) p.send('main', p.strandedInSight()[0] ?? at(13, 74), 'move', 1);
+        return;
+      }
+      if (!cap) return p.guard('main', home, home, 20);
+      const out = size > 0 && dist(centre(p.squad('main')), home) > 24;
+      if (!out && (size < 18 || threat)) return p.send('main', threat ?? home);
+      if (size < 8) return p.send('main', home, 'move');
+      if (!p.march('main', cap.path, { rest: 0.6 })) return;
+      const target = [...p.state.buildings.values()].find((b) => b.type === 'sporecap' && dist(b, cap.spot) < 6);
+      const near = p.threat(cap.spot, 9);
+      if (target?.shut && !p.session.sim.supportBlocker('flare') && p.state.economy.power >= 25) p.session.issue({ type: 'support', support: 'flare', x: cap.spot.x, y: cap.spot.y });
+      if (target && !target.shut && !near) p.attack('main', target.id);
+      else p.send('main', near ?? cap.path[2]);
+    };
+  },
+
+  // The Last Light: three parts, then a slow walk beside the mower.
+  20: (p) => {
+    p.workerGoal = 12;
+    p.scrapGoal = 1;
+    p.dozerGoal = 1;
+    p.armyGoal = 46;
+    p.mix = { trooper: 3, sprayer: 2, medic: 0.8, lobber: 1.4, tank: 2, mortar: 1, halftrack: 1 };
+    const home = at(23, 67);
+    const parts = [
+      { id: 'plug', path: [at(16, 50), at(14, 38), at(22, 33)], spot: at(24, 21) },
+      { id: 'fuel', path: [at(44, 64), at(66, 64), at(82, 73)], spot: at(96, 73) },
+      { id: 'cord', path: [at(42, 55), at(46, 46), at(58, 34), at(62, 26)], spot: at(62, 17.5) },
+    ];
+    return () => {
+      p.wishes = [
+        { type: 'gunnest', near: at(28, 67), radius: 6 },
+        { type: 'lightpost', near: at(33, 66), radius: 6, workers: 1 },
+        { type: 'workshop', radius: 14, workers: 3 },
+        { type: 'zapper', near: at(30, 68), radius: 6 },
+        { type: 'power', count: 2 },
+        { upgrade: 'annex' },
+        { type: 'gunnest', near: at(20, 66), radius: 6 },
+        { upgrade: 'gearworks' },
+        { type: 'depot', near: at(44, 72), radius: 6 },
+        { type: 'barracks', count: 2 },
+        { upgrade: 'mast' },
+        { type: 'zapper', near: at(22, 68), radius: 6 },
+      ];
+      p.runBase(2);
+      const size = p.squad('main').length;
+      const mower = p.state.hazards[0];
+      if (mower.phase !== 'idle') {
+        const c = { x: mower.x, y: mower.y };
+        const near = p.threat(c, 9);
+        const ahead = { x: c.x + Math.cos(mower.facing) * 2 - Math.sin(mower.facing) * 6, y: c.y + Math.sin(mower.facing) * 2 + Math.cos(mower.facing) * 6 };
+        return p.send('main', near ?? ahead, 'attackMove', 4);
+      }
+      const threat = p.threat(home, 20);
+      const part = parts.find((x) => !p.done(x.id));
+      if (!part) return p.guard('main', home, home, 20);
+      const out = size > 0 && dist(centre(p.squad('main')), home) > 26;
+      if (!out && (size < 18 || threat)) return p.send('main', threat ?? home);
+      if (size < 8) return p.send('main', home, 'move');
+      if (!p.march('main', part.path, { rest: 0.6 })) return;
+      const near = p.threat(part.spot, 9);
+      if (p.thorough && part.id === 'cord' && !p.done('cap')) {
+        const bulb = at(67.5, 14.5);
+        const cap = [...p.state.buildings.values()].find((b) => b.tag === 'cap');
+        if (cap?.shut && p.at('main', at(67, 21), 9) && !p.session.sim.supportBlocker('flare')) p.session.issue({ type: 'support', support: 'flare', ...bulb });
+        if (cap && !cap.shut && !near) return p.attack('main', cap.id);
+        if (cap) return p.send('main', near ?? at(67, 21));
+      }
+      p.send('main', near ?? part.spot);
     };
   },
 };

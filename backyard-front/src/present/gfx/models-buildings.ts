@@ -1,6 +1,8 @@
 import type { BuildingType, NodeType } from '../../shared/types';
 import { valueNoise } from '../../shared/rng';
 import { ModelBuilder, RIG, displace, rawCyl, rawLathe, type Model, type Style, type V3 } from './geo';
+import { bunker, tower } from './models-defences';
+import { heartcap, sporecap } from './models-fungus';
 import { battery, bottleCap, crayon, gearOutline, lump, popsicle, rnd, scatter } from './kit';
 import { TOY, plastic } from './palette';
 
@@ -410,6 +412,8 @@ function dirtMound(radius: number, height: number, crater: number, holes: number
 
 const nest = (): Model => dirtMound(2.35, 2.3, 0.72, [Math.PI * 0.32, Math.PI * 0.86, -Math.PI * 0.45], 5);
 const burrow = (): Model => dirtMound(1.38, 1.05, 0.5, [Math.PI * 0.42], 17);
+/** Fresh, low and ringed with loose turf: something came up here a moment ago. */
+const tunnel = (): Model => dirtMound(0.94, 0.42, 0.46, [], 29);
 
 function mound(): Model {
   const b = new ModelBuilder();
@@ -451,7 +455,7 @@ export function scaffoldModel(size: number): Model {
 }
 
 export const BUILDING_MODELS: Record<BuildingType, () => Model> = {
-  hq, depot, barracks, power, workshop, barricade, gunnest, zapper, lightpost, outpost, nest, burrow, mound,
+  hq, depot, barracks, power, workshop, barricade, gunnest, zapper, lightpost, outpost, tower, bunker, nest, burrow, mound, tunnel, sporecap, heartcap,
 };
 
 // ---------------------------------------------------------------------------
