@@ -1,13 +1,14 @@
 import { BUILDING_DEFS, SUPPORT_DEFS, UNIT_DEFS, type Cost } from '../../shared/catalog';
 import type { Command, CommandResult, FailCode } from '../../shared/commands';
 import type { GameSession, UiEvent } from '../../shared/mission';
+import { say } from '../../shared/touch-text';
 import type { EntityId, MineState, PlayerBuildingType, UnitState } from '../../shared/types';
 import type { CardAction, CardPage } from './card';
 import { contextOrders, isDirt, lineTiles, snapFootprint, type MarkerKind, type Target } from './orders';
 import { allCombatUnits, isEnemy, isMine, nextIdleWorker, type Selection } from './selection';
 
-/** Orders that wait for a click. Named like the button that arms them. */
-export type TargetOrder = 'move' | 'attackMove' | 'patrol' | 'clear' | 'placePad' | 'placeMine' | 'sweep' | 'support:flare';
+/** Orders that wait for a click. Named like the button that arms them. 'rally' is for fingers only: a mouse has its right button. */
+export type TargetOrder = 'move' | 'attackMove' | 'patrol' | 'clear' | 'placePad' | 'placeMine' | 'sweep' | 'support:flare' | 'rally';
 
 export type Mode =
   | { kind: 'normal' }
@@ -34,7 +35,7 @@ export interface Feedback {
 
 /**
  * Every player intention goes through here, whichever way it was expressed:
- * mouse, hotkey, command card or minimap.
+ * mouse, finger, hotkey, command card or minimap.
  */
 export class Actions {
   mode: Mode = { kind: 'normal' };
@@ -64,6 +65,11 @@ export class Actions {
     this.fx.refused?.(undefined, cost ?? undefined);
     if (reason) this.fx.toast(reason);
     if (cost) this.fx.short(cost);
+  }
+
+  /** The next tap or click says where. */
+  arm(order: TargetOrder): void {
+    this.mode = { kind: 'target', order };
   }
 
   cancelMode(): boolean {
@@ -130,11 +136,15 @@ export class Actions {
     const ids = units.map((u) => u.id);
     if (order === 'clear' && !isDirt(target)) {
       this.fx.refused?.();
-      this.fx.toast('Click a Dirt Mound or a Tunnel Exit.');
+      this.fx.toast(say('Click a Dirt Mound or a Tunnel Exit.'));
       this.fx.marker(x, y, 'fail');
       return;
     }
-    if (!queue || order === 'support:flare') this.mode = { kind: 'normal' };
+    if (!queue || order === 'support:flare' || order === 'rally') this.mode = { kind: 'normal' };
+    if (order === 'rally') {
+      this.context(target, x, y, false);
+      return;
+    }
     if (order === 'support:flare') {
       if (this.issue({ type: 'support', support: 'flare', x, y }, { x, y }).ok) this.fx.marker(x, y, 'gather');
       return;
@@ -229,7 +239,7 @@ export class Actions {
         if (!b) break;
         if (b.complete && this.demolishArmed !== b.id) {
           this.demolishArmed = b.id;
-          this.fx.toast('Press again to dismantle this building.', 'info');
+          this.fx.toast(say('Press again to dismantle this building.'), 'info');
           break;
         }
         this.demolishArmed = 0;

@@ -1,7 +1,9 @@
 import '../styles/fonts.css';
 import '../styles/theme.css';
+import { watchDevice } from '../shared/device';
 import { App } from './app';
 
+watchDevice();
 const root = document.getElementById('app')!;
 const app = new App(root);
 app.start();

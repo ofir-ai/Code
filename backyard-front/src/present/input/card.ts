@@ -1,6 +1,7 @@
 import { BUILDING_DEFS, MAX_QUEUE, PLAYER_BUILD_MENU, SUPPORTS, SUPPORT_DEFS, UNIT_DEFS, UPGRADES, UPGRADE_DEFS, type Cost } from '../../shared/catalog';
 import type { GameSession } from '../../shared/mission';
 import type { PlayerBuildingType, PlayerUnitType, SupportId, UpgradeId } from '../../shared/types';
+import { say } from '../../shared/touch-text';
 import type { Selection } from './selection';
 
 export type CardAction =
@@ -70,7 +71,7 @@ const ORDER_TEXT: Record<Order, [string, string]> = {
 function orderButton(o: Order, enabled = true, reason: string | null = null): CardButton {
   const [label, description] = ORDER_TEXT[o];
   const cmd = o === 'openBuild' ? 'build' : o;
-  return { cmd, action: { do: o }, label, icon: o, key: ORDER_KEYS[o], enabled, reason: enabled ? null : reason, cost: null, time: null, role: null, description };
+  return { cmd, action: { do: o }, label, icon: o, key: ORDER_KEYS[o], enabled, reason: enabled ? null : reason, cost: null, time: null, role: null, description: say(description) };
 }
 
 export type CardPage = 'main' | 'build';

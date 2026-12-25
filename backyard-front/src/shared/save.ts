@@ -27,6 +27,8 @@ export interface Settings {
   quality: 'low' | 'high';
   /** Always show health bars, or only for hurt/selected units. */
   healthBars: 'always' | 'damaged';
+  /** Phones and tablets: hide the browser's bars while playing. */
+  fullscreen: boolean;
 }
 
 export interface SaveData {
@@ -51,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showTips: true,
   quality: 'high',
   healthBars: 'damaged',
+  fullscreen: true,
 };
 
 /** Implemented in src/campaign/progress.ts. */

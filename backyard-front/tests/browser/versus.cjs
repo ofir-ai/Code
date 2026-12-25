@@ -11,7 +11,10 @@ const { open, check, ROOT } = require('./harness.cjs');
   let url = process.env.BF_URL;
   if (!url) {
     server = spawn(process.execPath, [path.join(ROOT, 'serve.mjs'), '4198', '--no-open'], { stdio: ['ignore', 'pipe', 'inherit'] });
-    await new Promise((r) => server.stdout.once('data', r));
+    await new Promise((started, failed) => {
+      server.stdout.once('data', started);
+      server.once('exit', () => failed(new Error('The server did not start')));
+    });
     url = 'http://localhost:4198/?debug';
   }
   const visitors = await Promise.all([open({ url, width: 1024, height: 640 }), open({ url, width: 1024, height: 640 })]);

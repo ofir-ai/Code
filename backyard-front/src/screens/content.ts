@@ -52,6 +52,49 @@ export const CONTROLS: { title: string; rows: ControlRow[] }[] = [
   },
 ];
 
+/** The same for fingers. */
+export const GESTURES: { title: string; rows: ControlRow[] }[] = [
+  {
+    title: 'Looking around',
+    rows: [
+      [['Drag'], 'Move the view'],
+      [['Pinch'], 'Zoom'],
+      [['Tap minimap'], 'Look there'],
+      [['Tap alert'], 'Look at what happened. Red arrows at the edge do the same'],
+    ],
+  },
+  {
+    title: 'Selecting',
+    rows: [
+      [['Tap'], 'Select one unit or building'],
+      [['Double tap'], 'Select all of that type in view'],
+      [['Hold', 'Drag'], 'Draw a box around several'],
+      [['Box'], 'The next drag draws a box'],
+      [['Army'], 'Select all combat units'],
+      [['Add'], 'While it is on, taps add to the selection'],
+      [['Group'], 'Make a group. Tap its number to select it, twice to look at it, hold it to change it'],
+    ],
+  },
+  {
+    title: 'Orders',
+    rows: [
+      [['Tap'], 'With units selected: move, attack, gather, clear dirt or go on building'],
+      [['Hold'], 'On a damaged building or vehicle: repair it. On a friend: follow and guard. On a drop-off: bring cargo home'],
+      [['Hold minimap'], 'Send the selected units there'],
+      [['Add'], 'While it is on, orders line up one after the other'],
+      [['Rally'], 'Then tap where new units should go'],
+    ],
+  },
+  {
+    title: 'Buttons',
+    rows: [
+      [['Hold'], 'On any button of the command card: read what it does and what it costs'],
+      [['Place'], 'Drag a new structure into position first. A Barricade grows into a line as you drag'],
+      [['Queue'], 'Tap a unit in training to cancel it and get the plastic back'],
+    ],
+  },
+];
+
 export const buildKeys = (): ControlRow[] => PLAYER_BUILD_MENU.map((b) => [[BUILDING_DEFS[b].hotkey ?? ''], BUILDING_DEFS[b].name]);
 
 const TRAINERS: PlayerBuildingType[] = ['hq', 'barracks', 'workshop', 'zapper'];
@@ -101,7 +144,7 @@ export const BASICS: { title: string; text: string }[] = [
   { title: 'Mind the sky and the soil', text: 'Rifles only sting flying ants; Spring Half-Tracks and Sky Zappers bring them down. Where the soil heaves, a tunnel is about to open: close it fast.' },
   { title: 'Mind your step', text: 'The Tan army buries snap-cap mines. Sweepers, Corporal Dash and Lieutenant Mold see them; a Sweeper takes them apart. Your own mines work the same way.' },
   { title: 'Save when it goes well', text: 'Esc opens the pause menu, where any mission or battle can be saved and picked up later. The game also saves by itself every two minutes.' },
-  { title: 'Fight a battle', text: 'Battle in the main menu is a free match against the Tan army. Two Players is the same between two computers on one home network.' },
+  { title: 'Fight a battle', text: 'Battle in the main menu is a free match against the Tan army. Two Players is the same between two people on one home network, on computers, tablets or phones.' },
 ];
 
 /** What to do about the other army. */

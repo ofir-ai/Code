@@ -1,14 +1,17 @@
 import './screens.css';
+import './phone.css';
 import { fieldOf } from '../campaign/battles';
 import { carefulLimit, medalsFor } from '../campaign/progress';
 import { BUILDING_DEFS, UNIT_DEFS, isAntBuilding } from '../shared/catalog';
+import { canFillScreen, device } from '../shared/device';
 import type { MissionDef, ObjectiveView } from '../shared/mission';
 import { MISSION_COUNT, type Settings } from '../shared/save';
+import { say } from '../shared/touch-text';
 import type { UnitType } from '../shared/types';
 import type { Lobby } from '../shared/play';
 import type { CreateScreens, MissionResult, Screens } from '../shared/ui';
 import { battleForm, legend } from './battle';
-import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, TAN_GUIDE, battleTips, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
+import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, GESTURES, TAN_GUIDE, battleTips, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
 import { drawDiagram } from './diagram';
 import { button, formatTime, h } from './dom';
 import { moveFocus } from './focus';
@@ -47,12 +50,13 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
 
   function show(name: ScreenName, layout: string, content: (Node | null)[], options: { onEscape?: () => void; focus?: string; label: string }): HTMLElement {
     hide();
-    const sheet = h('section', { class: `sheet ${layout}`, role: 'dialog', 'aria-label': options.label }, content);
+    const sheet = h('section', { class: `sheet ${layout}`, role: 'dialog', 'aria-label': options.label, tabindex: -1 }, content);
     current = h('div', { class: `screen screen-${name}`, 'data-screen': name }, sheet);
     escape = options.onEscape ?? null;
     host.append(current);
     const first = current.querySelector<HTMLElement>(options.focus ?? '.btn-primary') ?? current.querySelector<HTMLElement>('button');
-    first?.focus({ preventScroll: true });
+    // Fingers need no marked button to start from.
+    (device.touch ? sheet : first)?.focus({ preventScroll: true });
     return current;
   }
 
@@ -103,7 +107,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'main-menu',
       'sheet-menu',
       [
-        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Twenty-five missions. Some assembly required.')),
+        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Twenty-five missions. Some assembly required.'), h('p.turn-hint', null, 'Turn the phone sideways to see more of the yard.')),
         menu,
         h('footer.menu-foot', null, partArt(done ? MISSION_COUNT : next.id, wins() >= next.id), h('p', null, h('strong', null, `${wins()} of ${missions.length}`), ` missions won`, h('br'), h('strong', null, totalMedals()), ' medals earned')),
       ],
@@ -189,7 +193,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
           h('div.briefing-text', null,
             h('p.lead', null, m.briefing.situation),
             h('ol.steps', null, m.briefing.orders.map((o, i) => h('li', null, h('span.step-no', { 'aria-hidden': 'true' }, i + 1), h('span', null, o)))),
-            h('div.advice', null, h('h3', null, 'Before you start'), h('ul', null, m.briefing.advice.map((a) => h('li', null, a))))),
+            h('div.advice', null, h('h3', null, 'Before you start'), h('ul', null, m.briefing.advice.map((a) => h('li', null, say(a)))))),
           h('div.briefing-map', null,
             frame,
             h('ul.legend', null,
@@ -278,14 +282,16 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
     // Others come and go while somebody is still choosing: change only their list.
     const shown = current?.querySelector('.open-games');
     if (shown) return shown.replaceWith(list);
-    const form = battleForm(battles, { commander: false, first: h('section', null, h('h3', null, 'Open battles'), list, nameField(battles)) });
+    // Beside the buttons there is room for it only on a large screen.
+    const invite = invitation(state.addresses);
+    const form = battleForm(battles, { commander: false, first: h('section', null, h('h3', null, 'Open battles'), list, nameField(battles), device.touch ? invite : null) });
     show(
       'lobby',
       'sheet-wide sheet-battle',
       [
         head,
         form.node,
-        h('div.actions', null, button('host-battle', 'Open this battle', () => handlers.hostBattle(form.setup()), 'primary'), button('back', 'Main menu', back), invitation(state.addresses)),
+        h('div.actions', null, button('host-battle', 'Open this battle', () => handlers.hostBattle(form.setup()), 'primary'), button('back', 'Main menu', back), device.touch ? null : invite),
       ],
       { label: 'Two players', onEscape: back, focus: '[data-action="host-battle"]' },
     );
@@ -444,7 +450,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
           h(won ? 'div.result-part' : 'div.result-part.broken', null, battleArt(won)),
           h('div.result-text', null,
             h('p.lead', null, won ? r.reason || m.debrief : r.reason),
-            won ? null : h('div.advice', null, h('h3', null, 'Next time'), h('p', null, battleTips({ ...r.stats, time: r.time }, r.rival!))),
+            won ? null : h('div.advice', null, h('h3', null, 'Next time'), h('p', null, say(battleTips({ ...r.stats, time: r.time }, r.rival!)))),
             statsTable(r),
             r.newBest ? h('p.note', null, 'New best time on this field against this commander.') : null)),
         h('div.actions', null,
@@ -505,7 +511,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
           h('div.result-part.broken', null, partArt(m.id, false)),
           h('div.result-text', null,
             h('p.lead', null, r.reason),
-            h('div.advice', null, h('h3', null, 'Next time'), h('p', null, defeatTips(m, { ...r.stats, time: r.time }))),
+            h('div.advice', null, h('h3', null, 'Next time'), h('p', null, say(defeatTips(m, { ...r.stats, time: r.time })))),
             h('h3', null, 'Where you got to'),
             objectiveList(r.objectives),
             statsTable(r))),
@@ -574,7 +580,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       });
       return row(label, h('span.slider', null, input, out));
     };
-    const choice = <K extends 'quality' | 'healthBars' | 'edgeScroll' | 'showTips' | 'muted'>(key: K, label: string, options: [Settings[K], string][], note?: string) => {
+    const choice = <K extends 'quality' | 'healthBars' | 'edgeScroll' | 'fullscreen' | 'showTips' | 'muted'>(key: K, label: string, options: [Settings[K], string][], note?: string) => {
       const buttons = options.map(([value, text]) =>
         h('button', { type: 'button', class: 'seg', 'aria-pressed': String(s()[key] === value), onclick: () => {
           apply({ [key]: value } as Partial<Settings>);
@@ -595,11 +601,12 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
         h('header.sheet-head', null, h('h2', null, 'Settings'), h('p', null, 'Saved as you change them')),
         h('div.settings-body', null,
           h('section.settings-difficulty', null, h('h3', null, 'Difficulty'), h('div.difficulties', { role: 'group', 'aria-label': 'Difficulty' }, cards), h('p.fine', null, 'Takes effect the next time a mission starts. Medals count the same on every level.')),
-          h('section', null, h('h3', null, 'Camera'), slider('cameraSpeed', 'Camera speed', 0.5, 2, 0.1), choice('edgeScroll', 'Move at screen edge', [[true, 'On'], [false, 'Off']]),
+          h('section', null, ...(device.touch ? [] : [h('h3', null, 'Camera'), slider('cameraSpeed', 'Camera speed', 0.5, 2, 0.1), choice('edgeScroll', 'Move at screen edge', [[true, 'On'], [false, 'Off']])]),
             h('h3', null, 'Display'),
             choice('healthBars', 'Health bars', [['damaged', 'Hurt or selected'], ['always', 'Always']]),
             choice('showTips', 'Tutorial tips', [[true, 'On'], [false, 'Off']]),
-            choice('quality', 'Graphics', [['high', 'High'], ['low', 'Low']], 'Choose Low if the picture stutters.')),
+            choice('quality', 'Graphics', [['high', 'High'], ['low', 'Low']], device.touch ? 'High adds shadows and grass, and uses more battery.' : 'Choose Low if the picture stutters.'),
+            canFillScreen() ? choice('fullscreen', 'Full screen while playing', [[true, 'On'], [false, 'Off']]) : null),
           h('section', null, h('h3', null, 'Audio'),
             choice('muted', 'Sound', [[false, 'On'], [true, 'Off']]),
             slider('masterVolume', 'Master volume'),
@@ -621,8 +628,9 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
         h('span.keys', null, row[0].map((k) => (k === '|' ? h('i', null, 'or') : h('kbd', null, k)))),
         h('span', null, row[1]));
     const panel = {
-      basics: () => h('ol.basics', null, BASICS.map((b, i) => h('li', null, h('span.step-no', { 'aria-hidden': 'true' }, i + 1), h('div', null, h('h3', null, b.title), h('p', null, b.text))))),
+      basics: () => h('ol.basics', null, BASICS.map((b, i) => h('li', null, h('span.step-no', { 'aria-hidden': 'true' }, i + 1), h('div', null, h('h3', null, b.title), h('p', null, say(b.text)))))),
       controls: () => {
+        if (device.touch) return h('div.controls.gestures', null, GESTURES.map((g) => h('section', null, h('h3', null, g.title), h('ul.keylist', null, g.rows.map(keys)))));
         const [camera, selecting, orders] = CONTROLS.map((c) => [h('h3', null, c.title), h('ul.keylist', null, c.rows.map(keys))]);
         const building = [h('h3', null, 'Building: B, then'), h('ul.keylist.two', null, buildKeys().map(keys))];
         const training = [h('h3', null, 'Training and upgrades'), ...trainKeys().map((t) => h('div.train', null, h('span', null, t.at), h('ul.keylist.inline', null, t.rows.map(keys))))];

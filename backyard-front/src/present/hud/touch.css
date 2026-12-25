@@ -1,0 +1,177 @@
+/*
+ * The HUD under fingers. hud.ts sets .touch on every touch device, .compact on
+ * phones and .tall on a phone held upright, and picks the root font size so
+ * that whatever can be pressed is about 44 pixels large or more.
+ * --dock is the height of everything along the lower edge.
+ */
+.h-tools, .h-aim, .h-more { display: none; }
+
+.hud.touch {
+  --press: 44px;
+  /* Room for the notch and the home bar. hud.ts reads this padding, too. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  --l: max(0.6em, env(safe-area-inset-left));
+  --r: max(0.6em, env(safe-area-inset-right));
+  --t: max(0.5em, env(safe-area-inset-top));
+  --b: max(0.6em, env(safe-area-inset-bottom));
+}
+.touch button, .touch canvas { touch-action: none; }
+.touch.hud button:hover { filter: none; }
+.touch .h-part, .touch .h-tip { touch-action: none; }
+
+/* Nothing here has a key, and the sheet of buttons needs no heading. */
+.touch .h-card kbd, .touch .h-groups kbd, .touch .h-tooltip kbd, .touch .h-card h2, .touch .h-tip .h-keys:empty { display: none; }
+.touch .h-card { padding: 0.5em; }
+
+.touch .hud-top { top: var(--t); right: var(--r); }
+.touch .hud-top button { min-width: var(--press); height: max(2.2em, 38px); justify-content: center; }
+.touch .hud-left { top: var(--t); left: var(--l); }
+
+/* Lower edge ------------------------------------------------------------------ */
+.touch .hud-bottom {
+  left: var(--l); right: var(--r); bottom: var(--b); height: auto; gap: 0.6em;
+  display: grid; grid-template: "map tools card" auto "map pick card" auto / auto minmax(0, 1fr) auto; align-items: end;
+}
+.touch .hud-bottom::before { display: none; }
+.touch .h-mapbox { grid-area: map; }
+.touch .h-tools { grid-area: tools; }
+.touch .hud-bottom .h-middle, .touch .hud-bottom:has(.h-card.blank) .h-middle { grid-area: pick; position: relative; left: auto; bottom: auto; transform: none; min-width: 0; }
+.touch .h-card { grid-area: card; }
+
+.touch .h-tools { display: flex; flex-wrap: wrap; gap: 0.35em; align-items: end; pointer-events: none; }
+.hud.touch .h-tools button {
+  pointer-events: auto; min-width: max(3.5em, var(--press)); height: max(3.2em, var(--press)); padding: 0.2em 0.35em 0.1em; border-radius: 0.4em; display: grid; justify-items: center; align-content: center; gap: 0.05em;
+  background: linear-gradient(180deg, var(--plastic-600), var(--plastic-700)); box-shadow: inset 0 0.09em 0 var(--rim), 0 0.14em 0 var(--plastic-900), 0 0.3em 0.7em rgba(0, 0, 0, 0.3);
+}
+.h-tools button .h-ico { width: 1.6em; height: 1.6em; }
+.h-tools button span { font-size: 0.92em; line-height: 1; }
+.hud.touch .h-tools button.on { background: var(--yellow); color: var(--ink); }
+.hud.touch .h-tools button:active { transform: translateY(0.1em); }
+.touch .h-groups, .touch .hud-bottom:has(.h-card.blank) .h-groups { position: static; margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 0.35em; }
+.hud.touch .h-groups button { grid-auto-flow: column; gap: 0.3em; }
+.hud.touch .h-groups button::before { content: attr(data-group); font: 400 1.5em/1 var(--font-display); }
+.hud.touch .h-groups button.on { background: var(--plastic-300); color: var(--ink); }
+
+/* While an order waits for its place, the buttons step aside for one clear way out. */
+.touch.aiming .h-card { display: none; }
+.touch.aiming .h-aim { display: grid; grid-area: card; }
+.h-aim { width: 22em; grid-template-columns: 1fr 1fr; gap: 0.6em; padding: 0.6em 0.7em 0.8em; }
+.h-aim > div { grid-column: 1 / -1; }
+.h-aim h2 { color: var(--paper); }
+.h-aim p { font: 400 1.05em/1.3 var(--font-body); min-height: 1.3em; color: #e2e4cf; }
+.h-aim.bad p { color: #ffb8a4; }
+.hud .h-aim button { height: max(3.4em, 48px); border-radius: 0.4em; font-size: 1.1em; font-weight: 700; background: var(--plastic-500); box-shadow: inset 0 0.1em 0 var(--rim), 0 0.16em 0 var(--plastic-900); grid-column: 1 / -1; }
+.h-aim button[data-aim='place'] { display: none; }
+.hud .h-aim.placing button { grid-column: auto; }
+.hud .h-aim.placing button[data-aim='place'] { display: block; background: var(--orange); color: #1b120a; box-shadow: inset 0 0.1em 0 rgba(255, 255, 255, 0.35), 0 0.16em 0 var(--orange-dark); }
+.hud .h-aim.placing.bad button[data-aim='place'] { background: #4a5838; color: #c2c8ae; box-shadow: none; }
+
+/* Something to tap is always visible, never only under a pointer. */
+.touch .h-slot:not(.empty) em { display: grid; inset: auto 0 0 auto; width: 1.3em; height: 1.3em; border-radius: 0.3em 0 0 0; }
+.touch .h-slot em .h-ico { width: 0.9em; height: 0.9em; }
+/* Each place in the queue is a button, so it goes before the figures. */
+.touch .h-pick:has(.h-queue) .h-stats { display: none; }
+.touch .h-tooltip { right: var(--r); bottom: calc(var(--dock, 12em) + 1em); z-index: 2; pointer-events: none; }
+.touch .h-toast { bottom: calc(var(--dock, 12em) + 0.7em); width: max-content; max-width: min(34em, calc(100% - 2em)); }
+.hud.touch .h-pointer { width: 46px; height: 46px; }
+.touch .h-tip { padding-right: 3.2em; }
+.touch .h-tip .h-close { top: 0; right: 0; width: var(--press); height: var(--press); display: grid; place-items: center; padding: 0; }
+.touch .h-tip .h-close .h-ico { width: 1.4em; height: 1.4em; }
+.hud.touch .h-alert, .hud.touch .h-wave { min-height: 40px; }
+.touch .h-radio { right: var(--r); }
+
+/* A finger covers what it draws: the box has to be plain to see around it. */
+.touch .hud-band { border-width: 2px; background: rgba(217, 242, 154, 0.24); }
+
+/* Phones ---------------------------------------------------------------------------- */
+.compact .h-mapbox { width: 9.8em; height: 9.8em; padding: 0.35em; }
+.compact .hud-top { gap: 0.5em; }
+.compact .hud-top .h-part { padding: 0.3em; }
+.compact .hud-top .h-well { height: 2em; padding: 0 0.45em 0 0.3em; gap: 0.25em; }
+.compact .hud-top .h-well b { min-width: 1.9em; font-size: 1.2em; }
+.compact .hud-top button { height: max(2em, 36px); }
+.compact .hud-top::before { display: none; }
+.compact .hud-left { width: 20em; gap: 0.5em; }
+
+/* One order at a time; the arrow shows the rest and the hints. */
+.compact .h-orders { padding: 0.3em; }
+.compact .h-orders > h2 { display: none; }
+.compact .h-orders .h-list { margin: 0; }
+.compact .h-orders:not(.open) .h-goal:not(.current), .compact .h-orders:not(.open) .h-hint { display: none; }
+.compact .h-orders:not(.open) .h-goal { min-height: max(2.5em, 32px); align-items: center; }
+.compact .h-orders.several { padding-right: calc(var(--press) + 0.2em); }
+.hud.compact .h-orders.several .h-more { display: grid; place-items: center; position: absolute; right: 0; top: 0; width: var(--press); height: 100%; max-height: max(3.4em, 40px); }
+.h-more .h-ico { width: 1.3em; height: 1.3em; transform: rotate(90deg); }
+.open .h-more .h-ico { transform: rotate(-90deg); }
+.compact .h-tip { padding: 0.5em 2.9em 0.55em 0.7em; }
+
+.compact .h-radio { top: calc(var(--t) + max(3.4em, 36px + 1.1em)); width: 19em; }
+.compact .h-msg { grid-template-columns: 2.5em 1fr; padding: 0.35em 0.6em 0.4em 0.35em; }
+.compact .h-msg img { width: 2.5em; height: 2.5em; }
+.compact .h-nobody { width: 1.65em; height: 1.65em; }
+.compact .hud-centre { top: calc(var(--t) + max(3.4em, 36px + 1.1em)); }
+.compact .hud .h-wave.major { font-size: 1.1em; }
+
+.compact .h-pick { height: 5.9em; padding: 0.4em; gap: 0.55em; }
+.hud.compact .h-pick.slim { height: auto; width: max-content; max-width: 100%; margin: 0; padding: 0.35em 0.8em; }
+/* The panel is no wider than what it says: the rest is battlefield. */
+.compact:not(.tall) .h-pick { width: min(100%, 27em); }
+.compact:not(.tall) .h-pick:has(.pick-group) { width: max-content; max-width: 100%; }
+.hud.compact .h-portrait { width: 5.1em; }
+.compact .h-stats, .compact .h-pick .h-role, .compact .pick-group h2, .compact .h-chips .h-chip:not(.h-load) { display: none; }
+.compact .pick-main { gap: 0.15em; justify-content: center; }
+.compact .pick-main h2 { font-size: 1.1em; }
+.compact .h-hp, .compact .h-work { height: 1.15em; }
+.compact .h-hp b, .compact .h-work b { font-size: 0.92em; line-height: 1.26em; }
+.compact .h-pick .h-doing { font-size: 0.97em; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.compact .h-queue { margin-top: 0; }
+.compact .h-slot { width: 2.9em; height: 2.9em; }
+/* Name, health and work in one narrow column, the queue beside it. */
+.compact .pick-main:has(.h-queue) { display: grid; grid-template: "name queue" auto "hp queue" auto "doing queue" 1fr / minmax(0, 1fr) auto; column-gap: 0.5em; align-content: center; }
+.compact .pick-main:has(.h-queue) h2 { grid-area: name; }
+.compact .pick-main:has(.h-queue) .h-hp { grid-area: hp; }
+.compact .pick-main:has(.h-queue) .h-doing { grid-area: doing; }
+.compact .pick-main .h-queue { grid-area: queue; align-self: center; }
+.compact .pick-main:has(.h-queue) h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compact .h-slot.empty { display: none; }
+/* A long queue takes the place of the picture and of the line that names what its first button shows. */
+.compact:not(.tall) .h-pick:has([data-queue-index='2']) :is(.h-portrait, .h-doing) { display: none; }
+.compact:not(.tall) .pick-main:has([data-queue-index='2']) { grid-template: "name name" auto "hp queue" auto / minmax(0, 1fr) auto; row-gap: 0.3em; }
+.compact .pick-group { justify-content: center; overflow-x: auto; }
+.compact .h-kinds { flex-wrap: nowrap; }
+.hud.compact .h-kind { width: 4.9em; flex: none; }
+.compact .h-kind img { width: 3em; height: 3em; }
+.compact .h-kind span { font-size: 0.85em; white-space: nowrap; max-width: 5.4em; overflow: hidden; text-overflow: ellipsis; }
+
+.compact .h-card { width: auto; padding: 0.35em; }
+.compact .h-grid { grid-template-columns: repeat(5, max(4.35em, 48px)); grid-auto-rows: max(4em, 46px); gap: 0.3em; }
+.compact .wide .h-grid { grid-template-columns: repeat(6, max(4.2em, 46px)); }
+.compact .h-grid img { width: 3.1em; height: 3.1em; margin: 0 0 -0.5em 0.5em; }
+.compact .h-grid .h-glyph { width: 1.8em; height: 1.8em; }
+.compact .h-grid .h-name { font-size: 0.86em; letter-spacing: -0.02em; }
+.compact .h-grid .h-price { font-size: 0.95em; }
+.compact .h-tooltip { width: 21em; padding: 0.5em 0.7em; }
+.compact .h-aim { width: 20em; }
+.compact .h-outcome { top: 22%; }
+.compact .h-outcome strong { font-size: 3em; }
+
+/* A phone held upright: map and panel below, then the tools, then the buttons. */
+.tall .hud-bottom { grid-template: "card card" auto "tools tools" auto "map pick" auto / auto minmax(0, 1fr); gap: 0.5em; }
+.tall .hud-top { left: var(--l); right: var(--r); justify-content: space-between; }
+.tall .hud-top .time .h-well { display: none; }
+.tall .hud-left { top: calc(var(--t) + 3.6em); right: var(--r); width: auto; }
+.tall .hud-centre { position: static; transform: none; justify-items: start; }
+.tall .hud-centre:not(:has(button)) { display: none; }
+.tall .h-waves, .tall .h-alerts { justify-items: start; }
+.tall .h-radio { position: static; width: auto; }
+.tall .h-radio:empty { display: none; }
+.tall .h-pick { height: 9.8em; flex-wrap: wrap; align-content: center; overflow: hidden; }
+.hud.tall .h-portrait { width: 3.6em; height: 3.6em; }
+.hud.tall .h-pick.slim { height: auto; width: auto; max-width: 100%; justify-self: start; }
+.tall .h-kinds { flex-wrap: wrap; justify-content: center; }
+.tall .pick-main:has(.h-queue) { grid-template: "name" auto "hp" auto "doing" auto "queue" auto / minmax(0, 1fr); row-gap: 0.2em; }
+.tall .h-card { justify-self: stretch; }
+.tall .h-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tall .wide .h-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.tall .h-aim { width: auto; }
+.tall .h-tooltip { left: var(--l); width: auto; }

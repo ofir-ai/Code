@@ -28,9 +28,19 @@ The production build is one `release/index.html` with everything inlined.
 
 ## Audio
 
-`installAudio` opens one audio context on the first user gesture. `FieldAudio` receives the same events as the view and reads the camera and visible actors. It never draws from the simulation's random number generator. Audio timing uses the audio context clock so game speed does not alter pitch. A short scan picks the strongest source for each continuous sound. Incoming radio calls take priority over routine acknowledgements and temporarily lower music and ambience.
+`installAudio` opens one audio context on the first user gesture. For a finger that is the moment it is lifted. `FieldAudio` receives the same events as the view and reads the camera and visible actors. It never draws from the simulation's random number generator. Audio timing uses the audio context clock so game speed does not alter pitch. A short scan picks the strongest source for each continuous sound. Incoming radio calls take priority over routine acknowledgements and temporarily lower music and ambience.
 
-The four scores are individual Ogg Vorbis loops. `assets/cues.ogg` contains the shorter clips and loops. Each entry in `cues.json` is a start time and a duration in seconds. Keep the silence between clips outside those intervals. The production build embeds all five audio files.
+The four scores are individual Ogg Vorbis loops. `assets/cues.ogg` contains the shorter clips and loops. Each entry in `cues.json` is a start time and a duration in seconds. Keep the silence between clips outside those intervals. The production build embeds all five audio files. They are decoded straight from the page, without `fetch`, because some web hosts forbid a page to fetch anything.
+
+## Mouse and fingers
+
+`src/shared/device.ts` knows which of the two is in use. Phones and tablets start and stay in touch mode; a laptop with a touch screen follows the last thing used. The class `touch` on `<html>` tells the style sheets.
+
+- `Controls` (mouse, keyboard) and `Touch` (fingers) both end in the same `Actions`, so a rule for orders is written once. `Controls` listens to mouse events only, and a browser imitates those after every tap on a button: state that a finger started must not be finished there.
+- `Touch` has no DOM of its own and takes times as arguments, which is how `tests/present/touch.test.ts` drives it. How long a finger rested is counted in drawn frames, so that a slow phone does not turn a drag into a box.
+- The HUD has one set of elements. `touchLayout` picks `compact` (a phone) and `tall` (a phone held upright), `hud.ts` moves the few nodes that change places, and `touch.css` does the rest. `clear()` is the part of the screen that no panel covers; the camera and the placing of structures use it.
+- Mission data is written for mouse and keyboard. `TOUCH_TEXT` in `src/shared/touch-text.ts` holds the wording for fingers, and a test fails when a text that names a key or the mouse has none.
+- `Stage.adapt` lowers the resolution while a touch device draws too slowly, and puts it back if that did not help.
 
 ## Mechanics worth knowing before you change something
 

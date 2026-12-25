@@ -24,7 +24,7 @@ export function nameField(battles: BattleStore): HTMLElement {
 /** How the other player gets here. */
 export function invitation(addresses: readonly string[]): HTMLElement {
   if (!addresses.length)
-    return h('p.fine', null, 'Only this computer can get in right now, for example in a second window. To let others on your network in, stop the server and start it again with ', h('code', null, 'node serve.mjs --lan'), '.');
+    return h('p.fine', null, 'Only this device can get in right now, for example in a second window. To let others on your network in, stop the server and start it again with ', h('code', null, 'node serve.mjs --lan'), '.');
   return h('p.fine', null, 'On the same network, the other player opens ', ...addresses.slice(0, 3).flatMap((a, i) => [i ? ' or ' : null, h('code', null, a)]), ' and chooses Two players.');
 }
 
@@ -34,7 +34,7 @@ export function offlineHelp(): HTMLElement {
   return h('div.offline-help', null,
     h('p.lead', null, 'A battle for two needs the small server that comes with the game. Nothing leaves your own network.'),
     h('ol.steps', null,
-      step(1, 'In the folder of the game, run ', h('code', null, 'node serve.mjs --lan'), '.'),
-      step(2, 'Open the address it prints, on this computer and on the other one.'),
+      step(1, 'On a computer, in the folder of the game, run ', h('code', null, 'node serve.mjs --lan'), '.'),
+      step(2, 'Open the address it prints on both devices. Phones and tablets can join too.'),
       step(3, 'Choose Two players on both. One opens a battle, the other joins.')));
 }

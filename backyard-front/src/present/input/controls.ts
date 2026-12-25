@@ -1,3 +1,4 @@
+import { device } from '../../shared/device';
 import type { Settings } from '../../shared/save';
 import type { Actions, TargetOrder } from './actions';
 import type { CameraRig } from './camera';
@@ -27,7 +28,7 @@ export interface ControlHost {
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
-const AIM: Record<TargetOrder, CursorKind | 'attackMove' | 'patrol' | 'place'> = { move: 'move', attackMove: 'attackMove', patrol: 'patrol', clear: 'build', placePad: 'place', placeMine: 'place', sweep: 'place', 'support:flare': 'place' };
+const AIM: Record<TargetOrder, CursorKind | 'attackMove' | 'patrol' | 'place'> = { move: 'move', attackMove: 'attackMove', patrol: 'patrol', clear: 'build', placePad: 'place', placeMine: 'place', sweep: 'place', 'support:flare': 'place', rally: 'rally' };
 const DRAG_PIXELS = 6;
 const EDGE_PIXELS = 10;
 const DOUBLE_MS = 340;
@@ -51,6 +52,8 @@ export class Controls {
   private lastDigit = { time: -1e9, n: -1 };
   private inside = false;
   private panned = 0;
+  /** The mouse is drawing out a barricade. A finger does that in its own way. */
+  private wall = false;
   private readonly undo: (() => void)[] = [];
 
   constructor(private readonly h: ControlHost) {
@@ -94,6 +97,7 @@ export class Controls {
     this.press = null;
     this.drag = null;
     this.band = null;
+    this.wall = false;
     const m = this.h.actions.mode;
     if (m.kind === 'place') m.anchor = null;
   }
@@ -124,8 +128,10 @@ export class Controls {
       return;
     }
     if (actions.mode.kind === 'place') {
-      if (actions.mode.building === 'barricade') actions.mode.anchor = actions.ghostSpots(at.x, at.y)[0];
-      else actions.place(at.x, at.y, e.shiftKey);
+      if (actions.mode.building === 'barricade') {
+        this.wall = true;
+        actions.mode.anchor = actions.ghostSpots(at.x, at.y)[0];
+      } else actions.place(at.x, at.y, e.shiftKey);
       return;
     }
     this.press = { x: e.clientX, y: e.clientY, time: performance.now(), shift: e.shiftKey };
@@ -155,7 +161,9 @@ export class Controls {
       return;
     }
     if (e.button !== 0) return;
-    if (actions.mode.kind === 'place' && actions.mode.anchor) {
+    const { wall } = this;
+    this.wall = false;
+    if (wall && actions.mode.kind === 'place' && actions.mode.anchor) {
       const at = this.h.ground(e.clientX, e.clientY);
       actions.place(at.x, at.y, e.shiftKey);
       return;
@@ -295,7 +303,7 @@ export class Controls {
       dx += PAN_KEYS[k][0];
       dy += PAN_KEYS[k][1];
     }
-    if (s.edgeScroll && this.inside && !this.drag && !this.band && document.hasFocus()) {
+    if (s.edgeScroll && !device.touch && this.inside && !this.drag && !this.band && document.hasFocus()) {
       const { x, y } = this.mouse;
       if (x <= EDGE_PIXELS) dx -= 1;
       else if (x >= innerWidth - 1 - EDGE_PIXELS) dx += 1;
@@ -308,7 +316,7 @@ export class Controls {
       rig.pan((dx / l) * v, (dy / l) * v);
       this.countPan(v);
     }
-    this.hover = this.mouse.over && !this.band && !this.drag && actions.mode.kind !== 'place' ? this.h.pick(this.mouse.x, this.mouse.y) : null;
+    this.hover = !device.touch && this.mouse.over && !this.band && !this.drag && actions.mode.kind !== 'place' ? this.h.pick(this.mouse.x, this.mouse.y) : null;
     if (actions.mode.kind === 'place') this.h.setCursor('place');
     else if (actions.mode.kind === 'target') this.h.setCursor(AIM[actions.mode.order]);
     else {

@@ -1,10 +1,10 @@
 # Backyard Front
 
-A 3D real-time strategy game for desktop browsers. Lead a company of miniature plastic soldiers, build a base out of household junk, push an ant colony back across the garden, and then follow the Tan army into the house: a campaign of 25 missions, six battlefields for free play, and battles between two players over your own network.
+A 3D real-time strategy game for browsers, on computers, tablets and phones. Lead a company of miniature plastic soldiers, build a base out of household junk, push an ant colony back across the garden, and then follow the Tan army into the house: a campaign of 25 missions, six battlefields for free play, and battles between two players over your own network.
 
 ## Play it
 
-You need a desktop computer with a current version of Chrome, Edge or Firefox. The ready-to-play build is in the `release` folder. It is a single file with everything inside, so it works without an internet connection.
+You need a current version of Chrome, Edge or Firefox. For a phone or tablet, see [below](#on-a-phone-or-tablet). The ready-to-play build is in the `release` folder. It is a single file with everything inside, so it works without an internet connection.
 
 **Option A: open the file.** Double-click `release/index.html`.
 
@@ -18,19 +18,53 @@ The game opens at `http://localhost:4173`. Stop it with Ctrl+C. If the port is b
 
 Progress is saved in the browser you play in. The two options keep separate saves, so stick to one. Battles between two players need option B.
 
-Click once or press a key to enable audio. Under **Settings → Audio**, you can mute the game or balance music, English voices, sound effects and ambience. The mix is saved in your browser. The score changes with combat and lighting, and softens while the radio is speaking.
+Click, tap or press a key once to enable audio. Under **Settings → Audio**, you can mute the game or balance music, English voices, sound effects and ambience. The mix is saved in your browser. The score changes with combat and lighting, and softens while the radio is speaking.
+
+## On a phone or tablet
+
+It is the same game with the same missions. As soon as a finger touches the screen, the buttons grow, the keys disappear and the tips talk about tapping. The phone gets the game from a computer on the same Wi-Fi:
+
+1. On the computer, run
+
+   ```bash
+   node serve.mjs --lan
+   ```
+
+2. Open the address it prints, something like `http://192.168.1.20:4173`, in the browser of the phone.
+
+Leave the server running while you play. `release/index.html` also works from any web host, because it is one file that loads nothing else.
+
+| Do this | To |
+| --- | --- |
+| Drag with one finger, pinch with two | Move the view, zoom |
+| Tap | Select. With units selected: move, attack, gather |
+| Double-tap a unit | Select all of its type in view |
+| Hold until a square appears, then drag | Draw a box around several units. The **Box** button does the same without the wait |
+| Hold on something | Repair it, follow it, or bring cargo to it |
+| Hold on the minimap | Send the selected units there |
+| **Army**, **Group**, **Deselect** | Select every soldier, keep a group, let go |
+| **Add** | While it is on, taps add to the selection and orders line up |
+| **Rally** | With a building selected: where its new units go |
+| Drag a new structure, then **Place** | Build it. Drag a Barricade sideways to make a wall |
+| Hold a button | Read what it does |
+
+- Sideways shows more of the battlefield. Upright works, too.
+- Phones that allow it switch to full screen during a mission. Turn that off under **Settings**. On an iPhone, use **Share > Add to Home Screen** to play without the bars of the browser.
+- The game pauses and saves when you switch to another app or lock the phone. The Back button of an Android phone pauses it.
+- Phones start with **Settings > Graphics** on Low, and the picture gets a little coarser by itself while the phone cannot keep up.
+- The sound is in Ogg Vorbis, which iPhones and iPads play from iOS 18.4 on. Older ones run the game without sound.
 
 ## Two players
 
-One computer runs the game for both. On that computer:
+One computer runs the game for both players. On that computer:
 
 ```bash
 node serve.mjs --lan
 ```
 
-The window prints the address for the other computer, something like `http://192.168.1.20:4173`. Open it there in a browser. Then choose **Two players** on both: one opens a battle, the other joins it.
+The window prints the address for the other computer, something like `http://192.168.1.20:4173`. Open it there in a browser; a phone or tablet will do. Then choose **Two players** on both: one opens a battle, the other joins it.
 
-- Both computers must be on the same network, and the firewall has to let Node.js accept connections.
+- Both devices must be on the same network, and the firewall has to let Node.js accept connections.
 - Without `--lan` nobody but this computer can reach the game. With it, everybody on the network can, so stop the server when you are done.
 - Nothing leaves the network, and no account is needed.
 - To try it alone, open the game in two browser windows on one computer.
@@ -50,6 +84,8 @@ npm run build
 The build is written to `release/index.html`. For development with live reload, use `npm run dev`.
 
 ## Controls
+
+With mouse and keyboard. For fingers, see [On a phone or tablet](#on-a-phone-or-tablet).
 
 | Action | Input |
 | --- | --- |
@@ -158,6 +194,7 @@ The full list is in the game under **How to play**. The first missions introduce
 | `node tests/browser/audio.cjs` | Offline Web Audio check for playback, mute, persistence, combat, vehicles and radio warnings |
 | `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2, of the late-game kit in mission 20 and of mines, vacuum and specialists in missions 22 to 25, in Chromium, offline; also loads all 25 missions |
 | `node tests/browser/campaign.cjs` | Wins all 25 missions in the production build through the menus, reopening the browser after each |
+| `node tests/browser/touch.cjs` | Emulated phones and tablets: mission 1 won with touch input only, building and orders on an upright phone, HUD and menus on nine screen sizes, sound, rotation, Back button |
 | `node tests/browser/battle.cjs` | A battle outside the campaign, and saving and loading in the middle of a mission |
 | `node tests/browser/versus.cjs` | A battle between two browsers through `serve.mjs` |
 

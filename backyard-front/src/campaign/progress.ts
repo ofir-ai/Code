@@ -44,6 +44,7 @@ function readSettings(raw: unknown): Settings {
   if (typeof raw.edgeScroll === 'boolean') s.edgeScroll = raw.edgeScroll;
   if (typeof raw.showTips === 'boolean') s.showTips = raw.showTips;
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
+  if (typeof raw.fullscreen === 'boolean') s.fullscreen = raw.fullscreen;
   for (const key of ['masterVolume', 'musicVolume', 'voiceVolume', 'effectVolume', 'ambientVolume'] as const) {
     if (isFiniteNumber(raw[key])) s[key] = Math.max(0, Math.min(1, raw[key]));
   }
@@ -107,8 +108,9 @@ export function browserStorage(): KeyValueStorage | null {
 /**
  * Campaign progress and settings. Saved on every change; when storage is
  * unavailable the campaign still works, it just lasts for this visit.
+ * `first` changes the settings of somebody who plays for the first time.
  */
-export function createProgressStore(storage: KeyValueStorage | null = browserStorage()): ProgressStore {
+export function createProgressStore(storage: KeyValueStorage | null = browserStorage(), first: Partial<Settings> = {}): ProgressStore {
   let stored: string | null = null;
   try {
     stored = storage?.getItem(SAVE_KEY) ?? null;
@@ -116,6 +118,7 @@ export function createProgressStore(storage: KeyValueStorage | null = browserSto
     stored = null;
   }
   const data = parseSave(stored);
+  if (!stored) Object.assign(data.settings, first);
 
   const save = () => {
     try {

@@ -44,7 +44,13 @@ body {
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
+  /* On a phone the page itself never moves, zooms or bounces. */
+  overscroll-behavior: none;
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
+.touch body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 #stage, #screens { position: fixed; inset: 0; }
 #screens { z-index: var(--z-screens); pointer-events: none; }
 #screens > * { pointer-events: auto; }

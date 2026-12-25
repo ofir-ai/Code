@@ -3,6 +3,7 @@ import { FieldAudio } from '../audio/field';
 import { BUILDING_DEFS, LIGHT_RADIUS, MINE, NODE_DEFS, SUPPORT_DEFS, UNIT_DEFS, buildingWeapon } from '../shared/catalog';
 import type { GameEvent } from '../shared/events';
 import type { GameSession } from '../shared/mission';
+import { device, onDeviceChange } from '../shared/device';
 import type { Settings } from '../shared/save';
 import { surfaceAt } from '../shared/terrain';
 import { FOG_VISIBLE, type BuildingState, type EntityId, type UnitState } from '../shared/types';
@@ -25,8 +26,9 @@ import { TerrainView, groundAt } from './gfx/terrain';
 import { createWorldUniforms, type WorldUniforms } from './gfx/world';
 import { Hud } from './hud/hud';
 import { Actions, type Feedback } from './input/actions';
-import { CameraRig, footprint } from './input/camera';
+import { CameraRig, ZOOM, footprint, pitchFor, touchZoom } from './input/camera';
 import { Controls } from './input/controls';
+import { Touch } from './input/touch';
 import { CURSORS } from './input/cursors';
 import type { MarkerKind, Target } from './input/orders';
 import { fogAt } from './sightings';
@@ -79,6 +81,12 @@ export class BattleView implements GameView {
   private readonly selection = new Selection();
   private readonly actions: Actions;
   private readonly controls: Controls;
+  private readonly touch: Touch;
+  private readonly offDevice: () => void;
+  /** Whether the camera is set up for fingers at the moment. */
+  private fingers = false;
+  /** Where a mission opens, until the panels are laid out and their size is known. */
+  private opening: Point | null = null;
   private readonly audio: FieldAudio;
   private readonly hud: Hud;
   private readonly markers: Marker[] = [];
@@ -155,6 +163,7 @@ export class BattleView implements GameView {
       corners: this.corners,
       renderer,
       environment: scene.environment,
+      touch: () => this.touch,
       settings: () => this.settings,
       project: (x, h, y, out) => this.rig.project(x, h, y, this.width, this.height, out),
       ground: this.ground,
@@ -181,11 +190,29 @@ export class BattleView implements GameView {
       pauseRequested: () => options.onPauseRequested(),
     });
 
+    this.touch = new Touch({
+      canvas: this.canvas,
+      rig: this.rig,
+      actions: this.actions,
+      pick: (x, y) => this.pick(x, y),
+      box: (b) => this.boxIds(b),
+      sameType: (id) => this.sameType(id),
+      ground: (x, y) => this.rig.pick((x / this.width) * 2 - 1, 1 - (y / this.height) * 2),
+      screen: (x, y) => this.worldToScreen(x, y),
+      clear: () => this.hud.clear(),
+      uiEvent: (e) => options.onUiEvent(e),
+    });
+    this.offDevice = onDeviceChange(() => {
+      this.width = 0;
+      this.measure();
+    });
+
     this.resize = new ResizeObserver(() => this.measure());
     this.resize.observe(host);
     this.measure();
     this.rig.lookAt(mission.start.camera.x, mission.start.camera.y, true);
     if (options.resume) this.resume(options.resume);
+    else this.opening = mission.start.camera;
     this.rig.update(1);
     this.fog.update(session.state, 1, true);
   }
@@ -212,9 +239,34 @@ export class BattleView implements GameView {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
     if (w === this.width && h === this.height && this.frames) return;
+    const { rig } = this;
+    if (device.touch) {
+      // Turning a phone around shows more or less ground, not smaller soldiers.
+      const zoom = touchZoom(w, h);
+      rig.setRange(zoom, this.width && this.fingers ? (rig.span * w) / this.width : zoom.start);
+      rig.reserve = 2;
+    } else if (this.fingers) {
+      rig.setRange(ZOOM, ZOOM.start);
+      rig.reserve = 2;
+      rig.raise = 0;
+    }
+    this.fingers = device.touch;
     this.width = w;
     this.height = h;
     this.stage.resize(w, h);
+  }
+
+  /** On a small screen the panels hide a good part of the ground: the camera allows for it. */
+  private clearHud(): void {
+    if (!device.touch) return;
+    const { rig } = this;
+    const c = this.hud.clear();
+    const tiles = rig.span / this.width / Math.sin(pitchFor(rig.span, rig.zoomRange));
+    rig.raise = (this.height / 2 - (c.y0 + c.y1) / 2) * tiles;
+    rig.reserve = Math.max(rig.reserve, (this.height - c.y1) * tiles - 2);
+    if (!this.opening || this.frames < 2) return;
+    rig.lookAt(this.opening.x, this.opening.y, true);
+    this.opening = null;
   }
 
   private home(): Point | null {
@@ -240,6 +292,10 @@ export class BattleView implements GameView {
     const { state } = this.session;
     let best: Target = null;
     let score = 1;
+    // A finger is wider than a pointer. With units at hand it is more likely to mean an enemy.
+    const finger = device.touch;
+    const crew = finger && this.selection.commandable(state).length > 0;
+    let miss = 0;
     for (const u of state.units.values()) {
       const v = this.entities.visuals.get(u.id);
       if (!v || !this.entities.unitVisible(u)) continue;
@@ -248,14 +304,18 @@ export class BattleView implements GameView {
       if (Math.abs(foot.x - px) > 160 || Math.abs(foot.y - py) > 200) continue;
       const head = this.screenOf(v.x, lift(u) + UNIT_HEIGHT[u.type] * 0.8, v.y, this.p1);
       const d = capsuleDistance(px, py, foot, head);
-      const tolerance = Math.max(15, this.scaleAt(v.x, v.y) * def.radius * 1.25);
-      const s = d / tolerance - (isMine(u) ? 0.12 : 0);
+      const tolerance = Math.max(finger ? 24 : 15, this.scaleAt(v.x, v.y) * def.radius * 1.25);
+      const s = d / tolerance - (crew ? (isEnemy(u) ? 0.3 : 0) : isMine(u) ? 0.12 : 0);
       if (d <= tolerance && s < score) {
         score = s;
         best = u;
+        miss = d;
       }
     }
-    if (best) return best;
+    // A finger next to a unit but squarely on something else means the other thing.
+    const unit: Target = best;
+    if (unit && (!finger || miss < 13 || (crew && isEnemy(unit)))) return unit;
+    best = null;
     const nx = (px / this.width) * 2 - 1;
     const ny = 1 - (py / this.height) * 2;
     const at = this.rig.pick(nx, ny);
@@ -287,7 +347,7 @@ export class BattleView implements GameView {
         }
       }
     }
-    return best;
+    return best ?? unit;
   }
 
   private boxIds(box: ScreenBox): EntityId[] {
@@ -391,8 +451,11 @@ export class BattleView implements GameView {
     for (const e of events) this.onEvent(e);
     const over = this.session.runtime.outcome !== 'playing';
     this.controls.setEnabled(!covered);
+    this.touch.setEnabled(!covered);
     this.selection.prune(state);
     this.controls.update(dt);
+    this.clearHud();
+    this.touch.update(dt);
     this.rig.update(dt);
     this.updateRect();
     if (!covered && !over) this.audio.frame(events);
@@ -416,7 +479,8 @@ export class BattleView implements GameView {
     this.effects.update(live);
     this.drawOverlays(dt, over);
     this.stage.render();
-    this.hud.update(dt, paused, events, this.controls.band, this.controls.mouse);
+    if (device.touch && !covered) this.stage.adapt(realDt);
+    this.hud.update(dt, paused, events, this.touch.band ?? this.controls.band, this.controls.mouse);
   }
 
   private updateRect(): void {
@@ -620,7 +684,7 @@ export class BattleView implements GameView {
   /** How far the thing you are about to place will reach. */
   private drawAim(): void {
     const { mode } = this.actions;
-    if (mode.kind !== 'target' || !this.controls.mouse.over) return;
+    if (mode.kind !== 'target' || !this.controls.mouse.over || device.touch) return;
     const r = mode.order === 'placePad' ? UNIT_DEFS.stickerLayer.pads!.radius : mode.order === 'placeMine' ? MINE.weapon.splash! : mode.order === 'sweep' ? 8 : mode.order === 'support:flare' ? SUPPORT_DEFS.flare.reveal!.radius : 0;
     if (!r) return;
     const at = this.rig.pick((this.controls.mouse.x / this.width) * 2 - 1, 1 - (this.controls.mouse.y / this.height) * 2);
@@ -657,7 +721,7 @@ export class BattleView implements GameView {
     for (const b of this.ghosts.values()) b.begin();
     if (mode.kind === 'place') {
       const def = BUILDING_DEFS[mode.building];
-      const at = this.rig.pick((this.controls.mouse.x / this.width) * 2 - 1, 1 - (this.controls.mouse.y / this.height) * 2);
+      const at = this.touch.ghost ?? this.rig.pick((this.controls.mouse.x / this.width) * 2 - 1, 1 - (this.controls.mouse.y / this.height) * 2);
       const spots = this.actions.ghostSpots(at.x, at.y);
       let batch = this.ghosts.get(mode.building);
       if (!batch) {
@@ -747,7 +811,9 @@ export class BattleView implements GameView {
     if (this.disposed) return;
     this.disposed = true;
     this.resize.disconnect();
+    this.offDevice();
     this.controls.dispose();
+    this.touch.dispose();
     this.hud.dispose();
     for (const b of this.ghosts.values()) b.dispose();
     this.overlays.dispose();

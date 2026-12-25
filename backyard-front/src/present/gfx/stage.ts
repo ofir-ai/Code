@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { device } from '../../shared/device';
 import type { MissionRules } from '../../shared/mission';
 import type { WorldUniforms } from './world';
 
@@ -136,6 +137,12 @@ export class Stage {
   private readonly lightToWorld = new THREE.Matrix4();
   private readonly tmp = new THREE.Vector3();
   private lost = false;
+  private width = 1;
+  private height = 1;
+  /** Share of the usual pixels drawn on a touch device that cannot keep up. */
+  private sharpness = 1;
+  /** `before` is the time per frame, in seconds, before the last cut. */
+  private readonly pace = { time: 0, frames: 0, before: 0, settled: false };
   private current: Look = look('noon');
   private change: { from: Look; to: Look; t: number; seconds: number } | null = null;
 
@@ -244,6 +251,9 @@ export class Stage {
 
   setQuality(q: 'low' | 'high'): void {
     this.quality = q;
+    this.sharpness = 1;
+    this.pace.before = 0;
+    this.pace.settled = false;
     const on = q === 'high';
     this.renderer.shadowMap.enabled = on;
     this.sun.castShadow = on;
@@ -255,9 +265,38 @@ export class Stage {
     }
   }
 
+  /**
+   * Phones differ a lot in speed and nobody looks for a setting while the ants
+   * are coming: if two seconds in a row are slow, draw fewer pixels. If that
+   * does not help, the pixels were not the trouble, and they come back.
+   */
+  adapt(dt: number): void {
+    // One long frame is a hitch, not a slow phone.
+    if (dt <= 0 || dt > 0.3) return;
+    this.pace.time += dt;
+    this.pace.frames++;
+    if (this.pace.time < 2) return;
+    const { pace } = this;
+    const frame = pace.time / pace.frames;
+    const useless = pace.before > 0 && frame > pace.before * 0.96;
+    pace.time = pace.frames = 0;
+    if (pace.settled) return;
+    if (useless) {
+      this.sharpness /= 0.8;
+      pace.settled = true;
+    } else {
+      if (frame < 1 / 34 || this.sharpness < 0.6) return void (pace.before = 0);
+      this.sharpness *= 0.8;
+      pace.before = frame;
+    }
+    this.resize(this.width, this.height);
+  }
+
   resize(width: number, height: number): void {
-    const cap = this.quality === 'low' ? 1 : 2;
-    const ratio = Math.min(cap, window.devicePixelRatio || 1);
+    this.width = width;
+    this.height = height;
+    const cap = this.quality === 'low' ? (device.touch ? 1.5 : 1) : 2;
+    const ratio = Math.min(cap, window.devicePixelRatio || 1) * (device.touch ? this.sharpness : 1);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / Math.max(1, height);

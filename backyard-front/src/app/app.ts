@@ -3,6 +3,7 @@ import { MISSIONS } from '../campaign/missions';
 import { createProgressStore } from '../campaign/progress';
 import { createGameView, createMenuBackdrop } from '../present';
 import { createScreens } from '../screens';
+import { device } from '../shared/device';
 import type { GameEvent } from '../shared/events';
 import { readSetup } from '../campaign/battles';
 import { Link, canMeet, type Match } from '../net/link';
@@ -13,6 +14,7 @@ import type { ProgressStore, Settings } from '../shared/save';
 import { TICK_SECONDS, type MissionStats } from '../shared/types';
 import type { GameView, GameViewOptions, MenuBackdrop, Screens } from '../shared/ui';
 import { AUTOSAVE, Playback, capture, createSaveStore, missionOf } from './saves';
+import { Handheld } from './handheld';
 import { createSession } from './session';
 import { installAudio, mixer } from '../audio/mixer';
 
@@ -34,7 +36,7 @@ const PLAYBACK_SLICE = 45;
  * frame loop and the fixed-step accumulator; contains no gameplay rules.
  */
 export class App {
-  readonly progress: ProgressStore = createProgressStore();
+  readonly progress: ProgressStore = createProgressStore(undefined, device.handheld ? { quality: 'low' } : {});
   readonly battles: BattleStore = createBattleStore();
   readonly saves: SaveStore = createSaveStore();
   readonly screens: Screens;
@@ -64,6 +66,7 @@ export class App {
   /** The menu is open while the battle goes on. */
   private menu = false;
   private playback: { run: Playback; game: SavedGame; mission: MissionDef } | null = null;
+  private readonly handheld = new Handheld(() => this.progress.data.settings, () => this.setPaused(true));
 
   constructor(root: HTMLElement) {
     this.stage = document.createElement('div');
@@ -110,7 +113,10 @@ export class App {
       loadGame: (id) => this.loadGame(id),
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.session && !this.match && !this.resultShown) this.setPaused(true);
+      if (!document.hidden || !this.session || this.match || this.resultShown) return;
+      // A phone may close a page in the background without another word.
+      this.autosave();
+      this.setPaused(true);
     });
     addEventListener('pagehide', () => this.autosave());
   }
@@ -170,6 +176,7 @@ export class App {
       onUiEvent: (e) => session.runtime.uiEvent(e),
     });
     this.screens.hide();
+    this.handheld.enter();
   }
 
   // --- Two players ---------------------------------------------------------
@@ -268,7 +275,7 @@ export class App {
     }
     this.endMission();
     if (how === 'lost') this.screens.showNotice('Connection lost', `The battle against ${foe} cannot go on: the connection to the server broke off.`);
-    else this.screens.showNotice('Out of step', 'The two computers no longer agree on what happened in this battle, so it has ended without a winner. Make sure that both have opened the same address.');
+    else this.screens.showNotice('Out of step', 'The two devices no longer agree on what happened in this battle, so it has ended without a winner. Make sure that both have opened the same address.');
   }
 
   // --- Saved games ---------------------------------------------------------
@@ -341,6 +348,7 @@ export class App {
     this.resultShown = false;
     this.final = null;
     if (returnToMenu) {
+      this.handheld.leave();
       this.showBackdrop();
       mixer?.music('home');
     }

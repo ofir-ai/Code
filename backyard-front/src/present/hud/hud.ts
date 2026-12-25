@@ -2,19 +2,23 @@ import type * as THREE from 'three';
 import { BUILDING_DEFS, SPEAKERS, SUPPORT_DEFS, UNIT_DEFS, UPGRADE_DEFS, type Cost } from '../../shared/catalog';
 import type { GameEvent } from '../../shared/events';
 import type { GameSession, ObjectiveView, UiEvent } from '../../shared/mission';
+import { device, onDeviceChange } from '../../shared/device';
 import type { Settings } from '../../shared/save';
+import { say } from '../../shared/touch-text';
 import type { UpcomingWave } from '../../shared/types';
 import type { EntityView } from '../gfx/entities';
-import type { Actions } from '../input/actions';
+import type { Actions, TargetOrder } from '../input/actions';
 import type { CameraRig } from '../input/camera';
 import { commandCard, type CardButton, type CardPage } from '../input/card';
 import type { Target } from '../input/orders';
+import { HOLD_MS, type Touch } from '../input/touch';
 import { idleWorkers, isEnemy, type Point, type ScreenBox, type Selection } from '../input/selection';
 import { clock, el, escapeHtml, setAttr, setClass, setStyle, setText } from './dom';
 import { IconStudio, mouseGlyph, svg, type IconKey } from './icons';
 import { Minimap } from './minimap';
 import { SelectionPanel } from './selection-panel';
 import '../hud.css';
+import './touch.css';
 
 export interface HudContext {
   readonly session: GameSession;
@@ -25,6 +29,8 @@ export interface HudContext {
   readonly corners: readonly Point[];
   readonly renderer: THREE.WebGLRenderer;
   readonly environment: THREE.Texture | null;
+  /** Fingers on the battlefield; built after the HUD. */
+  touch(): Touch;
   settings(): Settings;
   project(x: number, h: number, y: number, out: Point): Point;
   ground(x: number, y: number): number;
@@ -63,6 +69,15 @@ const SPEAKER_ICON: Record<string, IconKey> = {
   [SPEAKERS.scout]: 'u:scout',
   [SPEAKERS.field]: 'u:medic',
 };
+type Tool = 'army' | 'box' | 'add' | 'drop' | 'group' | 'rally';
+const TOOLS: [Tool, string, string, string][] = [
+  ['army', 'units', 'Army', 'Select all combat units'],
+  ['box', 'box', 'Box', 'Draw a box with the next drag'],
+  ['add', 'add', 'Add', 'Add to the selection and line up orders'],
+  ['drop', 'cross', 'Deselect', 'Deselect'],
+  ['group', 'group', 'Group', 'Make a group of the selected units'],
+  ['rally', 'flag', 'Rally', 'Set the rally point'],
+];
 const FLOATS = 16;
 /** Arrows at the screen edge pointing at trouble out of view. */
 const POINTERS = 4;
@@ -72,6 +87,37 @@ export function hudScale(width: number, height: number): number {
   const k = Math.min(width / 1280, height / 720);
   return Math.max(0.93, Math.min(1.8, 1 + (k - 1) * 0.55));
 }
+
+export interface TouchLayout {
+  /** Root font size in pixels. */
+  em: number;
+  /** A phone, or a small window: details give way to the battlefield. */
+  compact: boolean;
+  /** A phone held upright: panels stack. */
+  tall: boolean;
+}
+
+/** The HUD on a screen that is touched. Buttons on the command card stay about 50 pixels wide. */
+export function touchLayout(width: number, height: number): TouchLayout {
+  const tall = width < 620 && height > width;
+  const compact = tall || height < 560 || width < 900;
+  const clamp = (lo: number, v: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const em = tall ? clamp(10.8, width / 30.5, 14.5) : compact ? clamp(10.4, Math.min(height / 30, width / 62), 14.5) : clamp(13, Math.min(height / 50, width / 72), 16);
+  return { em, compact, tall };
+}
+
+/** What to do next while an order waits for a tap. */
+const AIM_TEXT: Record<TargetOrder, [string, string]> = {
+  move: ['Move', 'Tap where they should go.'],
+  attackMove: ['Attack-move', 'Tap where to advance. They fight whatever they meet.'],
+  patrol: ['Patrol', 'Tap the far end of the patrol.'],
+  clear: ['Clear dirt', 'Tap a Dirt Mound or a Tunnel Exit.'],
+  placePad: ['Sticker pad', 'Tap the spot for the pad.'],
+  placeMine: ['Lay a mine', 'Tap the spot for the mine.'],
+  sweep: ['Sweep for mines', 'Tap the middle of the ground to sweep.'],
+  'support:flare': ['Flare Kite', 'Tap where you want to see.'],
+  rally: ['Rally point', 'Tap where new units should go. Something to gather works too.'],
+};
 
 export function progressLabel(p: NonNullable<ObjectiveView['progress']>): string {
   if (p.unit === 'percent') return `${Math.floor(Math.min(p.current, p.target))}%`;
@@ -119,6 +165,20 @@ export class Hud {
   private hovered: string | null = null;
   private readonly groups = el('nav', 'h-groups');
   private groupSig = '';
+  private lastGroup = { n: 0, t: -1e9 };
+  private readonly bottom = el('footer', 'hud-bottom');
+  private readonly centre = el('div', 'hud-centre');
+  private readonly middle = el('div', 'h-middle');
+  /** For fingers only: what a keyboard would offer. */
+  private readonly tools = el('nav', 'h-tools');
+  private readonly tool = {} as Record<Tool, HTMLButtonElement>;
+  /** For fingers only: says what the next tap does, and gets out of it. */
+  private readonly aim = el('section', 'h-part h-aim');
+  private place = { ok: true, reason: null as string | null, count: 0 };
+  /** Height of the panels along the lower edge, in pixels. */
+  private dock = 0;
+  private compact = false;
+  private readonly off: () => void;
   private readonly floats: FloatText[] = [];
   private nextFloat = 0;
   private readonly ghostTag = el('div', 'ghost-tag');
@@ -192,8 +252,9 @@ export class Hud {
     // Objectives and tip.
     this.held = new Set([...ctx.session.state.zones.values()].filter((z) => z.owner === 'player').map((z) => z.id));
     const left = this.left;
-    this.orders = el('section', 'h-part h-orders', '<h2>Orders</h2><div class="h-list"></div>');
+    this.orders = el('section', 'h-part h-orders', `<h2>Orders</h2><div class="h-list"></div><button class="h-more" tabindex="-1" aria-label="All orders">${svg('arrow')}</button>`);
     this.orders.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('.h-more')) return void this.orders.classList.toggle('open');
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-objective]')?.dataset.objective;
       const o = ctx.session.runtime.objectives.find((x) => x.id === id);
       if (o?.markers.length) ctx.rig.lookAt(o.markers[0].x, o.markers[0].y);
@@ -202,13 +263,12 @@ export class Hud {
     this.tip.hidden = true;
     left.append(this.orders, this.tip);
 
-    const centre = el('div', 'hud-centre');
+    const { centre, bottom, middle } = this;
     centre.append(this.waves, this.alertBox);
     this.toastNode.dataset.hud = 'toast';
     this.toastNode.setAttribute('role', 'status');
 
     // Bottom row.
-    const bottom = el('footer', 'hud-bottom');
     const mapPart = el('section', 'h-part h-mapbox');
     this.minimapCanvas.width = this.minimapCanvas.height = 200;
     this.minimapCanvas.dataset.hud = 'minimap';
@@ -216,33 +276,159 @@ export class Hud {
     this.minimap = new Minimap(this.minimapCanvas, ctx.session.terrain);
     this.bindMinimap();
     this.panel = new SelectionPanel(ctx, icon);
-    const middle = el('div', 'h-middle');
     middle.append(this.groups, this.panel.root);
     this.card.innerHTML = '<h2></h2><div class="h-grid"></div>';
     this.cardTitle = this.card.querySelector('h2')!;
     this.cardGrid = this.card.querySelector('.h-grid')!;
     this.card.addEventListener('click', (e) => this.cardClick(e));
-    this.card.addEventListener('mouseover', (e) => this.hover((e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd ?? null));
-    this.card.addEventListener('mouseleave', () => this.hover(null));
+    this.card.addEventListener('mouseover', (e) => !device.touch && this.hover((e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd ?? null));
+    this.card.addEventListener('mouseleave', () => !device.touch && this.hover(null));
+    // A finger that rests on a button reads what it does instead of pressing it.
+    this.onRest(this.card, '[data-cmd]', (b) => this.hover(b.dataset.cmd!), () => this.hover(null));
     this.groups.addEventListener('click', (e) => {
-      const n = (e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group;
-      if (n) ctx.actions.recallGroup(Number(n), false);
+      const n = Number((e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group);
+      if (!n) return;
+      const now = performance.now();
+      const twice = device.touch && this.lastGroup.n === n && now - this.lastGroup.t < 450;
+      this.lastGroup = { n, t: now };
+      ctx.actions.recallGroup(n, twice);
     });
-    bottom.append(mapPart, middle, this.card);
+    this.onRest(this.groups, '[data-group]', (b) => ctx.actions.assignGroup(Number(b.dataset.group)));
+    this.buildTools();
+    bottom.append(this.tools, mapPart, middle, this.card, this.aim);
 
     this.tooltip.hidden = true;
     this.ghostTag.hidden = true;
     this.outcome.hidden = true;
     root.append(top, left, centre, this.radio, bottom, this.toastNode, this.tooltip, this.ghostTag, this.outcome);
     host.append(root);
+    this.off = onDeviceChange(() => this.refresh());
   }
 
   private readonly worldLayer: HTMLElement;
+
+  /** The player has picked up a mouse, or put it down: every label and size may change. */
+  private refresh(): void {
+    this.width = 0;
+    this.cardSig = this.groupSig = '';
+    this.cardClock = 1;
+    this.tipId = null;
+    this.hover(null);
+    this.panel.refresh();
+  }
+
+  /** Calls `fn` once a finger has rested on a matching child, and swallows the click that follows. */
+  private onRest(node: HTMLElement, selector: string, fn: (hit: HTMLElement) => void, end?: () => void): void {
+    let timer = 0;
+    let rested = false;
+    const stop = () => {
+      clearTimeout(timer);
+      if (rested) end?.();
+    };
+    node.addEventListener('pointerdown', (e) => {
+      rested = false;
+      const hit = (e.target as HTMLElement).closest<HTMLElement>(selector);
+      if (!hit || e.pointerType === 'mouse') return;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        rested = true;
+        fn(hit);
+      }, HOLD_MS);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave'] as const) node.addEventListener(type, stop);
+    node.addEventListener('click', (e) => {
+      if (!rested) return;
+      rested = false;
+      e.stopImmediatePropagation();
+    }, { capture: true });
+  }
+
+  private buildTools(): void {
+    const { actions, selection } = this.ctx;
+    for (const [id, icon, label, title] of TOOLS) {
+      const b = el('button', '', `${svg(icon)}<span>${label}</span>`);
+      b.dataset.tool = id;
+      b.tabIndex = -1;
+      b.setAttribute('aria-label', title);
+      this.tool[id] = b;
+      this.tools.append(b);
+    }
+    this.tools.addEventListener('click', (e) => {
+      const touch = this.ctx.touch();
+      switch ((e.target as HTMLElement).closest<HTMLElement>('[data-tool]')?.dataset.tool as Tool | undefined) {
+        case 'army':
+          return actions.selectAllCombat();
+        case 'box':
+          touch.boxing = !touch.boxing;
+          if (touch.boxing) this.toast('Now drag a box around your units.', 'info');
+          return;
+        case 'add':
+          touch.adding = !touch.adding;
+          this.toast(touch.adding ? 'Add is on: taps join the selection, orders line up.' : 'Add is off.', 'info');
+          return;
+        case 'drop':
+          return actions.select([]);
+        case 'group': {
+          const free = selection.groups.findIndex((g, n) => n > 0 && !g.length);
+          if (free > 0) actions.assignGroup(free);
+          else this.toast('All nine groups are taken. Hold a finger on a number to use it again.', 'info');
+          return;
+        }
+        case 'rally':
+          return actions.arm('rally');
+      }
+    });
+    this.aim.innerHTML = '<div><h2></h2><p></p></div><button data-aim="cancel" tabindex="-1">Cancel</button><button data-aim="place" tabindex="-1">Place</button>';
+    this.aim.addEventListener('click', (e) => {
+      const what = (e.target as HTMLElement).closest<HTMLElement>('[data-aim]')?.dataset.aim;
+      if (what === 'cancel') actions.cancelMode();
+      else if (what === 'place') this.ctx.touch().confirm();
+    });
+  }
+
+  private updateTools(): void {
+    const { root, tool, ctx } = this;
+    const { mode, selection, session } = ctx.actions;
+    const aiming = device.touch && mode.kind !== 'normal';
+    setClass(root, 'aiming', aiming);
+    if (!device.touch) return;
+    const touch = ctx.touch();
+    setClass(tool.box, 'on', touch.boxing);
+    setClass(tool.add, 'on', touch.adding);
+    const crew = selection.commandable(session.state).length;
+    const b = selection.building(session.state);
+    const grouped = selection.groups.some((g) => g.length > 0 && g.length === selection.size && g.every((id) => selection.has(id)));
+    const show = (t: Tool, on: boolean) => {
+      if (tool[t].hidden === on) tool[t].hidden = !on;
+    };
+    show('drop', selection.size > 0);
+    show('group', crew > 0 && !grouped);
+    show('rally', !!b && b.faction === 'player' && b.complete && BUILDING_DEFS[b.type].trains.length > 0);
+    if (!aiming) return;
+    const { ok, reason, count } = this.place;
+    const [title, text] =
+      mode.kind === 'target'
+        ? AIM_TEXT[mode.order]
+        : [BUILDING_DEFS[mode.building].name, !ok ? (reason ?? 'It cannot go there.') : count > 1 ? `${count} sections` : mode.building === 'barricade' ? 'Drag it sideways to make a wall.' : 'Drag it to where it should stand.'];
+    setText(this.aim.querySelector('h2')!, title);
+    setText(this.aim.querySelector('p')!, text);
+    setClass(this.aim, 'bad', mode.kind === 'place' && !ok);
+    setClass(this.aim, 'placing', mode.kind === 'place');
+  }
+
+  /** The part of the screen between the panels at the top and at the bottom. */
+  clear(): ScreenBox {
+    // Upright, orders, tips and the radio lie across the whole top.
+    const top = this.em * (this.tall ? 9 : 4);
+    return { x0: 0, y0: top, x1: this.width || 1, y1: Math.max(top + 40, this.height - this.dock) };
+  }
 
   private bindMinimap(): void {
     const c = this.minimapCanvas;
     const { ctx } = this;
     let dragging = false;
+    let rest = 0;
+    const from: Point = { x: 0, y: 0 };
     const at = (e: PointerEvent): Point => {
       const r = c.getBoundingClientRect();
       const k = c.width / Math.max(1, r.width);
@@ -259,9 +445,17 @@ export class Hud {
       }
       if (e.button !== 0) return;
       if (mode.kind === 'target') {
-        ctx.actions.target(mode.order, this.enemyNear(p), p.x, p.y, e.shiftKey);
+        ctx.actions.target(mode.order, this.enemyNear(p), p.x, p.y, e.shiftKey || (device.touch && ctx.touch().adding));
         return;
       }
+      // A finger that rests on the map sends the selected units there.
+      if (e.pointerType !== 'mouse')
+        rest = window.setTimeout(() => {
+          dragging = false;
+          ctx.actions.context(this.enemyNear(p), p.x, p.y, ctx.touch().adding);
+        }, HOLD_MS + 80);
+      from.x = e.clientX;
+      from.y = e.clientY;
       dragging = true;
       c.setPointerCapture(e.pointerId);
       ctx.rig.lookAt(p.x, p.y);
@@ -269,10 +463,14 @@ export class Hud {
     });
     c.addEventListener('pointermove', (e) => {
       if (!dragging) return;
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > 8) clearTimeout(rest);
       const p = at(e);
       ctx.rig.lookAt(p.x, p.y);
     });
-    const stop = () => (dragging = false);
+    const stop = () => {
+      dragging = false;
+      clearTimeout(rest);
+    };
     c.addEventListener('pointerup', stop);
     c.addEventListener('pointercancel', stop);
   }
@@ -353,6 +551,9 @@ export class Hud {
   }
 
   placement(mouse: Point | null, ok: boolean, reason: string | null, count: number): void {
+    this.place = { ok, reason, count };
+    // Fingers have a panel for this, clear of the hand.
+    if (device.touch) mouse = null;
     const show = !!mouse && (!ok || count > 1);
     if (this.ghostTag.hidden === show) this.ghostTag.hidden = !show;
     if (!show || !mouse) return;
@@ -379,7 +580,7 @@ export class Hud {
       same.y = y;
       return;
     }
-    const node = el('button', `h-alert ${tone}`, `<b></b><small>Space: go there</small>`);
+    const node = el('button', `h-alert ${tone}`, `<b></b><small>${say('Space: go there')}</small>`);
     node.tabIndex = -1;
     setText(node.querySelector('b')!, text);
     const a: Alert = { text, tone, x, y, t: 0, life, node };
@@ -533,10 +734,10 @@ export class Hud {
     const face = stranger ? '<span class="h-nobody" aria-hidden="true">?</span>' : `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper')}" alt="">`;
     const node = el('div', `h-msg ${tone}${stranger ? ' stranger' : ''}`, `${face}<div><b></b><p></p></div>`);
     setText(node.querySelector('b')!, name);
-    setText(node.querySelector('p')!, text);
+    setText(node.querySelector('p')!, say(text));
     this.radio.append(node);
     this.messages.push({ node, t: 0, life: 5 + text.length * 0.055 });
-    if (this.messages.length > 3) this.messages.shift()!.node.remove();
+    if (this.messages.length > (this.compact ? 1 : 3)) this.messages.shift()!.node.remove();
   }
 
   /** Red flare around the screen edge; stronger for the base itself. */
@@ -544,6 +745,14 @@ export class Hud {
     this.danger.className = 'h-danger';
     void this.danger.offsetWidth;
     this.danger.className = `h-danger go${strong ? ' strong' : ''}`;
+  }
+
+  private point(n: number, x: number, y: number, px: number, py: number, dx: number, dy: number): void {
+    const node = this.pointers[n];
+    this.pointed[n].x = x;
+    this.pointed[n].y = y;
+    if (node.hidden) node.hidden = false;
+    setStyle(node, 'transform', `translate(${px.toFixed(0)}px, ${py.toFixed(0)}px) translate(-50%, -50%) rotate(${Math.round((Math.atan2(dy, dx) * 180) / Math.PI)}deg)`);
   }
 
   /** Points at warnings and incoming waves that are outside the view. */
@@ -554,7 +763,7 @@ export class Hud {
       const { width: w, height: h } = this;
       const p = this.ctx.project(x, this.ctx.ground(x, y), y, this.tmp);
       const top = this.em * 5.5;
-      const bottom = h - this.em * 17;
+      const bottom = h - (device.touch ? this.dock + this.em * 2.5 : this.em * 17);
       if (p.x > 0 && p.x < w && p.y > 0 && p.y < bottom) return;
       const cx = w / 2;
       const cy = (top + bottom) / 2;
@@ -565,15 +774,11 @@ export class Hud {
       let px = cx + dx * k;
       const py = cy + dy * k;
       // Never underneath the orders panel.
+      if (this.tall) return this.point(n++, x, y, px, Math.max(py, this.leftBottom + this.em * 2.5), dx, dy);
       if (py < this.leftBottom + this.em * 2) px = Math.max(px, this.em * 24.5);
       // Nor underneath the radio messages.
       if (this.messages.length && py < this.radioBottom + this.em * 2) px = Math.min(px, w - this.em * 24.5);
-      const node = this.pointers[n];
-      this.pointed[n].x = x;
-      this.pointed[n].y = y;
-      n++;
-      if (node.hidden) node.hidden = false;
-      setStyle(node, 'transform', `translate(${px.toFixed(0)}px, ${py.toFixed(0)}px) translate(-50%, -50%) rotate(${Math.round((Math.atan2(dy, dx) * 180) / Math.PI)}deg)`);
+      this.point(n++, x, y, px, py, dx, dy);
     };
     for (const a of this.alerts) if (a.tone === 'warning') put(a.x, a.y);
     for (const v of this.waveNodes.values()) put(v.wave.x, v.wave.y);
@@ -605,6 +810,7 @@ export class Hud {
     this.waveBanners();
     this.transients(dt);
     this.panel.update();
+    this.updateTools();
     this.cardClock += dt;
     if (this.cardClock > 0.12 || this.cardSelection !== ctx.selection.version || this.cardPage !== ctx.actions.page) {
       this.cardClock = 0;
@@ -614,6 +820,7 @@ export class Hud {
       this.updateGroups();
       this.leftBottom = this.left.offsetTop + this.left.offsetHeight;
       this.radioBottom = this.radio.offsetTop + this.radio.offsetHeight;
+      if (device.touch) this.measureDock();
     }
     this.minimap.update(dt, {
       state: ctx.session.state,
@@ -634,13 +841,38 @@ export class Hud {
     }
   }
 
+  private measureDock(): void {
+    this.dock = this.height - this.bottom.offsetTop;
+    setStyle(this.root, '--dock', `${this.dock}px`);
+  }
+
+  private tall = false;
+
   private layout(w: number, h: number): void {
     this.width = w;
     this.height = h;
-    this.em = 14 * hudScale(w, h);
+    const { root } = this;
+    setClass(root, 'touch', device.touch);
+    // The style sheet notes the notch and the home bar as padding; nothing else uses it.
+    const pad = getComputedStyle(root);
+    const inset = (side: string) => parseFloat(pad.getPropertyValue(`padding-${side}`)) || 0;
+    const t = device.touch ? touchLayout(w - inset('left') - inset('right'), h - inset('top') - inset('bottom')) : { em: 14 * hudScale(w, h), compact: false, tall: false };
+    this.em = t.em;
+    this.compact = t.compact;
+    setClass(root, 'compact', t.compact);
+    setClass(root, 'tall', t.tall);
+    if (t.tall !== this.tall) {
+      this.tall = t.tall;
+      // Upright, everything at the top shares one column.
+      if (t.tall) this.left.append(this.orders, this.centre, this.tip, this.radio);
+      else root.insertBefore(this.centre, this.bottom), root.insertBefore(this.radio, this.bottom);
+    }
+    if (device.touch) this.tools.append(this.groups);
+    else this.middle.prepend(this.groups);
     this.root.style.fontSize = `${this.em.toFixed(2)}px`;
     const px = Math.round(this.minimapCanvas.clientWidth * Math.min(2, devicePixelRatio || 1));
     if (px > 40) this.minimap.setSize(px);
+    if (device.touch) this.measureDock();
   }
 
   private resources(dt: number): void {
@@ -670,6 +902,7 @@ export class Hud {
     this.markers.length = 0;
     let hinted = false;
     let shown = 0;
+    let current: HTMLElement | null = null;
     for (const o of objectives) {
       let r = this.rows.get(o.id);
       if (o.status === 'hidden') {
@@ -695,10 +928,14 @@ export class Hud {
       if (live) setStyle(r.bar, 'width', `${(Math.min(1, o.progress!.current / Math.max(1e-6, o.progress!.target)) * 100).toFixed(1)}%`);
       const hint = o.status === 'active' && !!o.hint && !hinted;
       if (hint) hinted = true;
-      setText(r.hint, hint ? o.hint! : '');
+      setText(r.hint, hint ? say(o.hint!) : '');
+      if (!current && o.status === 'active') current = r.row;
       if (o.status === 'active') for (const m of o.markers) this.markers.push(m);
     }
     setClass(this.orders, 'empty', shown === 0);
+    // Small screens show one order until asked for the rest.
+    for (const r of this.rows.values()) setClass(r.row, 'current', r.row === current);
+    setClass(this.orders, 'several', shown > 1);
   }
 
   private showTip(): void {
@@ -708,8 +945,8 @@ export class Hud {
     this.tipId = t?.id ?? null;
     this.tip.hidden = !t;
     if (!t) return;
-    const keys = t.keys.map((k) => mouseGlyph(k) ?? `<kbd>${escapeHtml(k)}</kbd>`).join('');
-    this.tip.innerHTML = `${keys ? `<div class="h-keys">${keys}</div>` : ''}<p>${escapeHtml(t.text)}</p><button class="h-close" tabindex="-1" aria-label="Dismiss tip">${svg('cross')}</button>`;
+    const keys = device.touch ? '' : t.keys.map((k) => mouseGlyph(k) ?? `<kbd>${escapeHtml(k)}</kbd>`).join('');
+    this.tip.innerHTML = `${keys ? `<div class="h-keys">${keys}</div>` : ''}<p>${escapeHtml(say(t.text))}</p><button class="h-close" tabindex="-1" aria-label="Dismiss tip">${svg('cross')}</button>`;
     this.tip.dataset.tip = t.id;
     this.tip.querySelector('.h-close')!.addEventListener('click', () => runtime.dismissTip());
   }
@@ -855,6 +1092,7 @@ export class Hud {
   }
 
   dispose(): void {
+    this.off();
     this.studio.dispose();
     this.root.remove();
   }

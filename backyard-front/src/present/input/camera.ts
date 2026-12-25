@@ -5,14 +5,32 @@ export interface CameraLimits {
   height: number;
 }
 
+export interface Zoom {
+  min: number;
+  start: number;
+  max: number;
+}
+
 /** Visible ground width in tiles (along the screen's horizontal centre line). */
-export const ZOOM = { min: 15, start: 28, max: 44 };
+export const ZOOM: Zoom = { min: 15, start: 28, max: 44 };
 /** How far past the map edge the view centre may drift, in tiles. */
 const FOV = 32;
 
+/**
+ * Zoom range for a screen that is touched. A finger needs tiles of a certain
+ * size, so the range follows the width of the screen; a phone held upright sees
+ * as much ground from north to south as a monitor does, and less to the sides.
+ */
+export function touchZoom(width: number, height: number): Zoom {
+  const aspect = width / Math.max(1, height);
+  const max = Math.max(13, Math.min(ZOOM.max, aspect * 26));
+  const start = Math.min(max * 0.8, Math.max(9.5, width / 33));
+  return { min: Math.max(5.5, start * 0.55), start, max };
+}
+
 /** Flatter when close, steeper when far, in radians. */
-export function pitchFor(span: number): number {
-  const t = (span - ZOOM.min) / (ZOOM.max - ZOOM.min);
+export function pitchFor(span: number, zoom = ZOOM): number {
+  const t = (span - zoom.min) / (zoom.max - zoom.min);
   return ((47 + Math.max(0, Math.min(1, t)) * 12) * Math.PI) / 180;
 }
 
@@ -22,8 +40,8 @@ export function distanceFor(span: number, aspect: number): number {
 }
 
 /** Visible ground north, south and to each side of the focus point, in tiles. */
-export function footprint(span: number, aspect: number): { north: number; south: number; side: number } {
-  const pitch = pitchFor(span);
+export function footprint(span: number, aspect: number, zoom = ZOOM): { north: number; south: number; side: number } {
+  const pitch = pitchFor(span, zoom);
   const d = distanceFor(span, aspect);
   const h = Math.sin(pitch) * d;
   const back = Math.cos(pitch) * d;
@@ -39,8 +57,8 @@ export function footprint(span: number, aspect: number): { north: number; south:
  * Keeps the focus where at most a few tiles of backdrop show. Maps smaller
  * than the view are centred on that axis.
  */
-export function clampFocus(x: number, y: number, span: number, aspect: number, map: CameraLimits, reserve = 0): { x: number; y: number } {
-  const f = footprint(span, aspect);
+export function clampFocus(x: number, y: number, span: number, aspect: number, map: CameraLimits, reserve = 0, zoom = ZOOM): { x: number; y: number } {
+  const f = footprint(span, aspect, zoom);
   const over = 4;
   const clamp = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
   return {
@@ -57,6 +75,9 @@ export class CameraRig {
   span = ZOOM.start;
   /** Tiles hidden by the HUD at the bottom, added to the southern limit. */
   reserve = 2;
+  /** Tiles that a thing one jumps to appears above the middle, clear of the HUD. */
+  raise = 0;
+  zoomRange: Zoom = ZOOM;
   private tx: number;
   private ty: number;
   private tSpan = ZOOM.start;
@@ -78,7 +99,7 @@ export class CameraRig {
   }
 
   private clamp(): void {
-    const c = clampFocus(this.tx, this.ty, this.tSpan, this.camera.aspect, this.map, this.reserve);
+    const c = clampFocus(this.tx, this.ty, this.tSpan, this.camera.aspect, this.map, this.reserve, this.zoomRange);
     this.tx = c.x;
     this.ty = c.y;
   }
@@ -96,7 +117,18 @@ export class CameraRig {
     this.y = this.ty;
   }
 
+  /** Stops any movement under way, so that the ground can be held by a finger. */
+  grab(): void {
+    this.tx = this.x;
+    this.ty = this.y;
+    this.tSpan = this.span;
+  }
+
   lookAt(x: number, y: number, instant = false): void {
+    this.move(x, y + this.raise, instant);
+  }
+
+  private move(x: number, y: number, instant: boolean): void {
     this.tx = x;
     this.ty = y;
     this.clamp();
@@ -108,13 +140,28 @@ export class CameraRig {
 
   /** Jumps to a remembered view. */
   show(x: number, y: number, span: number): void {
-    this.span = this.tSpan = Math.max(ZOOM.min, Math.min(ZOOM.max, span));
-    this.lookAt(x, y, true);
+    this.span = this.tSpan = this.within(span);
+    this.move(x, y, true);
+  }
+
+  private within(span: number): number {
+    return Math.max(this.zoomRange.min, Math.min(this.zoomRange.max, span));
+  }
+
+  /** Another screen size: keeps things as large as they were. */
+  setRange(zoom: Zoom, span: number): void {
+    this.zoomRange = zoom;
+    this.span = this.tSpan = this.within(span);
+  }
+
+  /** Zoom that follows two fingers without any easing. */
+  scale(factor: number): void {
+    this.span = this.tSpan = this.within(this.span * factor);
   }
 
   /** Zoom by wheel steps, keeping the ground point under the cursor in place. */
   zoom(steps: number, at: { x: number; y: number } | null): boolean {
-    const next = Math.max(ZOOM.min, Math.min(ZOOM.max, this.tSpan * Math.pow(1.13, steps)));
+    const next = this.within(this.tSpan * Math.pow(1.13, steps));
     if (next === this.tSpan) return false;
     if (at) {
       const k = 1 - next / this.tSpan;
@@ -137,7 +184,7 @@ export class CameraRig {
     this.y += (this.ty - this.y) * k;
     this.span += (this.tSpan - this.span) * k;
     this.shake *= Math.exp(-dt * 7);
-    const pitch = pitchFor(this.span);
+    const pitch = pitchFor(this.span, this.zoomRange);
     const d = distanceFor(this.span, this.camera.aspect);
     // Follow large hills only, so the picture does not wobble over bumps.
     this.h += (this.ground(this.x, this.y) * 0.6 - this.h) * (1 - Math.exp(-dt * 4));

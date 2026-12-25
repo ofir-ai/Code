@@ -70,6 +70,13 @@ export class Mixer {
 
   private async decode(url: string): Promise<AudioBuffer> {
     // Production URLs are embedded in the HTML. Vite serves files in development.
+    // Some web hosts forbid a page to fetch anything, even what is embedded in it.
+    if (url.startsWith('data:')) {
+      const text = atob(url.slice(url.indexOf(',') + 1));
+      const bytes = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+      return this.context.decodeAudioData(bytes.buffer);
+    }
     const response = await fetch(url);
     if (!response.ok) throw new Error('Missing audio asset');
     return this.context.decodeAudioData(await response.arrayBuffer());
@@ -219,9 +226,11 @@ export function installAudio(root: HTMLElement, settings: Settings, inGame: () =
         return;
       }
     }
-    if (mixer.context.state === 'suspended') void mixer.context.resume().catch(() => {});
+    // A phone call leaves Safari 'interrupted', which is neither suspended nor running.
+    if (mixer.context.state !== 'running') void mixer.context.resume().catch(() => {});
   }
-  window.addEventListener('pointerdown', unlock, true);
+  // A finger counts as a gesture only once it is lifted.
+  for (const type of ['pointerdown', 'pointerup', 'touchend'] as const) window.addEventListener(type, unlock, true);
   window.addEventListener('keydown', unlock, true);
   root.addEventListener('click', e => {
     if (e.target instanceof Element && e.target.closest('button')) mixer?.play('click', 0.23, 0, 1.14);

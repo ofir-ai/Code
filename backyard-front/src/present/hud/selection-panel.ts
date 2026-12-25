@@ -1,5 +1,6 @@
 import { BUILDING_DEFS, MAX_QUEUE, NODE_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName, buildingWeapon, unitName, type WeaponDef } from '../../shared/catalog';
 import type { BuildingState, NodeState, UnitActivity, UnitState, UnitType } from '../../shared/types';
+import { say } from '../../shared/touch-text';
 import { isEnemy } from '../input/selection';
 import { el, escapeHtml, setClass, setStyle, setText } from './dom';
 import type { HudContext } from './hud';
@@ -59,6 +60,11 @@ export class SelectionPanel {
     return true;
   }
 
+  /** Writes everything anew, for a player who has just picked up a mouse or put it down. */
+  refresh(): void {
+    this.signature = '';
+  }
+
   update(): void {
     const { session, selection } = this.ctx;
     const { state } = session;
@@ -71,7 +77,7 @@ export class SelectionPanel {
       if (b) this.building(b);
       else if (n) this.node(n);
       else
-        this.rebuild('none', () => `<div class="pick-none"><span>Click a soldier, or drag a box around several.</span></div>`);
+        this.rebuild('none', () => `<div class="pick-none"><span>${say('Click a soldier, or drag a box around several.')}</span></div>`);
     }
   }
 
@@ -178,7 +184,7 @@ export class SelectionPanel {
       setStyle(this.ref('work'), 'width', `${(b.progress * 100).toFixed(1)}%`);
       setText(this.ref('worktext'), `${Math.floor(b.progress * 100)}% built`);
       const busy = [...this.ctx.session.state.units.values()].some((u) => u.activity === 'building' && u.target === b.id);
-      setText(this.ref('doing'), busy ? 'Work is under way.' : 'Right-click it with a Hauler or a Toy Dozer to continue.');
+      setText(this.ref('doing'), busy ? 'Work is under way.' : say('Right-click it with a Hauler or a Toy Dozer to continue.'));
     } else if (trains) {
       const q = b.queue[0];
       if (q) {
@@ -186,7 +192,7 @@ export class SelectionPanel {
         const left = Math.ceil(UNIT_DEFS[q.unit].buildTime * (1 - q.progress));
         setText(this.ref('doing'), q.blocked ? `${UNIT_DEFS[q.unit].name} is waiting: unit limit reached or exit blocked.` : `Training ${UNIT_DEFS[q.unit].name}: ${left} s`);
       } else if (kit) setText(this.ref('doing'), fitText);
-      else setText(this.ref('doing'), b.rally ? 'Ready. Rally point set.' : 'Ready. Right-click the ground to set a rally point.');
+      else setText(this.ref('doing'), b.rally ? 'Ready. Rally point set.' : say('Ready. Right-click the ground to set a rally point.'));
       setClass(this.ref('doing'), 'warn', !!q?.blocked);
     } else if (kit) setText(this.ref('doing'), fitText);
   }

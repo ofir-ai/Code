@@ -1,6 +1,6 @@
 // Zero-dependency server for the offline production build.
 // Usage: node serve.mjs [port] [--lan] [--no-open]
-//   --lan   lets other computers on the same network in, for battles between two players.
+//   --lan   lets other devices on the same network in: phones and tablets, and battles between two players.
 //           Without it only this computer can reach the game.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -34,7 +34,7 @@ attachRelay(server, () => (lan ? homeAddresses(port) : []));
 server.listen(port, lan ? '0.0.0.0' : '127.0.0.1', () => {
   const url = `http://localhost:${port}/`;
   console.log(`Backyard Front is running at ${url}`);
-  if (lan) console.log(`Another player on the same network opens:\n${homeAddresses(port).map((a) => `  ${a}`).join('\n') || '  (no network connection found)'}`);
+  if (lan) console.log(`On a phone, a tablet or another computer on the same network, open:\n${homeAddresses(port).map((a) => `  ${a}`).join('\n') || '  (no network connection found)'}`);
   console.log('Press Ctrl+C to stop.');
   if (args.includes('--no-open')) return;
   const [cmd, a] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
