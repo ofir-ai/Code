@@ -48,6 +48,7 @@ export class SelectionPanel {
     if (sig === this.signature) return false;
     this.signature = sig;
     this.root.innerHTML = html();
+    setClass(this.root, 'slim', sig === 'none');
     this.refs.clear();
     return true;
   }
@@ -64,7 +65,7 @@ export class SelectionPanel {
       if (b) this.building(b);
       else if (n) this.node(n);
       else
-        this.rebuild('none', () => `<div class="pick-none"><b>Nothing selected</b><span>Click a soldier, or drag a box around several.</span></div>`);
+        this.rebuild('none', () => `<div class="pick-none"><span>Click a soldier, or drag a box around several.</span></div>`);
     }
   }
 

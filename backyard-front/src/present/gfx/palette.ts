@@ -3,7 +3,7 @@ import type { Style } from './geo';
 
 /** Plastic colours per side, multiplied onto the grey unit models. */
 export const FACTION_TINT: Record<Faction, [number, number, number]> = {
-  player: hex('#86a03e'),
+  player: hex('#7f9c38'),
   ally: hex('#d9b877'),
   neutral: hex('#a5a9a2'),
   ants: [1, 1, 1],

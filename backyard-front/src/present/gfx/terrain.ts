@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SURFACES, SURFACE_DEFS, elevationAt, type MapDef, type Surface, type TerrainGrid } from '../../shared/terrain';
 import { hash2, valueNoise } from '../../shared/rng';
 import { TEXTURE_TILES, surfacePixels } from './textures';
-import { NOISE_PARS, WORLD_PARS, type WorldUniforms } from './world';
+import { NOISE_PARS, WATER_PARS, WORLD_PARS, type WorldUniforms } from './world';
 
 /** Ground drawn beyond the playable map on every side, in tiles. */
 export const MARGIN = 30;
@@ -232,6 +232,7 @@ export class TerrainView {
           uniform float uFlood;
           ${WORLD_PARS}
           ${NOISE_PARS}
+          ${WATER_PARS}
           vec4 bfTile( ivec2 p ) { return texelFetch( uIndex, clamp( p, ivec2( 0 ), ivec2( ${W - 1}, ${H - 1} ) ), 0 ); }
           int bfId( vec4 t ) { return int( t.r * 255.0 + 0.5 ); }`,
         )
@@ -310,9 +311,7 @@ export class TerrainView {
             vec3 grad = sign( det ) * ( dFdx( bfHeight ) * r1 + dFdy( bfHeight ) * r2 );
             normal = normalize( abs( det ) * normal - grad * bfRelief * 1.7 );
             if ( bfWater > 0.01 ) {
-              vec2 p = vWorldP.xz;
-              float t = uTime * 0.55;
-              vec2 r = vec2( bfNoise( p * 2.1 + vec2( t, t * 0.7 ) ) - bfNoise( p * 2.1 + vec2( 0.35 + t, t * 0.7 ) ), bfNoise( p * 2.1 - vec2( t * 0.8, t ) ) - bfNoise( p * 2.1 + vec2( - t * 0.8, 0.35 - t ) ) );
+              vec2 r = bfRipple( vWorldP.xz * 1.5, uTime * 0.55 );
               vec3 wn = normalize( ( viewMatrix * vec4( normalize( vec3( r.x * 0.9, 1.0, r.y * 0.9 ) ), 0.0 ) ).xyz );
               normal = normalize( mix( normal, wn, bfWater ) );
               diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.42, 0.62, 0.66 ), bfWater );
@@ -343,7 +342,7 @@ export class TerrainView {
         .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vWorldP;\nfloat bfDepth;\n${WORLD_PARS}\n${NOISE_PARS}\n${HEIGHT_PARS}`)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vWorldP;\nfloat bfDepth;\n${WORLD_PARS}\n${NOISE_PARS}\n${WATER_PARS}\n${HEIGHT_PARS}`)
         .replace(
           '#include <map_fragment>',
           /* glsl */ `
@@ -352,17 +351,16 @@ export class TerrainView {
           float deep = smoothstep( 0.0, 0.9, bfDepth );
           float ripple = bfNoise( vWorldP.xz * 3.0 + uTime * 0.5 );
           float foam = smoothstep( 0.16, 0.02, bfDepth + ( ripple - 0.5 ) * 0.12 ) * ( 0.55 + 0.45 * sin( uTime * 1.6 + bfDepth * 40.0 ) );
-          diffuseColor.rgb = mix( vec3( 0.09, 0.2, 0.2 ), vec3( 0.03, 0.1, 0.14 ), deep );
+          diffuseColor.rgb = mix( vec3( 0.05, 0.13, 0.11 ), vec3( 0.012, 0.05, 0.065 ), deep );
           diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.9, 0.9 ), foam * 0.7 );
-          diffuseColor.a = mix( 0.5, 0.86, deep ) + foam * 0.3;`,
+          diffuseColor.a = mix( 0.34, 0.8, deep ) + foam * 0.3;`,
         )
         .replace(
           '#include <normal_fragment_maps>',
           /* glsl */ `
           {
-            vec2 p = vWorldP.xz; float t = uTime * 0.7;
-            vec2 r = vec2( bfNoise( p * 1.7 + vec2( t, t * 0.6 ) ) - bfNoise( p * 1.7 + vec2( 0.4 + t, t * 0.6 ) ), bfNoise( p * 1.7 - vec2( t * 0.7, t ) ) - bfNoise( p * 1.7 + vec2( - t * 0.7, 0.4 - t ) ) );
-            normal = normalize( ( viewMatrix * vec4( normalize( vec3( r.x * 1.3, 1.0, r.y * 1.3 ) ), 0.0 ) ).xyz );
+            vec2 r = bfRipple( vWorldP.xz * 1.2, uTime * 0.7 );
+            normal = normalize( ( viewMatrix * vec4( normalize( vec3( r.x * 0.85, 1.0, r.y * 0.85 ) ), 0.0 ) ).xyz );
           }`,
         )
         .replace(

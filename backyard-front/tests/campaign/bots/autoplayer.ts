@@ -18,6 +18,16 @@ import {
 export const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
 export const centre = (list: readonly Vec2[]): Vec2 => ({ x: list.reduce((n, p) => n + p.x, 0) / list.length, y: list.reduce((n, p) => n + p.y, 0) / list.length });
 
+/** How well the player plays; the default is brisk but not clever. */
+export interface PlayStyle {
+  /** Seconds between two looks at the screen. */
+  pace?: number;
+  /** Seconds before the first order of the mission. */
+  start?: number;
+  /** Never keeps more Haulers than this. */
+  haulers?: number;
+}
+
 export interface BuildWish {
   type: PlayerBuildingType;
   /** Build near this spot; default: around the Command Post. */
@@ -52,11 +62,14 @@ export class AutoPlayer {
   private saving = false;
   private savingPower = false;
 
-  /** `pace` is how often the player looks and clicks, in seconds. */
+  readonly pace: number;
+
   constructor(
     readonly session: GameSession,
-    readonly pace = 0.5,
-  ) {}
+    private readonly style: PlayStyle = {},
+  ) {
+    this.pace = style.pace ?? 0.5;
+  }
 
   get state() {
     return this.session.state;
@@ -67,7 +80,7 @@ export class AutoPlayer {
 
   /** True on the ticks where the player acts. */
   awake(): boolean {
-    return this.state.tick % Math.round(this.pace * TICK_RATE) === 0 && this.session.runtime.outcome === 'playing';
+    return this.time >= (this.style.start ?? 0) && this.state.tick % Math.round(this.pace * TICK_RATE) === 0 && this.session.runtime.outcome === 'playing';
   }
 
   // --- what the player can see ------------------------------------------------
@@ -354,7 +367,7 @@ export class AutoPlayer {
     const { units } = this.session.mission.rules;
     const hq = this.hq();
     const coming = hq?.queue.filter((q) => q.unit === 'worker').length ?? 0;
-    if (hq?.complete && units.includes('worker') && coming < 1 && this.workers().length + coming < this.workerGoal && eco.plastic >= 50) {
+    if (hq?.complete && units.includes('worker') && coming < 1 && this.workers().length + coming < Math.min(this.workerGoal, this.style.haulers ?? Infinity) && eco.plastic >= 50) {
       this.session.issue({ type: 'train', building: hq.id, unit: 'worker' });
     }
     const army = this.army();

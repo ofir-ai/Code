@@ -4,6 +4,7 @@ import { MISSIONS } from '../../src/campaign/missions';
 import { BUILDING_DEFS } from '../../src/shared/catalog';
 import type { FailDef, GameSession, MissionDef } from '../../src/shared/mission';
 import type { Vec2 } from '../../src/shared/types';
+import { RELAXED } from './bots';
 import { playMission, type RunResult } from './run';
 
 /**
@@ -29,6 +30,12 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
     row(m.id, `seed ${seed}`, r);
     expect(r.outcome, `${r.reason} ${r.objectives}`).toBe('victory');
     expect(r.time).toBeGreaterThan(TOO_EASY);
+  }, 60_000);
+
+  it('can also be won by a relaxed player', () => {
+    const r = playMission(m.id, { seed: 3, style: RELAXED, limit: 18 * 60 });
+    row(m.id, 'relaxed', r);
+    expect(r.outcome, `${r.reason} ${r.objectives}`).toBe('victory');
   }, 60_000);
 
   // Mission 1 waits for its student; every other mission punishes an absent player.

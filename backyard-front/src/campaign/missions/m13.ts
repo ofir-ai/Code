@@ -16,11 +16,12 @@ export const mission13: MissionDef = {
       'Find and close the entrance by the fence, in the west.',
       'Find and close the entrance at the stone pile, in the east.',
       'Find and close the entrance under the roots, in the north-east.',
+      'Be home in time for the answer.',
     ],
     advice: [
       'Each entrance sends its own attacks. Close one and those attacks stop for good.',
       'Keep off the hill. The guard up there wakes up when you come close.',
-      'Tanks and Lobbers crack entrances quickest. Bring Patchers for the walk back.',
+      'When the last door shuts, everyone left has only one way to complain: the front. Keep guns at the base.',
     ],
   },
   debrief:
@@ -134,12 +135,14 @@ export const mission13: MissionDef = {
       { id: 'east', label: 'Attack from the stone pile', at: 215, warning: 25, from: at(93, 73), units: { antSoldier: 7 }, via: [at(78, 79)], target: 'hq', requiresTag: 'east-door', repeat: { every: 140, growth: 1.15, times: 12 } },
       { id: 'north', label: 'Attack from the roots', at: 290, warning: 25, major: true, from: at(92, 18), units: { antSoldier: 6, antSpitter: 3 }, via: [at(99, 48), at(82, 79)], target: 'hq', requiresTag: 'north-door', repeat: { every: 170, growth: 1.15, times: 12 } },
       { id: 'revenge', label: 'The hill strikes back', warning: 30, major: true, from: at(56, 50), units: { antSoldier: 9, antSpitter: 3, antMajor: 1 }, target: 'hq' },
+      { id: 'answer', label: 'The whole hill', warning: 40, major: true, from: at(56, 50), units: { antSoldier: 13, antSpitter: 5, antMajor: 2 }, target: 'hq' },
     ],
   },
   objectives: [
     { id: 'west', kind: 'destroy', tag: 'west-door', count: 1, text: 'Close the entrance by the fence', hint: 'Follow the trail west, then north along the fence.' },
     { id: 'east', kind: 'destroy', tag: 'east-door', count: 1, text: 'Close the entrance at the stone pile', hint: 'East along the trail, past the toy castle.' },
     { id: 'north', kind: 'destroy', tag: 'north-door', count: 1, text: 'Close the entrance under the roots', hint: 'Far in the north-east. The trail along the east side avoids the hill.' },
+    { id: 'answer', kind: 'defeatWaves', waves: ['answer'], text: 'Beat back the counterattack from the hill', after: ['west', 'east', 'north'], hint: 'They come straight down the slope at the base. Get everyone home.' },
   ],
   fail: [{ kind: 'noHq', reason: 'The Command Post was overrun. The anthill just became a two-storey property.' }],
   triggers: [
@@ -158,6 +161,14 @@ export const mission13: MissionDef = {
         { kind: 'startWave', wave: 'revenge' },
         { kind: 'ping', x: 56, y: 50, tone: 'warning' },
         { kind: 'message', speaker: 'scout', text: 'Two down, and the hill is furious. A big pack is coming straight down the slope at the base.', tone: 'warning' },
+      ],
+    },
+    {
+      id: 'answer', when: { kind: 'all', of: [{ kind: 'objective', id: 'west' }, { kind: 'objective', id: 'east' }, { kind: 'objective', id: 'north' }] },
+      do: [
+        { kind: 'startWave', wave: 'answer' },
+        { kind: 'ping', x: 56, y: 50, tone: 'warning' },
+        { kind: 'message', speaker: 'command', text: 'All three doors shut. Now the whole hill wants a word with us, at our place, in under a minute. Everybody home!', tone: 'warning' },
       ],
     },
   ],

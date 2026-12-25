@@ -87,3 +87,18 @@ float bfNoise( vec2 p ) {
   return mix( mix( bfHash( i ), bfHash( i + vec2( 1, 0 ) ), f.x ), mix( bfHash( i + vec2( 0, 1 ) ), bfHash( i + vec2( 1, 1 ) ), f.x ), f.y );
 }
 `;
+
+/** Slope of a drifting water surface: three rotated layers, no visible grid. */
+export const WATER_PARS = /* glsl */ `
+vec2 bfRipple( vec2 p, float t ) {
+  mat2 r = mat2( 0.8, 0.6, -0.6, 0.8 );
+  vec2 s = vec2( 0.0 ); float a = 1.0; vec2 q = p * 0.9;
+  for ( int i = 0; i < 3; i ++ ) {
+    vec2 d = q + vec2( t * ( 0.6 + float( i ) * 0.35 ), t * 0.4 );
+    float c = bfNoise( d );
+    s += a * vec2( bfNoise( d + vec2( 0.3, 0.0 ) ) - c, bfNoise( d + vec2( 0.0, 0.3 ) ) - c );
+    q = r * q * 2.1 + 7.3; a *= 0.72;
+  }
+  return s;
+}
+`;

@@ -18,11 +18,11 @@ export const mission11: MissionDef = {
       'Two tanks and three trucks are on their way from the terrace door. Two rows of planters stand between them and us, each with one gap, and both gaps currently belong to the ants.',
     orders: [
       'Capture the South Crossing and the North Crossing.',
-      'Keep both open until the reinforcements are through.',
+      'Keep both open while the column lines up, and until it is through.',
       'At least four of the five vehicles must reach the base.',
     ],
     advice: [
-      'The column leaves soon after you hold both crossings. Take them when you are ready to keep them.',
+      'The column needs both crossings open for two minutes before it moves. Take them when you are ready to keep them.',
       'The ants use the strip between the planters. Soldiers in the middle can help at either gap.',
       'Zappers shine at narrow gaps. They need power to build.',
     ],
@@ -117,11 +117,13 @@ export const mission11: MissionDef = {
       { id: 'middle-west', label: 'Attack on the South Crossing', warning: 20, from: at(12, 47), units: { antSoldier: 7, antSpitter: 2 }, target: at(28, 56) },
       { id: 'middle-east', label: 'Attack on the North Crossing', warning: 20, from: at(100, 46), units: { antSoldier: 7, antSpitter: 2 }, target: at(74, 34) },
       { id: 'ambush', label: 'Ambush on the column', warning: 20, major: true, from: at(12, 24), units: { antSoldier: 7, antSpitter: 2, antMajor: 1 }, via: [at(44, 24)], target: at(74, 28) },
+      { id: 'last-push', label: 'Last push from the west', warning: 20, major: true, from: at(12, 47), units: { antSoldier: 9, antSpitter: 3 }, target: at(30, 54) },
     ],
   },
   objectives: [
     { id: 'capture', kind: 'capture', zones: ['south', 'north'], text: 'Capture both crossings', hint: 'The South Crossing is the closer one. Everything else lies behind it.' },
-    { id: 'column', kind: 'escort', tag: 'relief', count: 4, text: 'Get four vehicles through to the base', after: ['capture'], hint: 'They drive on their own and stop for ants. Keep both gaps and the road between them clear.' },
+    { id: 'open', kind: 'hold', zones: ['south', 'north'], seconds: 120, text: 'Keep both crossings open while the column lines up', after: ['capture'], hint: 'The clock runs only while both are yours. Attacks come from the west, the east and the north.' },
+    { id: 'column', kind: 'escort', tag: 'relief', count: 4, text: 'Get four vehicles through to the base', after: ['open'], hint: 'They drive on their own and stop for ants. Keep both gaps and the road between them clear.' },
   ],
   fail: [
     { kind: 'noHq', reason: 'The base fell. The reinforcements turned around at the first planter.' },
@@ -134,11 +136,11 @@ export const mission11: MissionDef = {
       id: 'both', when: { kind: 'objective', id: 'capture', delay: 2 },
       do: [
         { kind: 'startWave', wave: 'middle-west' },
-        { kind: 'message', speaker: 'command', text: 'Both crossings open. The column rolls in under a minute. Expect the ants to have opinions.', tone: 'success' },
+        { kind: 'message', speaker: 'command', text: 'Both crossings open. The column needs two minutes to line up. Expect the ants to have opinions.', tone: 'success' },
       ],
     },
     {
-      id: 'roll', when: { kind: 'objective', id: 'capture', delay: 50 },
+      id: 'roll', when: { kind: 'objective', id: 'open', delay: 1 },
       do: [
         {
           kind: 'spawnUnits',
@@ -151,12 +153,27 @@ export const mission11: MissionDef = {
           ],
         },
         { kind: 'ping', x: 88, y: 6 },
-        { kind: 'startWave', wave: 'middle-east' },
         { kind: 'message', speaker: 'field', text: 'Column leader to base: we are moving. Please have the ants off the road. My drivers brake for ants, they are soft like that.' },
       ],
     },
     {
-      id: 'ambush', when: { kind: 'objective', id: 'capture', delay: 25 },
+      id: 'east-side', when: { kind: 'objective', id: 'capture', delay: 70 },
+      do: [
+        { kind: 'startWave', wave: 'middle-east' },
+        { kind: 'message', speaker: 'scout', text: 'Now from the east as well, along the moss. The North Crossing will need company.', tone: 'warning' },
+        { kind: 'ping', x: 96, y: 45, tone: 'warning' },
+      ],
+    },
+    {
+      id: 'last-push', when: { kind: 'objective', id: 'open', delay: 15 },
+      do: [
+        { kind: 'startWave', wave: 'last-push' },
+        { kind: 'message', speaker: 'scout', text: 'They have seen the trucks. Everyone from the hole in the west is heading for the South Crossing.', tone: 'warning' },
+        { kind: 'ping', x: 14, y: 47, tone: 'warning' },
+      ],
+    },
+    {
+      id: 'ambush', when: { kind: 'objective', id: 'capture', delay: 35 },
       do: [
         { kind: 'startWave', wave: 'ambush' },
         { kind: 'message', speaker: 'scout', text: 'Big pack north of the planters, with a Crusher. They want the North Crossing before the column gets there.', tone: 'warning' },

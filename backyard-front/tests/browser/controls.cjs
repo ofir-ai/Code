@@ -244,7 +244,7 @@ async function part2() {
   const barracks = await h.building('barracks');
   await h.look(barracks.x, barracks.y);
   await h.click(barracks.x, barracks.y);
-  ok('Units with missing requirements are explained', (await page.locator('[data-cmd="train:trooper"]').count()) === 1);
+  ok('The selected Barracks offers Troopers', (await page.locator('[data-cmd="train:trooper"]').count()) === 1);
   await h.until('Haulers earn enough for a Trooper', (s) => s.state.economy.plastic >= 120, 150);
   await h.click(barracks.x, barracks.y);
   await page.click('[data-cmd="train:trooper"]'); await h.frames(2); await h.key('q');

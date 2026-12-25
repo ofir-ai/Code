@@ -128,12 +128,15 @@
 
 /* Bottom row -------------------------------------------------------------------- */
 .hud-bottom { position: absolute; left: 0.7em; right: 0.7em; bottom: 0.7em; height: 13.4em; display: flex; justify-content: space-between; align-items: flex-end; gap: 0.9em; }
-.hud-bottom::before { left: 3em; right: 3em; bottom: 4.6em; height: 0.75em; }
+.hud-bottom::before { left: 3em; right: 3em; bottom: 2.4em; height: 0.75em; }
 .hud-bottom > * { flex: none; }
 .h-mapbox { width: 13.4em; height: 13.4em; padding: 0.5em; }
 .h-mapbox canvas { width: 100%; height: 100%; display: block; border-radius: 0.3em; cursor: crosshair; box-shadow: 0 0 0 0.12em var(--plastic-900); touch-action: none; }
 .hud-bottom .h-middle { flex: 0 1 46em; min-width: 0; position: relative; }
 .h-pick { height: 11.4em; padding: 0.65em; display: flex; gap: 0.8em; align-items: stretch; }
+/* With nothing selected the battlefield gets the space back, clicks included. */
+.h-pick.slim { height: auto; width: max-content; margin: 0 auto; padding: 0.4em 1em; pointer-events: none; background: rgba(26, 33, 18, 0.78); box-shadow: none; }
+.slim .pick-none { display: flex; align-items: baseline; gap: 0.6em; }
 .pick-none { margin: auto; text-align: center; color: var(--plastic-100); display: grid; gap: 0.2em; }
 .pick-none b { font: 400 1.15em var(--font-display); letter-spacing: 0.03em; text-shadow: 0 0.08em 0 var(--cut); }
 .pick-none span { font: 400 1em var(--font-body); }
@@ -178,9 +181,12 @@
 .hud .h-groups button.on { background: var(--plastic-300); color: var(--ink); }
 
 /* Command card -------------------------------------------------------------------- */
-.h-card { width: 26.2em; height: 13.4em; padding: 0.5em 0.55em; }
+.h-card { width: 26.2em; padding: 0.5em 0.55em 0.7em; }
 .h-card h2 { height: 1.45em; }
-.h-card.blank .h-grid { opacity: 0.35; }
+.h-card.blank { display: none; }
+.hud-bottom:has(.h-card.blank)::before { display: none; }
+.hud-bottom:has(.h-card.blank) .h-middle { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); }
+.hud-bottom:has(.h-card.blank) .h-groups { position: static; justify-content: center; margin-bottom: 0.4em; }
 .h-grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 5.2em; gap: 0.4em; }
 .hud .h-grid button { position: relative; border-radius: 0.4em; background: linear-gradient(180deg, var(--plastic-500), #587634); box-shadow: inset 0 0.1em 0 var(--rim), inset 0 -0.14em 0 rgba(0, 0, 0, 0.24), 0 0.16em 0 var(--plastic-900); display: grid; justify-items: center; align-content: end; padding-bottom: 0.18em; }
 .hud .h-grid button:hover { background: linear-gradient(180deg, #7ba04c, var(--plastic-500)); }
@@ -199,7 +205,7 @@
 .hud .h-grid button.off img { filter: grayscale(0.85) brightness(0.72); }
 .hud .h-grid button.off .h-glyph { opacity: 0.5; }
 
-.h-tooltip { position: absolute; right: 0.7em; bottom: 14.9em; width: 22em; background: var(--paper); color: var(--ink); border-radius: 0.3em; padding: 0.7em 0.85em; box-shadow: 0 0.4em 1.1em rgba(0, 0, 0, 0.45); border-top: 0.3em solid var(--plastic-600); }
+.h-tooltip { position: absolute; right: 0.7em; bottom: 15.1em; width: 22em; background: var(--paper); color: var(--ink); border-radius: 0.3em; padding: 0.7em 0.85em; box-shadow: 0 0.4em 1.1em rgba(0, 0, 0, 0.45); border-top: 0.3em solid var(--plastic-600); }
 .h-tooltip header { display: flex; justify-content: space-between; align-items: center; gap: 0.6em; }
 .h-tooltip header b { font: 400 1.2em var(--font-display); }
 .h-tooltip header kbd { background: #fffaf0; }

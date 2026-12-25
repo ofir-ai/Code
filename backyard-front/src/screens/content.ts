@@ -89,6 +89,7 @@ export function defeatTips(mission: MissionDef, lost: { buildingsLost: number; u
   const { rules, briefing } = mission;
   const has = (b: PlayerBuildingType) => rules.buildings.includes(b);
   if (lost.buildingsLost > 0 && has('gunnest')) return 'A Cap Gun Nest beside the way in, with a Hauler behind it to repair, holds longer than the same plastic spent on Troopers.';
+  if (lost.buildingsLost > 0) return 'Meet the ants before they reach the base. Keep the squad together at the way in, and pull it back as soon as an alert comes up.';
   if (rules.units.length > 1 && lost.unitsTrained < 5) return 'Keep the Barracks busy from the first minute. A queue of five costs nothing extra and marches out as one squad.';
   if (lost.unitsLost > 12) return 'Gather the squad before you fight and advance with F. Soldiers who arrive one at a time are lost one at a time.';
   return briefing.advice[0] ?? `Remember: ${listing(briefing.orders)}`;

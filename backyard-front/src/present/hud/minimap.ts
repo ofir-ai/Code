@@ -53,12 +53,14 @@ export class Minimap {
   private readonly fog = document.createElement('canvas');
   private readonly fogImage: ImageData;
   private fogVersion = -1;
+  private readonly water = document.createElement('canvas');
+  private waterLevel = -Infinity;
   private clock = 1;
   private blink = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, private readonly terrain: TerrainGrid) {
-    this.base.width = this.fog.width = terrain.width;
-    this.base.height = this.fog.height = terrain.height;
+    this.base.width = this.fog.width = this.water.width = terrain.width;
+    this.base.height = this.fog.height = this.water.height = terrain.height;
     this.fogImage = new ImageData(terrain.width, terrain.height);
     this.transform = new MinimapTransform(terrain.width, terrain.height, canvas.width);
     this.paintBase();
@@ -86,6 +88,22 @@ export class Minimap {
         if (t.blocked[k] && !edge && SURFACE_DEFS[s].speed > 0) l *= 0.5;
         for (let c = 0; c < 3; c++) img.data[k * 4 + c] = COLORS[s][c] * l;
         img.data[k * 4 + 3] = 255;
+      }
+    g.putImageData(img, 0, 0);
+  }
+
+  /** Tiles whose centre lies below the flood. */
+  private paintWater(level: number): void {
+    this.waterLevel = level;
+    const t = this.terrain;
+    const g = this.water.getContext('2d')!;
+    const img = g.createImageData(t.width, t.height);
+    const row = t.width + 1;
+    for (let j = 0; j < t.height; j++)
+      for (let i = 0; i < t.width; i++) {
+        const k = j * row + i;
+        if ((t.elevation[k] + t.elevation[k + 1] + t.elevation[k + row] + t.elevation[k + row + 1]) / 4 >= level) continue;
+        img.data.set([58, 122, 158, 215], (j * t.width + i) * 4);
       }
     g.putImageData(img, 0, 0);
   }
@@ -122,6 +140,10 @@ export class Minimap {
     const h = terrain.height * k;
     g.imageSmoothingEnabled = true;
     g.drawImage(this.base, t.ox, t.oy, w, h);
+    if (Number.isFinite(state.waterLevel)) {
+      if (Math.abs(state.waterLevel - this.waterLevel) > 0.03 || !Number.isFinite(this.waterLevel)) this.paintWater(state.waterLevel);
+      g.drawImage(this.water, t.ox, t.oy, w, h);
+    }
     if (state.fogVersion !== this.fogVersion) {
       this.fogVersion = state.fogVersion;
       const d = this.fogImage.data;

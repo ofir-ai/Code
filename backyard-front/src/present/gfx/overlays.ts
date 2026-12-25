@@ -387,10 +387,10 @@ export class Overlays {
           else if ( k == 2 ) { a = band( R - vSize.x + line * 1.6, line, aa ) * smoothstep( 0.42, 0.5, abs( fract( ( ang / 6.28318 ) * vB.z + uTime * 0.12 ) - 0.5 ) * 2.0 ); }
           else if ( k == 3 ) {
             float ring = band( R - vSize.x + line * 1.5, line, aa );
-            float inner = band( R - vSize.x + line * 6.0, line * 1.7, aa );
+            float inner = band( R - vSize.x + line * 5.0, line * 1.15, aa );
             float f = fract( ( ang + 1.5708 ) / 6.28318 );
             float on = step( f, abs( vB.z ) );
-            a = ring * 0.85 + inner * mix( 0.22, 1.0, on ) + 0.05 * step( r, 1.0 );
+            a = ring * 0.8 + inner * mix( 0.16, 0.9, on ) + 0.05 * step( r, 1.0 );
             c = mix( c, vec3( 1.0 ), inner * on * 0.35 );
           }
           else if ( k == 4 ) {

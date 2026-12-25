@@ -92,6 +92,7 @@ export class Hud {
   private readonly time: HTMLElement;
   private readonly orders: HTMLElement;
   private readonly rows = new Map<string, ObjectiveRow>();
+  private readonly left = el('div', 'hud-left');
   private readonly tip = el('aside', 'h-tip');
   private tipId: string | null = null;
   private readonly waves = el('div', 'h-waves');
@@ -127,6 +128,10 @@ export class Hud {
   private readonly tmp: Point = { x: 0, y: 0 };
   private width = 0;
   private height = 0;
+  /** Lower edge of the orders and tip column. */
+  private leftBottom = 0;
+  /** Root font size in pixels. */
+  private em = 14;
 
   constructor(host: HTMLElement, private readonly ctx: HudContext) {
     this.studio = new IconStudio(ctx.renderer, ctx.environment);
@@ -180,7 +185,7 @@ export class Hud {
     top.append(resPart, timePart);
 
     // Objectives and tip.
-    const left = el('div', 'hud-left');
+    const left = this.left;
     this.orders = el('section', 'h-part h-orders', '<h2>Orders</h2><div class="h-list"></div>');
     this.orders.addEventListener('click', (e) => {
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-objective]')?.dataset.objective;
@@ -472,8 +477,8 @@ export class Hud {
       if (n >= POINTERS) return;
       const { width: w, height: h } = this;
       const p = this.ctx.project(x, this.ctx.ground(x, y), y, this.tmp);
-      const top = h * 0.08;
-      const bottom = h * 0.74;
+      const top = this.em * 5.5;
+      const bottom = h - this.em * 17;
       if (p.x > 0 && p.x < w && p.y > 0 && p.y < bottom) return;
       const cx = w / 2;
       const cy = (top + bottom) / 2;
@@ -481,12 +486,16 @@ export class Hud {
       const dx = x - this.ctx.rig.x;
       const dy = (y - this.ctx.rig.y) * 0.8;
       const k = Math.min((w / 2 - 34) / Math.max(0.001, Math.abs(dx)), ((bottom - top) / 2) / Math.max(0.001, Math.abs(dy)));
+      let px = cx + dx * k;
+      const py = cy + dy * k;
+      // Never underneath the orders panel.
+      if (py < this.leftBottom + this.em * 2) px = Math.max(px, this.em * 24.5);
       const node = this.pointers[n];
       this.pointed[n].x = x;
       this.pointed[n].y = y;
       n++;
       if (node.hidden) node.hidden = false;
-      setStyle(node, 'transform', `translate(${(cx + dx * k).toFixed(0)}px, ${(cy + dy * k).toFixed(0)}px) translate(-50%, -50%) rotate(${Math.round((Math.atan2(dy, dx) * 180) / Math.PI)}deg)`);
+      setStyle(node, 'transform', `translate(${px.toFixed(0)}px, ${py.toFixed(0)}px) translate(-50%, -50%) rotate(${Math.round((Math.atan2(dy, dx) * 180) / Math.PI)}deg)`);
     };
     for (const a of this.alerts) if (a.tone === 'warning') put(a.x, a.y);
     for (const v of this.waveNodes.values()) put(v.wave.x, v.wave.y);
@@ -523,6 +532,7 @@ export class Hud {
       this.cardClock = 0;
       this.updateCard();
       this.updateGroups();
+      this.leftBottom = this.left.offsetTop + this.left.offsetHeight;
     }
     this.minimap.update(dt, {
       state: ctx.session.state,
@@ -546,7 +556,8 @@ export class Hud {
   private layout(w: number, h: number): void {
     this.width = w;
     this.height = h;
-    this.root.style.fontSize = `${(14 * hudScale(w, h)).toFixed(2)}px`;
+    this.em = 14 * hudScale(w, h);
+    this.root.style.fontSize = `${this.em.toFixed(2)}px`;
     const px = Math.round(this.minimapCanvas.clientWidth * Math.min(2, devicePixelRatio || 1));
     if (px > 40) this.minimap.setSize(px);
   }
