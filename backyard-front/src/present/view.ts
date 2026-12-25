@@ -34,6 +34,7 @@ interface Marker {
 }
 
 const MARKER_LIFE = 0.75;
+const FAIL_LIFE = 1.3;
 /** Length of the ring pulse that confirms an order. */
 const ACK_LIFE = 0.42;
 
@@ -444,11 +445,13 @@ export class BattleView implements GameView {
     let n = 0;
     for (const k of this.markers) {
       k.t += dt;
-      if (k.t >= MARKER_LIFE) continue;
+      const life = k.kind === 'fail' ? FAIL_LIFE : MARKER_LIFE;
+      if (k.t >= life) continue;
       this.markers[n++] = k;
-      const t = k.t / MARKER_LIFE;
-      if (k.kind === 'fail') o.decal(DECAL.cross, k.x, k.y, 0.55, OVERLAY.attack, 1, t);
-      else o.decal(DECAL.chevrons, k.x, k.y, k.kind === 'move' ? 0.75 : 1.15, OVERLAY[k.kind], 1, t);
+      const t = k.t / life;
+      // The failure mark lands with a small bounce so the eye catches it.
+      if (k.kind === 'fail') o.decal(DECAL.cross, k.x, k.y, 0.85 + 0.5 * Math.max(0, 1 - k.t * 7), OVERLAY.attack, 1, t);
+      else o.decal(DECAL.chevrons, k.x, k.y, k.kind === 'move' ? 0.95 : 1.25, OVERLAY[k.kind], 1, t);
     }
     this.markers.length = n;
     o.end(dt, this.width, this.height);

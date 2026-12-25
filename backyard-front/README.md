@@ -37,7 +37,7 @@ The build is written to `release/index.html`. For development with live reload, 
 | Action | Input |
 | --- | --- |
 | Move the camera | W A S D, arrow keys, screen edge, middle-button drag, or click the minimap |
-| Zoom | Mouse wheel |
+| Zoom | Mouse wheel, + and -, or Page Up and Page Down |
 | Go to the last alert / Command Post | Space / Home |
 | Select | Left click, drag a box, double-click for all of one type, Shift to add |
 | Select all combat units / next idle Hauler | Ctrl+A / Tab |
@@ -46,6 +46,7 @@ The build is written to `release/index.html`. For development with live reload, 
 | Queue orders | Hold Shift |
 | Attack-move, patrol, stop, hold ground | F, P, X, H |
 | Build menu | B with a Hauler selected, then the letter on the button |
+| Dismantle a structure | Delete, twice |
 | Cancel, deselect, pause | Esc |
 
 The full list is in the game under **How to play**. The first missions introduce the controls one at a time. The game has no sound.
@@ -65,7 +66,7 @@ The full list is in the game under **How to play**. The first missions introduce
 | --- | --- |
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit tests, map validation, and scripted playthroughs of all 15 missions |
-| `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2 in Chromium, offline |
+| `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2 in Chromium, offline; also loads all 15 missions |
 | `node tests/browser/campaign.cjs` | Wins all 15 missions in the production build through the menus, reopening the browser after each |
 
 The browser checks need Playwright (`npm install --no-save playwright` and `npx playwright install chromium`) and a build in `release`. Add `?debug` to the page address to expose the app object as `window.__bf`; the checks rely on it.

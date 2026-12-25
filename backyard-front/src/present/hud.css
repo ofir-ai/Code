@@ -259,3 +259,7 @@
 @keyframes fresh { 0%, 40% { background: var(--plastic-300); color: var(--ink); } }
 .hud .h-wave { animation: arrive 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
 @keyframes arrive { from { transform: scale(1.7); opacity: 0; } }
+.bf-unsupported { position: absolute; inset: 0; display: grid; place-items: center; background: var(--plastic-900); }
+.bf-unsupported > div { max-width: 34rem; padding: 2rem; background: var(--paper); color: var(--ink); border-radius: 0.4rem; }
+.bf-unsupported b { font: 400 1.6rem var(--font-display); }
+.bf-unsupported button { font: 600 1.1rem var(--font-label); padding: 0.5rem 1.2rem; background: var(--orange); color: var(--ink); border: 0; border-radius: 0.3rem; cursor: pointer; }

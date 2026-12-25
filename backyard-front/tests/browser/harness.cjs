@@ -26,6 +26,7 @@ async function open({ width = 1280, height = 720, userDataDir, url, debug = true
   page.on('console', (m) => {
     if (m.type() === 'error') problems.push('console: ' + m.text());
   });
+  page.on('crash', () => { problems.push('page crashed'); console.log('PAGE CRASHED'); });
   page.on('request', (r) => {
     if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) requests.push(r.url());
   });

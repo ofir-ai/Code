@@ -130,6 +130,7 @@ export class Hud {
   private height = 0;
   /** Lower edge of the orders and tip column. */
   private leftBottom = 0;
+  private radioBottom = 0;
   /** Root font size in pixels. */
   private em = 14;
 
@@ -490,6 +491,8 @@ export class Hud {
       const py = cy + dy * k;
       // Never underneath the orders panel.
       if (py < this.leftBottom + this.em * 2) px = Math.max(px, this.em * 24.5);
+      // Nor underneath the radio messages.
+      if (this.messages.length && py < this.radioBottom + this.em * 2) px = Math.min(px, w - this.em * 24.5);
       const node = this.pointers[n];
       this.pointed[n].x = x;
       this.pointed[n].y = y;
@@ -533,6 +536,7 @@ export class Hud {
       this.updateCard();
       this.updateGroups();
       this.leftBottom = this.left.offsetTop + this.left.offsetHeight;
+      this.radioBottom = this.radio.offsetTop + this.radio.offsetHeight;
     }
     this.minimap.update(dt, {
       state: ctx.session.state,

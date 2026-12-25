@@ -398,15 +398,18 @@ export class Overlays {
             a = 0.3 + 0.55 * smoothstep( 0.1, 0.04, m ); a *= smoothstep( 0.0, 0.03, m );
           }
           else if ( k == 5 ) {
-            // Four chevrons closing in on the spot; z = progress 0..1.
+            // Four solid arrowheads closing in on the spot; z = progress 0..1.
             float t = vB.z; vec2 p = abs( vUv ); if ( p.y > p.x ) p = p.yx;
-            float d = p.x - p.y * 0.9 - mix( 0.62, 0.12, t );
-            a = band( d, 0.07, 0.03 ) * step( p.y, 0.24 ) * ( 1.0 - t * t );
-            a += band( r - mix( 0.95, 0.35, t ), 0.03, 0.02 ) * ( 1.0 - t );
+            float d = p.x - mix( 0.52, 0.14, t ); float e = fwidth( d ) + 0.01;
+            float w = d * 0.8 - p.y;
+            a = smoothstep( - e, e, w ) * smoothstep( 0.4 + e, 0.4 - e, d ) * ( 1.0 - t * t * t );
           }
           else if ( k == 6 ) {
-            vec2 p = abs( vUv ); float d = abs( p.x - p.y );
-            a = smoothstep( 0.2, 0.12, d ) * step( max( p.x, p.y ), 0.82 ) * ( 1.0 - vB.z );
+            // Bold X with a dark rim, readable on any ground.
+            vec2 p = abs( vUv ); float d = abs( p.x - p.y ); float m = max( p.x, p.y );
+            float body = smoothstep( 0.27, 0.23, d ) * smoothstep( 0.78, 0.74, m );
+            a = smoothstep( 0.42, 0.38, d ) * smoothstep( 0.9, 0.86, m ) * ( 1.0 - vB.z * vB.z * vB.z );
+            c = mix( vec3( 0.12, 0.02, 0.01 ), c, body );
           }
           else if ( k == 7 ) {
             float t = fract( uTime * 0.55 + vB.z );

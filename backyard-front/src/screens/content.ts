@@ -41,7 +41,7 @@ export const CONTROLS: { title: string; rows: ControlRow[] }[] = [
       [['H'], 'Hold position'],
       [['X'], 'Stop'],
       [['G'], 'Haulers: return cargo'],
-      [['Delete'], 'Dismantle a building'],
+      [['Delete', 'Delete'], 'Dismantle a building (press twice)'],
       [['Esc'], 'Cancel, then deselect, then pause'],
     ],
   },

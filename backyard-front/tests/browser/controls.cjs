@@ -1,8 +1,9 @@
 // Plays like a person: every order goes through the real mouse and keyboard.
 // The debug hook is used only to read state, to find screen positions, and to
 // speed up waiting. Part 1 wins Mission 1; part 2 covers construction,
-// recruitment, waves, defeat and retry in Mission 2.
-// Usage: node tests/browser/controls.cjs [1|2]
+// recruitment, waves, defeat and retry in Mission 2; part 3 covers the remaining
+// keys and loads all 15 missions in a row.
+// Usage: node tests/browser/controls.cjs [1|2|3]
 const { open, check } = require('./harness.cjs');
 
 const results = [];
@@ -275,10 +276,73 @@ async function part2() {
   await game.close();
 }
 
+// Keys and situations the two mission runs above do not reach.
+async function part3() {
+  const game = await open();
+  const { page } = game;
+  const h = await helpers(game);
+  await page.evaluate(() => {
+    window.__bf.progress.updateSettings({ quality: 'low', edgeScroll: false });
+    for (let i = 1; i < 6; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 });
+    window.__bf.startMission(2);
+  });
+  await page.waitForSelector('[data-hud="minimap"]'); await h.frames(6);
+  await h.look(20, 45);
+  const width = async () => (await h.at(24, 45)).x - (await h.at(20, 45)).x;
+  await page.mouse.move(640, 300);
+  let w0 = await width();
+  await page.keyboard.press('PageDown'); await page.keyboard.press('PageDown'); await h.frames(10);
+  let w1 = await width();
+  ok('Page Down zooms', Math.abs(w1 - w0) > 2, `${w0.toFixed(0)} -> ${w1.toFixed(0)}`);
+  await page.keyboard.press('PageUp'); await page.keyboard.press('PageUp'); await h.frames(10);
+  w0 = await width();
+  await page.keyboard.press('-'); await page.keyboard.press('-'); await h.frames(10);
+  w1 = await width();
+  ok('Minus zooms out', w1 < w0 - 2, `${w0.toFixed(0)} -> ${w1.toFixed(0)}`);
+  await page.keyboard.press('+'); await page.keyboard.press('+'); await h.frames(10);
+
+  // G: interrupt a loaded Hauler, then send it home.
+  await h.look(20, 45);
+  const [w] = await h.units('worker');
+  const node = await h.state((s) => { const n = [...s.state.nodes.values()].find((n) => n.type === 'toyTruck'); return { x: n.x, y: n.y }; });
+  await h.click(w.x, w.y);
+  await h.click(node.x, node.y, 'right');
+  await h.until('A Hauler picks up cargo', (s, id) => { const u = s.state.units.get(id); return u.carrying && u.carrying.amount >= 3; }, 40, w.id, 2);
+  await h.key('x');
+  await h.key('g');
+  ok('G sends a loaded Hauler home', await h.state((s, id) => ['returning', 'moving', 'idle'].includes(s.state.units.get(id).activity) && s.state.units.get(id).orders[0]?.kind !== 'gather', w.id));
+  await h.until('The cargo arrives', (s) => s.state.economy.plasticDelivered > 0, 40);
+
+  // Delete twice dismantles; once does not.
+  await page.evaluate(() => { const s = window.__bf.session; s.sim.script.spawnBuildings([{ building: 'depot', tx: 20, ty: 38 }]); });
+  await h.look(21.5, 39.5);
+  await h.key('Escape');
+  await h.click(21.5, 39.5);
+  await h.key('Delete');
+  ok('One Delete only asks', !!(await h.building('depot')));
+  await h.key('Delete');
+  ok('Second Delete dismantles', !(await h.building('depot')));
+
+  // Every mission starts, renders and can be left again.
+  await page.evaluate(() => { for (let i = 1; i < 15; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 }); });
+  const loaded = [];
+  for (let id = 1; id <= 15; id++) {
+    const t = Date.now();
+    await page.evaluate((n) => window.__bf.startMission(n), id);
+    await h.frames(3);
+    console.log(`      mission ${id} on screen after ${((Date.now() - t) / 1000).toFixed(1)}s`);
+    loaded.push(await h.state((s, n) => s.mission.id === n && s.runtime.outcome === 'playing' && s.state.units.size > 0 && document.querySelectorAll('#stage canvas').length > 0 && document.querySelectorAll('[data-objective]').length > 0, id));
+  }
+  ok('All 15 missions load one after another', loaded.every(Boolean), `${loaded.filter(Boolean).length}/15`);
+  ok('Part 3: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
+  await game.close();
+}
+
 (async () => {
   const which = process.argv[2];
-  if (which !== '2') await part1();
-  if (which !== '1') await part2();
+  if (!which || which === '1') await part1();
+  if (!which || which === '2') await part2();
+  if (!which || which === '3') await part3();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length ? 1 : 0);
