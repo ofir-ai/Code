@@ -68,12 +68,13 @@ export class Stage {
     quality: 'low' | 'high',
     lighting: Lighting,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'high', powerPreference: 'high-performance', alpha: true });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setClearColor(0x0c120b, 1);
-    this.renderer.info.autoReset = true;
+    // Reset by hand so the numbers include the shadow pass.
+    this.renderer.info.autoReset = false;
     this.scene.matrixWorldAutoUpdate = true;
     this.scene.add(this.sun, this.sun.target, this.hemi);
     this.sun.shadow.bias = -0.0006;
@@ -196,6 +197,7 @@ export class Stage {
 
   render(): void {
     if (this.lost) return;
+    this.renderer.info.reset();
     this.renderer.render(this.scene, this.camera);
   }
 

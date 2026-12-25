@@ -5,7 +5,7 @@ import { createScreens } from '../screens';
 import type { GameEvent } from '../shared/events';
 import type { GameSession, MissionDef } from '../shared/mission';
 import type { ProgressStore, Settings } from '../shared/save';
-import { TICK_SECONDS } from '../shared/types';
+import { TICK_SECONDS, type MissionStats } from '../shared/types';
 import type { GameView, MenuBackdrop, Screens } from '../shared/ui';
 import { createSession } from './session';
 
@@ -33,6 +33,8 @@ export class App {
   private accumulator = 0;
   private outcomeTimer = 0;
   private resultShown = false;
+  /** Time and stats at the moment the outcome was decided. */
+  private final: { time: number; stats: MissionStats } | null = null;
 
   constructor(root: HTMLElement) {
     this.stage = document.createElement('div');
@@ -116,6 +118,7 @@ export class App {
     this.accumulator = 0;
     this.outcomeTimer = 0;
     this.resultShown = false;
+    this.final = null;
     this.showBackdrop();
   }
 
@@ -144,6 +147,9 @@ export class App {
         for (const e of session.tick()) events.push(e);
         this.accumulator -= TICK_SECONDS;
         backlog -= TICK_SECONDS;
+        if (!this.final && session.runtime.outcome !== 'playing') {
+          this.final = { time: session.state.time, stats: { ...session.state.stats } };
+        }
         if (performance.now() > budget) break;
       }
       this.accumulator = Math.min(this.accumulator, TICK_SECONDS * Math.max(1, this.speed));
@@ -158,27 +164,28 @@ export class App {
   private finish(): void {
     const session = this.session!;
     this.resultShown = true;
-    const { mission, runtime, state } = session;
+    const { mission, runtime } = session;
+    const { time, stats } = this.final!;
     const base = {
       mission,
       reason: runtime.reason,
-      time: state.time,
-      stats: { ...state.stats },
+      time,
+      stats,
       objectives: runtime.objectives,
     };
     if (runtime.outcome === 'victory') {
       const before = this.progress.data.missions[mission.id]?.bestTime ?? null;
       const { medals, unlocked } = this.progress.recordVictory(mission.id, {
-        time: state.time,
+        time,
         par: mission.parTime,
-        unitsLost: state.stats.unitsLost,
+        unitsLost: stats.unitsLost,
       });
       this.screens.showResult({
         ...base,
         outcome: 'victory',
         medals,
         unlocked,
-        newBest: before === null || state.time < before,
+        newBest: before === null || time < before,
       });
     } else {
       this.screens.showResult({ ...base, outcome: 'defeat', medals: 0, unlocked: null, newBest: false });

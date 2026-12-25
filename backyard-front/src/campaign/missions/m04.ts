@@ -3,7 +3,7 @@ import { at, prop, props, strew } from './kit';
 
 /** The road the trucks follow: a long S between the two arms of the hose. */
 const ROAD = [at(17, 65), at(34, 66), at(54, 64), at(74, 65), at(84, 58), at(85, 46), at(76, 39), at(56, 38), at(36, 40), at(20, 37), at(13, 27), at(17, 15), at(34, 12), at(54, 13), at(74, 12), at(86, 13)];
-const convoy = (lead: number): ConvoyDef => ({ path: [at(17 - lead, 65), ...ROAD.slice(1, -1), at(86 - lead * 0.7, 13)], escortRadius: 14, haltRadius: 6.5 });
+const convoy = (lead: number): ConvoyDef => ({ path: [at(17 - lead, 65), ...ROAD.slice(1, -1), at(86 - lead * 0.7, 13)], escortRadius: 10, haltRadius: 6.5 });
 
 /**
  * One garden hose, laid in a great S, turns the lawn into a single winding
@@ -116,6 +116,8 @@ export const mission04: MissionDef = {
   ],
   ants: {
     waves: [
+      // Nobody waits forever: a stalled convoy gets found.
+      { id: 'stragglers', label: 'Road hunters', at: 270, warning: 25, from: at(96, 62), units: { antSoldier: 6 }, via: [at(60, 65)], target: { tag: 'convoy' }, repeat: { every: 75, growth: 1.4, times: 4 } },
       { id: 'bend', label: 'Bend ambush', warning: 10, from: at(96, 40), units: { antSoldier: 6 }, target: { tag: 'convoy' } },
       { id: 'puddle', label: 'Puddle ambush', warning: 12, major: true, from: at(2, 36), units: { antSoldier: 7, antSpitter: 2 }, target: { tag: 'convoy' } },
       { id: 'tail', label: 'Last chance', warning: 12, from: at(56, 2), units: { antSoldier: 5, antSpitter: 1 }, target: { tag: 'convoy' } },
