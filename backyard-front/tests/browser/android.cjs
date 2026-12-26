@@ -59,10 +59,10 @@ const quiet = { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 };
   await p.evaluate(() => history.back());
   await show('pause');
   ok('The Back button pauses', await p.evaluate(() => !!window.__bf.session && window.__bf.paused));
-  await p.evaluate(() => window.__bf.progress.recordVictory(1, { time: 200, par: 300, unitsLost: 0 }));
+  await p.evaluate(() => window.__bf.progress.recordVictory(31, { time: 200, par: 300, unitsLost: 0 }));
   await p.reload();
   await show('main-menu');
-  ok('Progress is still there after the app was closed', /1 of 25/.test(await p.textContent('.sheet')));
+  ok('Progress is still there after the app was closed', /1 of 12/.test(await p.textContent('.sheet')));
   ok('No page errors, and nothing asked of any other address', !problems.length && !strays.length, [...problems, ...strays].slice(0, 3).join(' | '));
   await browser.close();
 

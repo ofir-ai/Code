@@ -1,6 +1,6 @@
+import type { CampaignId } from './campaign';
 import type { Difficulty } from './mission';
 
-export const MISSION_COUNT = 25;
 export const SAVE_KEY = 'backyard-front.save.v1';
 
 export interface MissionRecord {
@@ -33,10 +33,16 @@ export interface Settings {
 
 export interface SaveData {
   version: 1;
-  /** Highest unlocked mission id, 1 to MISSION_COUNT. */
+  /** The campaign the menu goes on with. */
+  campaign: CampaignId;
+  /** Highest unlocked mission id of the ant campaign, and whether it is finished. */
   unlocked: number;
-  missions: Record<number, MissionRecord>;
   campaignComplete: boolean;
+  /** The same for the campaign against the Tan army. */
+  tanUnlocked: number;
+  tanComplete: boolean;
+  /** Of both campaigns, by mission id. */
+  missions: Record<number, MissionRecord>;
   settings: Settings;
 }
 
@@ -60,6 +66,11 @@ export const DEFAULT_SETTINGS: Settings = {
 export interface ProgressStore {
   readonly data: SaveData;
   isUnlocked(mission: number): boolean;
+  /** Highest unlocked mission id of a campaign. */
+  unlockedIn(campaign: CampaignId): number;
+  isComplete(campaign: CampaignId): boolean;
+  /** Remembers which campaign the menu goes on with. */
+  choose(campaign: CampaignId): void;
   recordAttempt(mission: number): void;
   /** Returns the medals earned and the mission id unlocked by this win, if any. */
   recordVictory(mission: number, result: { time: number; par: number; unitsLost: number }): { medals: number; unlocked: number | null };

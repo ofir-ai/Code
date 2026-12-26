@@ -23,7 +23,7 @@ async function play(name, url) {
   await page.waitForFunction(() => document.querySelector('[data-res="units"]') && document.querySelectorAll('#stage canvas').length > 0);
   await page.waitForTimeout(2500);
   const outside = game.requests.filter((r) => !r.startsWith('http://localhost:'));
-  check(results, `${name}: menu, briefing and Mission 1 start`, true);
+  check(results, `${name}: menu, briefing and the first mission start`, true);
   check(results, `${name}: no errors, nothing requested from outside`, !game.problems.length && !outside.length, [...game.problems, ...outside].slice(0, 3).join(' | '));
   await game.close();
 }

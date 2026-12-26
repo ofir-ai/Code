@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { MISSIONS } from '../../src/campaign/missions';
+import { MISSIONS, missionsOf } from '../../src/campaign/missions';
 import { createSession } from '../../src/app/session';
 import { ANT_BUILDINGS, BUILDING_DEFS, NODE_DEFS, SPEAKERS, SUPPORTS, SUPPORT_DEFS, TUNNEL_GROUP, UNIT_DEFS, UPGRADES, UPGRADE_DEFS, isAntUnit } from '../../src/shared/catalog';
 import type { BuildingSpawn, MissionDef, ObjectiveDef, TriggerAction, TriggerCondition, UnitSpawn } from '../../src/shared/mission';
-import { MISSION_COUNT } from '../../src/shared/save';
+import { CAMPAIGNS } from '../../src/shared/campaign';
 import { FOG_HIDDEN, type AntUnitType, type BuildingType, type UnitType, type UpgradeId, type Vec2 } from '../../src/shared/types';
 import { distanceNear, fits, flood, inspectMap, standable, unitRadius } from './mapcheck';
+
+/** The campaign against the colony, and the one against the Tan army. */
+const ANTS = missionsOf('ants');
+const FRONT = missionsOf('tan');
 
 const TITLES = [
   'Sandbox Outpost', 'Beneath the Flowerpot', 'Stepping Stones', 'The Garden Hose', 'Block Fort', 'Under the Bench', 'Tall Grass', 'Sprinkler Surge',
   'Compost Corner', 'The Rescue Run', 'Planter Pass', 'Backyard After Dark', 'The Anthill', 'The Long Siege', 'The Nest Gate',
   'Do Not Wake Them', 'Mowing Day', 'The Dark Below', 'The Quiet Colony', 'The Last Light',
   'Wrong Colour', 'Mind Your Step', 'Breakfast War', 'The Late Show', 'One Toy Box',
+];
+const FRONT_TITLES = [
+  'Half a Toy Box', 'The Clothesline', 'Marble Run', 'The Porch Light', 'The Shoebox', 'Driveway',
+  'Paddling Pool', 'Lights Out', 'Ant Road', 'Sandcastle', 'Moving Day', 'The Other Half',
 ];
 
 const actions = (m: MissionDef): TriggerAction[] => m.triggers.flatMap((t) => t.do);
@@ -32,8 +40,10 @@ function texts(m: MissionDef): string[] {
 
 describe('campaign', () => {
   it('has all missions in order with their titles', () => {
-    expect(MISSIONS.map((m) => m.id)).toEqual(Array.from({ length: MISSION_COUNT }, (_, i) => i + 1));
-    expect(MISSIONS.map((m) => m.title)).toEqual(TITLES);
+    for (const c of CAMPAIGNS) expect(missionsOf(c.id).map((m) => m.id)).toEqual(Array.from({ length: c.count }, (_, i) => c.first + i));
+    expect(ANTS.map((m) => m.title)).toEqual(TITLES);
+    expect(FRONT.map((m) => m.title)).toEqual(FRONT_TITLES);
+    expect(MISSIONS).toHaveLength(ANTS.length + FRONT.length);
   });
 
   it('uses a different layout every time', () => {
@@ -45,12 +55,12 @@ describe('campaign', () => {
 const swarm = (m: MissionDef): Partial<Record<AntUnitType, number>>[] => [...m.ants.waves.map((v) => v.units), m.ants.garrison ?? {}, Object.fromEntries((m.ants.raids?.mix ?? []).map((u) => [u, 1]))];
 
 describe('the later roster', () => {
-  const firstWith = (test: (m: MissionDef) => boolean): number => MISSIONS.find(test)?.id ?? 99;
+  const firstWith = (test: (m: MissionDef) => boolean): number => ANTS.find(test)?.id ?? 99;
   const meets = (m: MissionDef, u: UnitType) => m.rules.units.some((x) => x === u) || allUnits(m).some((x) => x.unit === u) || swarm(m).some((s) => u in s);
 
   it('leaves the first two missions and the hose convoy as they were', () => {
     for (const id of [1, 2, 4]) {
-      const m = MISSIONS[id - 1];
+      const m = ANTS[id - 1];
       expect(m.rules.upgrades ?? [], m.title).toEqual([]);
       expect(m.rules.buildings.some((b) => b === 'tower' || b === 'bunker')).toBe(false);
     }
@@ -59,7 +69,7 @@ describe('the later roster', () => {
   it('introduces every addition somewhere, at most a few at a time', () => {
     const units: UnitType[] = ['scrapHauler', 'dozer', 'buggy', 'halftrack', 'helicopter', 'stickerLayer', 'popbot', 'mortar', 'antTunneler', 'antGuard', 'antWinged', 'antQueen', 'antHollow'];
     const debut: Record<number, string[]> = {};
-    const note = (what: string, id: number) => (expect(id, `${what} never appears`).toBeLessThanOrEqual(MISSION_COUNT), (debut[id] ??= []).push(what));
+    const note = (what: string, id: number) => (expect(id, `${what} never appears`).toBeLessThanOrEqual(ANTS.length), (debut[id] ??= []).push(what));
     for (const u of units) note(u, firstWith((m) => meets(m, u)));
     const soldiers: UnitType[] = ['marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper', 'sprue', 'dash', 'mold'];
     for (const u of soldiers) expect(firstWith((m) => meets(m, u)), u).toBeGreaterThan(20), note(u, firstWith((m) => meets(m, u)));
@@ -71,28 +81,28 @@ describe('the later roster', () => {
   });
 
   it('keeps the Queen for the nest gate and Nest Guards out of the attacks', () => {
-    for (const m of MISSIONS) {
+    for (const m of ANTS) {
       for (const s of swarm(m)) expect('antQueen' in s, m.title).toBe(false);
       for (const v of m.ants.waves) expect('antGuard' in v.units, m.title).toBe(false);
       expect(allUnits(m).some((u) => u.unit === 'antQueen')).toBe(m.id === 15);
     }
-    const queen = allUnits(MISSIONS[14]).find((u) => u.unit === 'antQueen')!;
+    const queen = allUnits(ANTS[14]).find((u) => u.unit === 'antQueen')!;
     expect(queen.auraUntilZone).toBe('gate');
     // She must not block the capture by standing in the circle.
-    const gate = MISSIONS[14].zones.find((z) => z.id === 'gate')!;
+    const gate = ANTS[14].zones.find((z) => z.id === 'gate')!;
     expect(Math.hypot(queen.x - gate.x, queen.y - gate.y)).toBeGreaterThan(gate.radius + 1);
   });
 
   it('offers an answer to flying ants before their first major attack', () => {
-    const first = MISSIONS.find((m) => m.ants.waves.some((v) => v.major && Object.keys(v.units).every((u) => u === 'antWinged')))!;
+    const first = ANTS.find((m) => m.ants.waves.some((v) => v.major && Object.keys(v.units).every((u) => u === 'antWinged')))!;
     expect(first.id).toBe(12);
     expect(first.objectives.some((o) => o.kind === 'upgrade' && o.upgrade === 'skyZapper' && !o.optional)).toBe(true);
     expect(firstWith((m) => meets(m, 'halftrack'))).toBeLessThan(first.id);
-    for (const m of MISSIONS) if (swarm(m).some((s) => 'antWinged' in s)) expect(meets(m, 'halftrack'), m.title).toBe(true);
+    for (const m of ANTS) if (swarm(m).some((s) => 'antWinged' in s)) expect(meets(m, 'halftrack'), m.title).toBe(true);
   });
 
   it('lets the player earn the help of a neutral colony in one mission', () => {
-    const hosts = MISSIONS.filter((m) => m.objectives.some((o) => o.kind === 'protect'));
+    const hosts = ANTS.filter((m) => m.objectives.some((o) => o.kind === 'protect'));
     expect(hosts.map((m) => m.id)).toEqual([9]);
     const help = actions(hosts[0]).flatMap((a) => (a.kind === 'spawnUnits' ? a.units : [])).filter((u) => isAntUnit(u.unit));
     expect(help.length).toBeGreaterThan(0);
@@ -101,7 +111,7 @@ describe('the later roster', () => {
 });
 
 describe('missions 16 to 20', () => {
-  const [shed, mowing, below, quiet, last] = MISSIONS.slice(15, 20);
+  const [shed, mowing, below, quiet, last] = ANTS.slice(15, 20);
 
   it('play five different ways', () => {
     expect(shed.objectives.some((o) => o.kind === 'quiet')).toBe(true);
@@ -112,7 +122,7 @@ describe('missions 16 to 20', () => {
     expect(quiet.objectives.filter((o) => o.kind === 'destroy' && !o.optional)).toHaveLength(3);
     expect(last.objectives.some((o) => o.kind === 'drive')).toBe(true);
     // Two of them come without a base.
-    expect(MISSIONS.slice(15, 20).filter((m) => !hqOf(m)).map((m) => m.id)).toEqual([16, 18]);
+    expect(ANTS.slice(15, 20).filter((m) => !hqOf(m)).map((m) => m.id)).toEqual([16, 18]);
   });
 
   it('give the player something that keeps Hollow Ants down wherever they appear', () => {
@@ -125,7 +135,7 @@ describe('missions 16 to 20', () => {
   });
 
   it('leave the lanes of all machines free of anything they could not drive over', () => {
-    for (const m of [mowing, last, MISSIONS[23]]) {
+    for (const m of [mowing, last, ANTS[23]]) {
       const { blocked } = inspectMap(m).terrain;
       for (const path of m.hazards!.flatMap((h) => [h.path, h.again ?? []])) {
         for (let i = 1; i < path.length; i++) {
@@ -146,12 +156,12 @@ describe('missions 16 to 20', () => {
 });
 
 describe('missions 21 to 25', () => {
-  const house = MISSIONS.slice(20);
+  const house = ANTS.slice(20);
   const [colour, step, breakfast, show, box] = house;
 
   it('are all about the Tan army, and nothing before them is', () => {
     expect(house.every((m) => m.tan && allUnits(m).some((u) => u.faction === 'tan'))).toBe(true);
-    expect(MISSIONS.slice(0, 20).some((m) => m.tan)).toBe(false);
+    expect(ANTS.slice(0, 20).some((m) => m.tan)).toBe(false);
   });
 
   it('play five different ways', () => {
@@ -173,7 +183,7 @@ describe('missions 21 to 25', () => {
   });
 
   it('never bury a mine under the feet of those who start there, and always send somebody who can see it', () => {
-    for (const m of house) {
+    for (const m of [...house, ...FRONT]) {
       if (!m.start.mines) continue;
       const { blocked } = inspectMap(m).terrain;
       const ours = m.start.units.filter(isPlayerUnit);
@@ -182,6 +192,59 @@ describe('missions 21 to 25', () => {
         for (const u of ours) if (!u.stranded) expect(Math.hypot(u.x - x.x, u.y - x.y), `${m.title}: ${u.unit}`).toBeGreaterThan(5);
       }
       expect(ours.some((u) => UNIT_DEFS[u.unit].detects), m.title).toBe(true);
+    }
+  });
+});
+
+describe('the Tan front', () => {
+  const [box, line, marbles, porch, shoebox, drive, pool, lights, road, castle, moving, half] = FRONT;
+  const tan = (m: MissionDef) => allUnits(m).filter((u) => u.faction === 'tan').reduce((n, u) => n + (u.count ?? 1), 0);
+  const hostile = (m: MissionDef) => allUnits(m).some((u) => isAntUnit(u.unit) && (u.faction ?? 'ants') === 'ants') || allBuildings(m).some((b) => b.building === 'burrow' && !b.faction);
+
+  it('is fought against soldiers in every mission, never against waves of ants', () => {
+    for (const m of FRONT) {
+      expect(m.tan, m.title).toBeDefined();
+      expect(tan(m), m.title).toBeGreaterThan(m.tan!.commander ? 3 : 9);
+      expect(m.ants.waves, m.title).toEqual([]);
+      // What has to be done never concerns the ants.
+      for (const o of m.objectives) if (!o.optional && o.kind === 'destroy') expect(allBuildings(m).some((b) => b.tag === o.tag && b.faction !== 'tan'), m.title).toBe(false);
+    }
+  });
+
+  it('has ants going about their business in the background of every mission', () => {
+    for (const m of FRONT) {
+      const calm = m.start.units.filter((u) => u.faction === 'neutral' && isAntUnit(u.unit)).length > 0;
+      expect(calm || hostile(m), m.title).toBe(true);
+      if (calm) expect(m.start.nodes.filter((n) => n.node === 'crumbs').length, m.title).toBeGreaterThan(0);
+    }
+    // Only where two armies want the same spot do they bite.
+    expect(FRONT.filter(hostile)).toEqual([marbles, road]);
+  });
+
+  it('plays differently from one mission to the next', () => {
+    expect(box.tips!.length).toBeGreaterThan(6);
+    expect(line.tan!.commander!.style).toBe('garrison');
+    expect(marbles.objectives.some((o) => o.kind === 'hold')).toBe(true);
+    expect([porch.rules.lighting, porch.rules.eerie, porch.objectives.some((o) => o.kind === 'survive')]).toEqual(['night', true, true]);
+    expect(shoebox.start.units.filter((u) => u.tag === 'hero').map((u) => u.unit)).toEqual(['sprue', 'dash', 'mold']);
+    expect(drive.objectives.some((o) => o.kind === 'train' && o.unit === 'tank')).toBe(true);
+    expect(actions(pool).filter((a) => a.kind === 'water')).toHaveLength(2);
+    expect(lights.objectives.some((o) => o.kind === 'quiet')).toBe(true);
+    expect(lights.start.units.filter((u) => u.asleep).reduce((n, u) => n + (u.count ?? 1), 0)).toBeGreaterThan(30);
+    expect(road.tan!.commander!.style).toBe('full');
+    expect(castle.fail.some((f) => f.kind === 'buildingLost')).toBe(true);
+    expect(moving.fail.some((f) => f.kind === 'escaped')).toBe(true);
+    expect(half.start.buildings.filter((b) => b.faction === 'tan' && b.building === 'hq')).toHaveLength(3);
+    expect(FRONT.filter((m) => !hqOf(m))).toEqual([shoebox, lights]);
+  });
+
+  it('adds a few soldiers and machines at a time', () => {
+    let known = new Set<string>();
+    for (const m of FRONT) {
+      if (!m.rules.units.length) continue;
+      const now = new Set<string>([...m.rules.units, ...m.rules.buildings]);
+      expect([...now].filter((x) => !known.has(x)).length, m.title).toBeLessThanOrEqual(8);
+      known = new Set([...known, ...now]);
     }
   });
 });

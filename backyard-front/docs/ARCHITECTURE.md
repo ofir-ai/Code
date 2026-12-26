@@ -64,6 +64,8 @@ The four scores are individual Ogg Vorbis loops. `assets/cues.ogg` contains the 
 - **Convoys** move only with an escort nearby. With `column`, trucks follow each other, stay behind their escort and stop for known mines and for gun positions in reach.
 - **Saved games** are the mission, the seed and the list of commands with their ticks. Loading replays them at full speed, so a change to the rules makes old saves invalid. `src/app/saves.ts` compares a hash of the state at the end.
 - **Two players** run the same simulation on both computers and exchange only commands and a hash of the state. Anything that is not deterministic shows up as "out of step".
+- **Two campaigns** share one list of missions. `src/shared/campaign.ts` says which ids belong to which: 1 to 25 are the Ant War, 31 to 42 the Tan Front. Ids are internal, in saves and file names; the player reads `missionNumber(id)`. In the save, `unlocked` and `campaignComplete` still mean the Ant War, so that old progress stays valid; `tanUnlocked` and `tanComplete` are the other one.
+- **Ants in the background.** In the Tan Front, ants belong to `neutral`: they carry, wander and defend themselves. `anthill()` in `missions/kit.ts` sets up a hill with its road. Butterflies, ladybirds, fireflies and moths (`src/present/gfx/critters.ts`) are decoration only: the simulation does not know them, and `population()` decides who lives under which sky.
 - **`rules.eerie`** is presentation only: soldiers carry small lamps, and eyes open in the dark where nobody can see.
 
 ## Rules

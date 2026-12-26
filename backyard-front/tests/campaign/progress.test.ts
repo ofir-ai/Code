@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { carefulLimit, createProgressStore, parseSave, type KeyValueStorage } from '../../src/campaign/progress';
-import { DEFAULT_SETTINGS, MISSION_COUNT, SAVE_KEY } from '../../src/shared/save';
+import { CAMPAIGNS, campaignInfo, campaignOf, missionNumber } from '../../src/shared/campaign';
+import { DEFAULT_SETTINGS, SAVE_KEY } from '../../src/shared/save';
+
+const MISSION_COUNT = campaignInfo('ants').count;
 
 class FakeStorage implements KeyValueStorage {
   readonly items = new Map<string, string>();
@@ -35,6 +38,32 @@ describe('campaign progress', () => {
       for (let k = 1; k <= MISSION_COUNT; k++) expect(p.isUnlocked(k)).toBe(k <= Math.min(MISSION_COUNT, n + 1));
       expect(p.data.campaignComplete).toBe(n === MISSION_COUNT);
     }
+  });
+
+  it('keeps the two campaigns apart', () => {
+    const storage = new FakeStorage();
+    const p = createProgressStore(storage);
+    expect(p.data.campaign).toBe('tan');
+    const [tan, ants] = CAMPAIGNS;
+    expect([p.isUnlocked(tan.first), p.isUnlocked(tan.first + 1), p.isUnlocked(ants.first)]).toEqual([true, false, true]);
+    for (let n = tan.first; n < tan.first + tan.count; n++) {
+      expect(p.recordVictory(n, win).unlocked).toBe(n < tan.first + tan.count - 1 ? n + 1 : null);
+      expect(p.isComplete('tan')).toBe(n === tan.first + tan.count - 1);
+    }
+    expect([p.unlockedIn('tan'), p.unlockedIn('ants'), p.isComplete('ants')]).toEqual([tan.first + tan.count - 1, ants.first, false]);
+    // No mission lies between or behind them.
+    for (const id of [ants.count + 1, tan.first - 1, tan.first + tan.count]) expect(p.isUnlocked(id)).toBe(false);
+    p.choose('ants');
+    const q = createProgressStore(storage);
+    expect(q.data).toEqual(p.data);
+    expect([q.data.campaign, q.isComplete('tan')]).toEqual(['ants', true]);
+    q.reset();
+    expect([q.unlockedIn('tan'), q.isComplete('tan')]).toEqual([tan.first, false]);
+  });
+
+  it('numbers the missions of each campaign from 1', () => {
+    expect([1, 25, 31, 42].map((id) => [campaignOf(id)?.id, missionNumber(id)])).toEqual([['ants', 1], ['ants', 25], ['tan', 1], ['tan', 12]]);
+    expect([0, 26, 30, 43].map(campaignOf)).toEqual([null, null, null, null]);
   });
 
   it('an attempt or a defeat unlocks nothing', () => {
@@ -141,6 +170,7 @@ describe('campaign progress', () => {
     const p = createProgressStore(storage);
     expect(p.data.unlocked).toBe(3);
     expect(p.data.settings).toEqual({ ...DEFAULT_SETTINGS, showTips: false });
+    expect([p.unlockedIn('ants'), p.unlockedIn('tan')]).toEqual([3, 31]);
     p.recordAttempt(3);
     expect(storage.getItem(SAVE_KEY)).not.toContain('retiredSetting');
   });

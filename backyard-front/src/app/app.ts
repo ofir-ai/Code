@@ -1,5 +1,6 @@
 import { createBattleStore } from '../campaign/battles/store';
 import { MISSIONS } from '../campaign/missions';
+import { campaignOf } from '../shared/campaign';
 import { createProgressStore } from '../campaign/progress';
 import { createGameView, createMenuBackdrop } from '../present';
 import { createScreens } from '../screens';
@@ -142,6 +143,7 @@ export class App {
 
   private openBriefing(id: number): void {
     if (!this.progress.isUnlocked(id)) return;
+    this.progress.choose(campaignOf(id)!.id);
     this.endMission();
     this.screens.showBriefing(this.mission(id));
   }

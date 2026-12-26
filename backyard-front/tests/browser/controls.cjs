@@ -2,11 +2,12 @@
 // The debug hook is used only to read state, to find screen positions, and to
 // speed up waiting. Part 1 wins Mission 1; part 2 covers construction,
 // recruitment, waves, defeat and retry in Mission 2; part 3 covers the remaining
-// keys and loads all 25 missions in a row; part 4 uses the late-game kit in
+// keys and loads all 25 ant missions in a row; part 4 uses the late-game kit in
 // Mission 20: upgrades, support calls, Toy Dozer, Lookout Tower line, sticker
 // pads, foam burst, helicopter, and light against a Spore Cap; part 5 goes
 // indoors: snap-cap mines in Mission 22, the robot vacuum in Mission 24, and
-// specialists and heroes from the queue in Mission 25.
+// specialists and heroes from the queue in Mission 25; parts 6 and 7
+// cover the campaign against the Tan army.
 // Usage: node tests/browser/controls.cjs [1|2|3|4|5]
 const { open, check } = require('./harness.cjs');
 
@@ -83,6 +84,8 @@ async function part1() {
   await game.action('settings'); await game.screen('settings'); await game.action('back');
   await game.screen('main-menu');
   ok('Menus: How to play and Settings open and return', true);
+  await game.action('mission-select'); await page.click('[data-campaign="ants"]'); await game.action('back');
+  ok('The ant campaign can be chosen first', /The Ant War, mission 1: Sandbox Outpost/.test(await page.textContent('[data-action="new-campaign"]')));
   await game.action('new-campaign');
   await game.screen('briefing');
   await game.action('start-mission');
@@ -198,7 +201,7 @@ async function part2() {
     window.__bf.progress.recordVictory(1, { time: 200, par: 300, unitsLost: 0 });
   });
   await page.reload();
-  await game.action('mission-select');
+  await game.action('mission-select'); await page.click('[data-campaign="ants"]');
   ok('Locked missions cannot be opened', (await page.getAttribute('[data-mission="3"]', 'data-state')) === 'locked');
   await page.click('[data-mission="2"]'); await game.screen('briefing'); await game.action('start-mission');
   await page.waitForSelector('[data-hud="minimap"]'); await h.frames(6);
@@ -335,7 +338,7 @@ async function part3() {
   // In a small window the longest description must not push the parts around under the pointer.
   await page.setViewportSize({ width: 960, height: 540 });
   await page.reload(); await game.screen('main-menu');
-  await game.action('mission-select'); await game.screen('mission-select');
+  await game.action('mission-select'); await game.screen('mission-select'); await page.click('[data-campaign="ants"]');
   const boards = new Set();
   let described = 0;
   for (let id = 1; id <= 25; id++) {
@@ -581,6 +584,72 @@ async function part5() {
   await game.close();
 }
 
+// The Tan Front: what a new player gets first, up to the first meeting with
+// the other army. Part 7 loads all twelve missions in a row.
+async function part6() {
+  const game = await open();
+  const { page } = game;
+  const h = await helpers(game);
+  await page.evaluate(() => window.__bf.progress.updateSettings({ quality: 'low', edgeScroll: false }));
+  await game.screen('main-menu');
+  const label = await page.textContent('[data-action="new-campaign"]');
+  ok('A new player starts against the Tan army', /The Tan Front, mission 1: Half a Toy Box/.test(label), label);
+  await game.action('mission-select');
+  const parts = () => page.locator('[data-mission]').count();
+  const front = await parts();
+  await page.click('[data-campaign="ants"]');
+  ok('Mission select has a tab for either campaign', front === 12 && (await parts()) === 25, `${front} and ${await parts()} missions`);
+  await page.click('[data-campaign="tan"]');
+  await page.click('[data-mission="31"]'); await game.screen('briefing');
+  ok('The briefing tells which campaign it is', /The Tan Front, mission 1 of 12/.test(await page.textContent('[data-screen="briefing"]')));
+  await game.action('start-mission');
+  await page.waitForSelector('[data-hud="minimap"]'); await h.frames(6);
+  const sides = await h.state((s) => { const n = {}; for (const u of s.state.units.values()) n[u.faction] = (n[u.faction] ?? 0) + 1; return n; });
+  ok('The enemy is an army of toy soldiers', sides.tan >= 4 && sides.player >= 6, JSON.stringify(sides));
+  const life = () => page.evaluate(() => { const c = window.__bf.view.critters; return { wings: c.flyers.map((f) => [f.x, f.y]), bugs: c.crawlers.map((f) => [f.x, f.y]) }; });
+  const l0 = await life();
+  await h.frames(40);
+  const l1 = await life();
+  const moved = (a, b) => a.filter((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) > 0.02).length;
+  ok('Butterflies and ladybirds live their own lives', moved(l0.wings, l1.wings) > 1 && moved(l0.bugs, l1.bugs) > 1, `${moved(l0.wings, l1.wings)} and ${moved(l0.bugs, l1.bugs)} on the move`);
+
+  const troops = await h.units('trooper');
+  await h.look(24, 35);
+  const xs = troops.map((u) => u.x), ys = troops.map((u) => u.y);
+  await h.drag(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
+  ok('A box around the squad selects it', (await h.selected()).length === 6, `${(await h.selected()).length} selected`);
+  await h.click(34, 38, 'right');
+  await h.until('The squad takes a look over the gap', (s) => s.runtime.objectives.find((o) => o.id === 'look').status === 'complete', 60);
+  await h.look(48, 32);
+  await page.waitForTimeout(500);
+  await game.shot('controls-m31-gap');
+  await h.look(62, 22);
+  await h.click(62, 19, 'right');
+  await h.until('Tan and green soldiers shoot at each other', (s) => [...s.state.units.values()].some((u) => u.faction === 'tan' && u.hp < u.maxHp) && [...s.state.units.values()].some((u) => u.faction === 'player' && u.hp < u.maxHp), 90);
+  ok('The ants stay out of it', await h.state((s) => [...s.state.units.values()].filter((u) => u.type.startsWith('ant')).every((u) => u.faction === 'neutral' && u.hp === u.maxHp)));
+  await game.shot('controls-m31-fight');
+  ok('Part 6: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
+  await game.close();
+}
+
+async function part7() {
+  const game = await open();
+  const { page } = game;
+  const h = await helpers(game);
+  await page.evaluate(() => window.__bf.progress.updateSettings({ quality: 'low', edgeScroll: false }));
+  await game.screen('main-menu');
+  await page.evaluate(() => { for (let i = 31; i < 42; i++) window.__bf.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 }); });
+  const loaded = [];
+  for (let id = 31; id <= 42; id++) {
+    await page.evaluate((n) => window.__bf.startMission(n), id);
+    await h.frames(3);
+    loaded.push(await h.state((s, n) => s.mission.id === n && s.runtime.outcome === 'playing' && [...s.state.units.values()].some((u) => u.faction === 'tan') && document.querySelectorAll('[data-objective]').length > 0, id));
+  }
+  ok('All 12 Tan missions load one after another, with Tan soldiers', loaded.length === 12 && loaded.every(Boolean), `${loaded.filter(Boolean).length}/12`);
+  ok('Part 7: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
+  await game.close();
+}
+
 (async () => {
   const which = process.argv[2];
   if (!which || which === '1') await part1();
@@ -588,6 +657,8 @@ async function part5() {
   if (!which || which === '3') await part3();
   if (!which || which === '4') await part4();
   if (!which || which === '5') await part5();
+  if (!which || which === '6') await part6();
+  if (!which || which === '7') await part7();
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length ? 1 : 0);

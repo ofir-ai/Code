@@ -619,6 +619,13 @@ export class EntityView {
         if (emit && s > 0.75) this.workEffect(u, x, y);
       } else inst.action = recoil;
     }
+    if (u.asleep && !ant && !def.vehicle) {
+      // Flat on the back, boots up, breathing slowly.
+      pitch = Math.PI / 2 - 0.04;
+      hop = 0.24 + Math.sin(t * 1.3) * 0.03;
+      roll = (v.seed - 0.5) * 0.5;
+      inst.action = 0;
+    }
     if (u.activity === 'stranded') {
       hop = Math.max(0, Math.sin(t * 3.4)) * 0.06;
       roll = Math.sin(t * 3.4) * 0.05;

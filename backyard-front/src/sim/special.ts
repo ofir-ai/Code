@@ -129,6 +129,8 @@ export function convoyTick(w: World, u: SimUnit): void {
     halt(u);
     u.activity = 'idle';
     w.emit({ type: 'convoyArrived', id: u.id, tag: u.tag });
+    // Theirs drive on, out of our reach.
+    if (u.faction === 'tan') w.leave(u);
     return;
   }
   if (!last && d < 1.2) {
@@ -158,7 +160,7 @@ function checkEscort(w: World, u: SimUnit): void {
     c.clearSince = w.tick;
     if (!c.halted) {
       c.halted = true;
-      if (w.tick - c.lastEvent > seconds(6)) {
+      if (u.faction !== 'tan' && w.tick - c.lastEvent > seconds(6)) {
         c.lastEvent = w.tick;
         c.announced = true;
         w.emit({ type: 'convoyHalted', id: u.id, reason });

@@ -3,7 +3,7 @@ import { TUNNEL_GROUP, UNIT_DEFS } from '../shared/catalog';
 import type { AntMix, WaveDef } from '../shared/mission';
 import type { AntUnitType, DigState, Vec2, ZoneOwner } from '../shared/types';
 import { rouse } from './ants';
-import { isArmed, isArmy, isToySide, type AntGroup, type SimBuilding, type SimUnit, type Target } from './entities';
+import { isArmed, isArmy, isToySide, type AntGroup, type Order, type SimBuilding, type SimUnit, type Target } from './entities';
 import { assignSlots } from './formation';
 import { halt } from './movement';
 import type { SimHazard } from './hazards';
@@ -26,6 +26,17 @@ const SOIL_SECONDS = 8;
 const CLIMB_TICKS = 16;
 /** The hole falls in by itself this long after the last ant is out. */
 const COLLAPSE = seconds(7);
+
+/** Woken Tan soldiers run to wherever the closest of our own is right now. */
+function huntOrders(w: World, u: SimUnit): Order[] {
+  let best: SimUnit | null = null, bestD = Infinity;
+  for (const v of w.unitList) {
+    if (v.dead || v.stranded || v.faction !== 'player') continue;
+    const d = hypot(v.x - u.x, v.y - u.y);
+    if (d < bestD) (bestD = d), (best = v);
+  }
+  return best ? [{ kind: 'attackMove', x: best.x, y: best.y, shared: -1 }] : [];
+}
 const TARGET_VALUE: Partial<Record<string, number>> = { depot: 3, power: 3, outpost: 3, lightpost: 1.5, barracks: 2, workshop: 2, gunnest: 1, zapper: 1, tower: 1, bunker: 0.5, hq: 1.5 };
 
 interface Pending {
@@ -160,10 +171,13 @@ export class Colony {
     if (!list.length) return;
     for (const u of list) startle(w, u, 0, 4 + w.rng.int(60));
     if (!hunt) return;
-    const g = this.newGroup({ id: tag, label: 'Woken ants', major: false, isRaid: false, via: [], target: 'squad' }, list.reduce((s, u) => Math.min(s, u.def.speed), Infinity));
-    g.alive = list.length;
+    for (const u of list) if (!u.ant) u.orders = huntOrders(w, u);
+    const ants = list.filter((u) => u.ant);
+    if (!ants.length) return;
+    const g = this.newGroup({ id: tag, label: 'Woken ants', major: false, isRaid: false, via: [], target: 'squad' }, ants.reduce((s, u) => Math.min(s, u.def.speed), Infinity));
+    g.alive = ants.length;
     g.released = true;
-    for (const u of list) {
+    for (const u of ants) {
       u.ant!.role = 'group';
       u.ant!.group = g;
     }

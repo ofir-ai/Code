@@ -104,16 +104,17 @@
 /* One row of fixed height: a long description must never move the parts under the pointer. */
 .select-body { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 19em; gap: 1.8em; align-items: center; }
 .sprue { position: relative; aspect-ratio: 1000 / 824; width: 100%; max-width: calc((95vh - 11.5em) * 1.21); max-height: 100%; justify-self: center; container-type: inline-size; }
+.sprue.roomy { --part-top: 1.9em; --part-height: 72%; --tab-top: 0.75em; --tab-left: 7%; }
 .sprue-frame { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 4px 3px rgba(35, 38, 29, 0.35)); }
 .sprue-frame path { fill: none; stroke-linecap: round; }
 .tube-dark { stroke: var(--plastic-700); }
 .tube { stroke: var(--plastic-500); }
 .tube-shine { stroke: var(--plastic-300); opacity: 0.65; }
 .cut { stroke: var(--orange); stroke-width: 3.5; stroke-dasharray: 5 4; }
-.part { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 1.15em 0.6em 0; border: 0; background: none; font-size: clamp(11px, 2cqw, 1em); cursor: pointer; }
-.part .part-art { height: 50%; filter: drop-shadow(0 2px 1px rgba(35, 38, 29, 0.35)); transition: transform 0.15s; }
+.part { position: absolute; display: flex; flex-direction: column; align-items: center; padding: var(--part-top, 1.15em) 0.6em 0; border: 0; background: none; font-size: clamp(11px, 2cqw, 1em); cursor: pointer; }
+.part .part-art { height: var(--part-height, 50%); filter: drop-shadow(0 2px 1px rgba(35, 38, 29, 0.35)); transition: transform 0.15s; }
 .part-title { margin-top: 0.3em; padding: 0 0.3em; font: 600 1.02em/1.1 var(--font-label); color: var(--ink); text-align: center; }
-.part-tab { position: absolute; top: 1.35em; left: 12%; display: grid; place-items: center; min-width: 1.75em; height: 1.75em; border-radius: 50%; background: var(--plastic-500); border: 2px solid var(--plastic-700); color: var(--paper); font: 700 1em/1 var(--font-label); }
+.part-tab { position: absolute; top: var(--tab-top, 1.35em); left: var(--tab-left, 12%); display: grid; place-items: center; min-width: 1.75em; height: 1.75em; border-radius: 50%; background: var(--plastic-500); border: 2px solid var(--plastic-700); color: var(--paper); font: 700 1em/1 var(--font-label); }
 .part:focus-visible { outline-offset: -0.7em; border-radius: 1em; }
 .part-locked { cursor: not-allowed; }
 .part-locked .part-art { --part-a: var(--plastic-500); --part-b: var(--plastic-500); --part-c: var(--plastic-500); }
@@ -263,7 +264,7 @@
 /* Campaign complete */
 .sheet-complete { height: auto; max-width: 84em; }
 .complete-body { display: flex; flex-direction: column; gap: 1.1em; min-height: 0; overflow-y: auto; }
-.shelf { display: grid !important; grid-template-columns: repeat(13, 1fr); gap: 0.8em 0.6em; }
+.shelf { display: grid !important; grid-template-columns: repeat(var(--shelf, 13), 1fr); gap: 0.8em 0.6em; }
 .shelf li { display: flex; flex-direction: column; align-items: center; font: 600 0.95em/1.15 var(--font-label); }
 .shelf .part-art { width: 80%; height: auto; margin-bottom: 0.15em; }
 .shelf span:not(.pips, .pip) { width: 100%; padding-top: 0.25em; border-top: 0.3em solid var(--plastic-600); text-align: center; }

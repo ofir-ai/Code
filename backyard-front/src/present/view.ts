@@ -11,6 +11,7 @@ import type { ViewState } from '../shared/play';
 import type { GameView, GameViewOptions } from '../shared/ui';
 import { buildingModel } from './gfx/cache';
 import { CallView } from './gfx/calls';
+import { CritterView } from './gfx/critters';
 import { Effects } from './gfx/effects';
 import { EntityView, UNIT_HEIGHT } from './gfx/entities';
 import { EyesView } from './gfx/eyes';
@@ -75,6 +76,7 @@ export class BattleView implements GameView {
   private readonly hazards: HazardView;
   /** Only where the mission wants to be watched back. */
   private readonly eyes: EyesView | null;
+  private critters: CritterView;
   private readonly eerie: boolean;
   private readonly ghosts = new Map<string, ModelBatch>();
   private readonly rig: CameraRig;
@@ -134,6 +136,8 @@ export class BattleView implements GameView {
     this.eerie = !!mission.rules.eerie;
     this.eyes = this.eerie ? new EyesView(session.state, terrain, this.ground) : null;
     if (this.eyes) scene.add(this.eyes.mesh);
+    this.critters = new CritterView(mission, session.state, terrain, this.ground, quality);
+    scene.add(this.critters.group);
     scene.add(this.hazards.group, this.terrain.group, this.grass.group, this.scenery.group, this.entities.group, this.effects.group, this.calls.group, this.overlays.group);
 
     this.rig = new CameraRig(this.stage.camera, terrain, this.ground, mission.start.camera);
@@ -473,6 +477,7 @@ export class BattleView implements GameView {
     const rumble = this.hazards.update(live, alpha, this.rig.x, this.rig.y);
     if (rumble > 0) this.rig.bump(rumble * live * 2.4);
     this.eyes?.update(live, this.rect);
+    this.critters.update(live, this.rect, this.lampList, this.entities.watch, this.entities.watchCount);
     this.crushGrass();
     this.grass.update(this.rect.x0, this.rect.y0, this.rect.x1, this.rect.y1);
     this.scenery.update(this.rect, this.world.uTime.value, dt, this.entities.watch, this.entities.watchCount);
@@ -781,6 +786,9 @@ export class BattleView implements GameView {
     this.stage.resize(this.width, this.height);
     this.grass.dispose();
     this.grass = new GrassView(this.terrain, this.world, settings.quality);
+    this.critters.dispose();
+    this.critters = new CritterView(this.session.mission, this.session.state, this.session.terrain, this.ground, settings.quality);
+    this.stage.scene.add(this.critters.group);
     this.stage.scene.add(this.grass.group);
     this.grass.setMown(this.session.state.mown, this.session.state.mownVersion);
     this.updateSlow();
@@ -821,6 +829,7 @@ export class BattleView implements GameView {
     this.calls.dispose();
     this.hazards.dispose();
     this.eyes?.dispose();
+    this.critters.dispose();
     this.effects.dispose();
     this.entities.dispose();
     this.fog.dispose();

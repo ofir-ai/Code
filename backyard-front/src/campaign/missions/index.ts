@@ -1,3 +1,4 @@
+import { campaignInfo, lastMission, type CampaignId } from '../../shared/campaign';
 import type { MissionDef } from '../../shared/mission';
 import { mission01 } from './m01';
 import { mission02 } from './m02';
@@ -24,8 +25,20 @@ import { mission22 } from './m22';
 import { mission23 } from './m23';
 import { mission24 } from './m24';
 import { mission25 } from './m25';
+import { mission31 } from './m31';
+import { mission32 } from './m32';
+import { mission33 } from './m33';
+import { mission34 } from './m34';
+import { mission35 } from './m35';
+import { mission36 } from './m36';
+import { mission37 } from './m37';
+import { mission38 } from './m38';
+import { mission39 } from './m39';
+import { mission40 } from './m40';
+import { mission41 } from './m41';
+import { mission42 } from './m42';
 
-/** All campaign missions in order. */
+/** The missions of both campaigns by id: the ants from 1, the Tan army from 31. */
 export const MISSIONS: readonly MissionDef[] = [
   mission01,
   mission02,
@@ -52,4 +65,22 @@ export const MISSIONS: readonly MissionDef[] = [
   mission23,
   mission24,
   mission25,
+  mission31,
+  mission32,
+  mission33,
+  mission34,
+  mission35,
+  mission36,
+  mission37,
+  mission38,
+  mission39,
+  mission40,
+  mission41,
+  mission42,
 ];
+
+/** One campaign in the order it is played. */
+export function missionsOf(campaign: CampaignId): readonly MissionDef[] {
+  const c = campaignInfo(campaign);
+  return MISSIONS.filter((m) => m.id >= c.first && m.id <= lastMission(c));
+}

@@ -1,7 +1,9 @@
+import { campaignOf, missionNumber } from '../shared/campaign';
 import { h, svg } from './dom';
 
 /**
- * The twenty-five kit parts, one per mission, drawn in a 100 x 80 box. Classes:
+ * The kit parts, one per mission, drawn in a 100 x 80 box: the ant campaign
+ * here, the one against the Tan army in FRONT below. Classes:
  * a/b/c are surfaces, l is a raised line. On the sprue they are all one colour
  * of plastic; a finished part is painted.
  */
@@ -58,6 +60,33 @@ const PARTS: string[] = [
   `<path class="b" d="M10 34L20 6h70l-10 28z"/><path class="a" d="M8 36h76v38H8z"/><path class="b" d="M84 36l10-8v36l-10 10z"/><path class="c" d="M50 47l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z"/><path class="c" d="M24 36c0-9 4-13 9-13s9 4 9 13zM54 36c0-8 4-11 8-11s8 3 8 11z"/><path class="l" d="M26 13h54M14 42h64" fill="none"/>`,
 ];
 
+const FRONT: string[] = [
+  // 1 toy box, one half empty
+  `<path class="b" d="M12 34L24 8h64l-8 26z"/><path class="a" d="M10 34h80v38H10z"/><path class="c" d="M14 38h34v14H14z"/><path class="a" d="M56 38v-8a5 5 0 1110 0v8zM72 38v-6a5 5 0 1110 0v6z"/><path class="l" d="M50 34v38M18 62h20M62 62h20" fill="none"/>`,
+  // 2 clothesline
+  `<path class="c" d="M8 10h7v64H8zM85 10h7v64h-7z"/><path class="l" d="M12 16c22 8 54 8 76 0" fill="none"/><path class="a" d="M22 19l24 3-1 34-24-2z"/><path class="b" d="M53 22l24-3 1 27-24 3z"/><path class="l" d="M22 44l23 2M54 40l23-3M27 15v8M42 17v8M58 17v8M73 15v8" fill="none"/>`,
+  // 3 marble run
+  `<path class="b" d="M12 8h8v66h-8zM80 8h8v66h-8z"/><path class="a" d="M14 12l64 12v8L14 20zM86 32L22 44v8l64-12zM14 54l64 12v8L14 62z"/><circle class="c" cx="38" cy="10" r="7"/><circle class="c" cx="58" cy="30" r="7"/><circle class="c" cx="36" cy="52" r="7"/>`,
+  // 4 porch lantern and a moth
+  `<path class="c" d="M8 6h30v7H8z"/><path class="l" d="M32 13v9" fill="none"/><path class="a" d="M16 22h32l5 8H11z"/><path class="b" d="M14 30h36l-5 34H19z"/><path class="a" d="M15 64h34v7H15z"/><path class="l" d="M26 32l2 30M38 32l-2 30" fill="none"/><path class="c" d="M74 34c-12-14-20-6-16 4 2 6 8 8 14 6-4 6-2 12 3 13 5-1 7-7 3-13 6 2 12 0 14-6 4-10-4-18-18-4z"/><path class="l" d="M73 30l-4-8M77 30l4-8" fill="none"/>`,
+  // 5 shoebox with air holes
+  `<path class="b" d="M8 26L22 10h70L80 26z"/><path class="a" d="M12 30h68v42H12z"/><path class="a" d="M80 30l12-16v42L80 72z"/><path class="c" d="M8 26h74v9H8z"/><path class="l" d="M24 48h.1M36 48h.1M48 48h.1M60 48h.1M30 58h.1M42 58h.1M54 58h.1M66 58h.1" fill="none"/>`,
+  // 6 windup tank from behind the brick
+  `<path class="b" d="M8 52h76c8 0 8 20 0 20H14c-10 0-12-20-6-20z"/><path class="a" d="M14 36h62l8 16H8z"/><path class="a" d="M30 20h28l6 16H26z"/><path class="c" d="M60 24h34v7H62z"/><path class="c" d="M16 30c-12-2-12-16 0-14 2 0 4 3 4 7s-2 7-4 7zM12 30v8h5v-8z"/><path class="l" d="M22 62h.1M38 62h.1M54 62h.1M70 62h.1" fill="none"/>`,
+  // 7 paddling pool with an island
+  `<ellipse class="a" cx="50" cy="50" rx="46" ry="24"/><ellipse class="b" cx="50" cy="45" rx="37" ry="16"/><path class="c" d="M34 46c4-8 28-8 32 0 0 6-32 6-32 0z"/><path class="c" d="M48 42V16h4v26z"/><path class="a" d="M52 14l20 7-20 8z"/><path class="l" d="M14 60c14 12 58 12 72 0M20 44c4 3 8 3 11 0M69 44c4 3 8 3 11 0" fill="none"/>`,
+  // 8 alarm clock
+  `<path class="b" d="M18 24c-6-10 8-20 18-12zM82 24c6-10-8-20-18-12z"/><path class="b" d="M28 62l-8 12h8l6-8zM72 62l8 12h-8l-6-8z"/><circle class="a" cx="50" cy="42" r="28"/><circle class="c" cx="50" cy="42" r="20"/><path class="l" d="M50 42V28M50 42l-9 6M50 12V6M43 6h14" fill="none"/>`,
+  // 9 ants on their road
+  `<path class="c" d="M2 58c20-18 34 4 52-14 14-14 28-10 44-24v22C82 56 70 50 58 62 40 78 22 62 2 78z"/><path class="a" d="M12 56a6 5 0 0111-3 5 4 0 019-1 7 5 0 0113 0 7 5 0 01-13 2 5 4 0 01-9 1 6 5 0 01-11 1zM54 36a6 5 0 0111-4 5 4 0 018-3 7 5 0 0113-3 7 5 0 01-12 5 5 4 0 01-9 4 6 5 0 01-11 1z"/><path class="l" d="M22 50l-4-9M28 50v-9M33 49l5-8M63 30l-5-8M70 28l-1-9M76 25l4-8" fill="none"/><path class="b" d="M8 44l8-6 5 7-7 5zM48 26l8-6 5 7-7 5z"/>`,
+  // 10 sandcastle
+  `<path class="a" d="M8 74V38h6v-6h6v6h6v-6h6v6h36v-6h6v6h6v-6h6v6h6v36z"/><path class="a" d="M36 38V22h5v-6h6v6h6v-6h6v6h5v16z"/><path class="c" d="M42 74V60c0-10 16-10 16 0v14z"/><path class="b" d="M50 16V3l16 5-13 5v3z"/><path class="l" d="M16 48h10M74 48h10M18 60h10M72 60h10M44 30h12" fill="none"/>`,
+  // 11 loaded truck
+  `<path class="b" d="M66 28h16l12 16v18H66z"/><path class="a" d="M6 34h58v28H6z"/><path class="c" d="M12 34V20h16v14zM30 34V12h18v22zM50 34V24h10v10z"/><path class="c" d="M72 33h8l7 11H72z"/><circle class="b" cx="22" cy="64" r="10"/><circle class="b" cx="48" cy="64" r="10"/><circle class="b" cx="80" cy="64" r="10"/><path class="l" d="M22 64h.1M48 64h.1M80 64h.1M39 14v18" fill="none"/>`,
+  // 12 tree stump with both flags
+  `<path class="a" d="M22 36h56l4 24 14 12H4l14-12z"/><ellipse class="b" cx="50" cy="36" rx="28" ry="9"/><path class="l" d="M50 32c-10 0-14 6 0 7 12 0 14-5 6-6M34 50l-3 14M66 50l3 14M50 50v16" fill="none"/><path class="c" d="M38 34V6l-22 7 19 6v15zM62 34V6l22 7-19 6v15z"/>`,
+];
+
 /** Paint for finished parts: surfaces a, b, c. */
 const PAINT: [string, string, string][] = [
   ['#c4372c', '#e8641b', '#f2b92e'],
@@ -86,11 +115,27 @@ const PAINT: [string, string, string][] = [
   ['#3c424c', '#22262d', '#7de05a'],
   ['#c4372c', '#8f2a22', '#f2b92e'],
 ];
+const FRONT_PAINT: [string, string, string][] = [
+  ['#c4372c', '#8f2a22', '#3a2c22'],
+  ['#c4372c', '#3f8fc4', '#a5733f'],
+  ['#f2b92e', '#a5733f', '#3f8fc4'],
+  ['#55606a', '#f8e3a0', '#c2a878'],
+  ['#c2a878', '#a5733f', '#e8641b'],
+  ['#c2a878', '#55583f', '#8f9aa0'],
+  ['#e8641b', '#3f8fc4', '#ead9a4'],
+  ['#c4372c', '#f2b92e', '#f4efe0'],
+  ['#2a211c', '#ead9a4', '#8fb052'],
+  ['#dcc07e', '#c4372c', '#8a5a36'],
+  ['#c2a878', '#8a7440', '#668a3d'],
+  ['#8a5a36', '#c2a878', '#668a3d'],
+];
 
 /** `paint` shows the finished look; otherwise the part keeps the sprue's plastic. */
 export function partArt(mission: number, paint: boolean): SVGSVGElement {
-  const el = svg('0 0 100 80', PARTS[mission - 1] ?? PARTS[0], `part-art${paint ? ' painted' : ''}`);
-  if (paint) ['a', 'b', 'c'].forEach((k, i) => el.style.setProperty(`--part-${k}`, PAINT[(mission - 1) % PAINT.length][i]));
+  const [parts, colours] = campaignOf(mission)?.id === 'tan' ? [FRONT, FRONT_PAINT] : [PARTS, PAINT];
+  const k = missionNumber(mission) - 1;
+  const el = svg('0 0 100 80', parts[k], `part-art${paint ? ' painted' : ''}`);
+  if (paint) colours[k].forEach((c, i) => el.style.setProperty(`--part-${'abc'[i]}`, c));
   return el;
 }
 

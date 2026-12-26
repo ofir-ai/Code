@@ -105,7 +105,7 @@ export class World {
   readonly lamps: readonly { x: number; y: number }[];
   /** Solid earth around: nobody sees or shoots through it. */
   readonly walled: boolean;
-  /** Ants still asleep, at most. */
+  /** Ants and soldiers still asleep, at most. */
   sleepers = 0;
   /** Support calls on their way. */
   deliveries: { support: SupportId; x: number; y: number; tick: number; side: SideId }[] = [];
@@ -413,6 +413,9 @@ export class World {
             u.ant.homeY = u.y;
             this.sleepers++;
           }
+        } else if (s.asleep) {
+          u.asleep = true;
+          this.sleepers++;
         }
         out.push(u);
       }

@@ -35,6 +35,11 @@ export function finishOrder(w: World, u: SimUnit): void {
 }
 
 export function updateToyUnit(w: World, u: SimUnit): void {
+  if (u.asleep) {
+    if (u.moving) halt(u);
+    u.activity = 'idle';
+    return;
+  }
   if (u.def.retreatAt) watchDamage(w, u);
   if (u.def.mend) glueAura(w, u);
   if (u.charges) printStickers(u);

@@ -54,17 +54,19 @@ export class IconStudio {
     this.world.uHazeRange.value.set(1000, 2000, 0);
   }
 
-  get(key: IconKey): string {
-    let url = cache.get(key);
-    if (!url) cache.set(key, (url = this.shoot(key)));
+  /** `tan` gives the same toy in the colour of the other army. */
+  get(key: IconKey, tan = false): string {
+    const id = tan ? `${key}~tan` : key;
+    let url = cache.get(id);
+    if (!url) cache.set(id, (url = this.shoot(key, tan)));
     return url;
   }
 
-  private shoot(key: IconKey): string {
+  private shoot(key: IconKey, tan: boolean): string {
     const [kind, type] = key.split(':') as [string, string];
     const ant = kind === 'u' ? type.startsWith('ant') : kind === 'b' && isAntBuilding(type.split('+')[0] as BuildingType);
     const inst = new Instance();
-    if (!ant) [inst.r, inst.g, inst.b] = type === 'truck' ? FACTION_TINT.ally : FACTION_TINT.player;
+    if (!ant) [inst.r, inst.g, inst.b] = tan ? FACTION_TINT.tan : type === 'truck' ? FACTION_TINT.ally : FACTION_TINT.player;
     if (type === 'worker' || type === 'scrapHauler') inst.cargo = 1;
     if (type === 'antWorker') inst.cargo = 3;
     const m = composeMatrix(new THREE.Matrix4(), 0, 0, 0, kind === 'u' ? 0.72 : 0.35);

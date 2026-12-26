@@ -52,7 +52,7 @@ export interface UnitSpawn {
   leaveAfter?: number;
   /** Ant Queen: her aura ends, and she goes below, once the player owns this zone. */
   auraUntilZone?: string;
-  /** Ants only: motionless until noise, footsteps, a hit or the script wakes it. */
+  /** Ants and Tan soldiers: motionless until noise, footsteps, a hit or the script wakes it. */
   asleep?: boolean;
 }
 
@@ -295,6 +295,8 @@ export type FailDef = { reason: string } & (
   | { kind: 'tagLost'; tag: string; minAlive: number }
   | { kind: 'noUnits' }
   | { kind: 'buildingLost'; tag: string }
+  /** This many Tan vehicles with this tag got to the end of their road. */
+  | { kind: 'escaped'; tag: string; count: number }
   /** Counted from the start, or from the moment the objective `after` was completed. */
   | { kind: 'timeout'; seconds: number; after?: string }
   | { kind: 'zoneLost'; zones: string[]; seconds: number }
@@ -331,7 +333,7 @@ export type TriggerAction =
   /** Changes light and, optionally, how far everybody sees. */
   | { kind: 'ambient'; lighting: Lighting; seconds: number; vision?: number }
   | { kind: 'startHazard'; hazard: string }
-  /** Sleeping ants with this tag get up, one after the other, and with `hunt` come for whoever is closest. */
+  /** Sleepers with this tag get up, one after the other, and with `hunt` come for whoever is closest. */
   | { kind: 'wake'; tag: string; hunt?: boolean }
   | { kind: 'completeObjective'; id: string };
 

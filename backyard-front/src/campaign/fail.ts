@@ -24,6 +24,8 @@ export function compileFail(def: FailDef, ledger: Ledger): () => boolean {
       };
     case 'buildingLost':
       return () => ledger.tagWipedOut(def.tag);
+    case 'escaped':
+      return () => (ledger.arrived.get(def.tag)?.size ?? 0) >= def.count;
     case 'timeout':
       return () => {
         const from = def.after === undefined ? 0 : ledger.objectiveDoneAt.get(def.after);

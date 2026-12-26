@@ -1,12 +1,12 @@
 import {
   DEFAULT_SETTINGS,
-  MISSION_COUNT,
   SAVE_KEY,
   type MissionRecord,
   type ProgressStore,
   type SaveData,
   type Settings,
 } from '../shared/save';
+import { CAMPAIGNS, campaignInfo, campaignOf, lastMission, missionNumber, type CampaignId } from '../shared/campaign';
 
 /** The part of `Storage` the campaign needs; tests pass a fake. */
 export interface KeyValueStorage {
@@ -16,7 +16,8 @@ export interface KeyValueStorage {
 }
 
 /** Losing at most this many units earns the "careful" medal. */
-export const carefulLimit = (mission: number): number => 4 + mission;
+export const carefulLimit = (mission: number): number =>
+  campaignOf(mission)?.id === 'tan' ? 8 + 2 * missionNumber(mission) : 4 + mission;
 
 export interface MedalSet {
   won: boolean;
@@ -66,11 +67,20 @@ function readMission(raw: unknown): MissionRecord | null {
 
 const freshData = (settings: Settings = { ...DEFAULT_SETTINGS }): SaveData => ({
   version: 1,
-  unlocked: 1,
-  missions: {},
+  campaign: 'tan',
+  unlocked: campaignInfo('ants').first,
   campaignComplete: false,
+  tanUnlocked: campaignInfo('tan').first,
+  tanComplete: false,
+  missions: {},
   settings,
 });
+
+/** The two fields in which a campaign keeps its place. */
+const PLACE = {
+  ants: { unlocked: 'unlocked', complete: 'campaignComplete' },
+  tan: { unlocked: 'tanUnlocked', complete: 'tanComplete' },
+} as const satisfies Record<CampaignId, { unlocked: keyof SaveData; complete: keyof SaveData }>;
 
 /** Turns whatever was stored into a valid save; unusable parts fall back to defaults. */
 export function parseSave(text: string | null): SaveData {
@@ -83,16 +93,19 @@ export function parseSave(text: string | null): SaveData {
   }
   if (!isObject(raw) || raw.version !== 1) return freshData(isObject(raw) ? readSettings(raw.settings) : undefined);
   const data = freshData(readSettings(raw.settings));
-  data.unlocked = clampInt(raw.unlocked, 1, MISSION_COUNT, 1);
-  if (isObject(raw.missions)) {
-    for (let id = 1; id <= MISSION_COUNT; id++) {
+  if (raw.campaign === 'ants') data.campaign = 'ants';
+  for (const c of CAMPAIGNS) {
+    const { unlocked, complete } = PLACE[c.id];
+    const last = lastMission(c);
+    data[unlocked] = clampInt(raw[unlocked], c.first, last, c.first);
+    for (let id = c.first; id <= last && isObject(raw.missions); id++) {
       const record = readMission(raw.missions[id]);
       if (!record) continue;
       data.missions[id] = record;
-      if (record.completed) data.unlocked = Math.max(data.unlocked, Math.min(MISSION_COUNT, id + 1));
+      if (record.completed) data[unlocked] = Math.max(data[unlocked], Math.min(last, id + 1));
     }
+    data[complete] = data.missions[last]?.completed === true;
   }
-  data.campaignComplete = data.missions[MISSION_COUNT]?.completed === true;
   return data;
 }
 
@@ -129,11 +142,22 @@ export function createProgressStore(storage: KeyValueStorage | null = browserSto
   };
   const record = (id: number): MissionRecord =>
     (data.missions[id] ??= { completed: false, bestTime: null, medals: 0, attempts: 0 });
-  const isUnlocked = (id: number) => Number.isInteger(id) && id >= 1 && id <= data.unlocked;
+  const unlockedIn = (campaign: CampaignId) => data[PLACE[campaign].unlocked];
+  const isUnlocked = (id: number) => {
+    const c = campaignOf(id);
+    return Number.isInteger(id) && !!c && id <= unlockedIn(c.id);
+  };
 
   return {
     data,
     isUnlocked,
+    unlockedIn,
+    isComplete: (campaign) => data[PLACE[campaign].complete],
+    choose(campaign) {
+      if (data.campaign === campaign) return;
+      data.campaign = campaign;
+      save();
+    },
     recordAttempt(id) {
       if (!isUnlocked(id)) return;
       record(id).attempts++;
@@ -147,9 +171,11 @@ export function createProgressStore(storage: KeyValueStorage | null = browserSto
       r.completed = true;
       r.medals = Math.max(r.medals, medals);
       r.bestTime = r.bestTime === null ? result.time : Math.min(r.bestTime, result.time);
+      const c = campaignOf(id)!;
+      const place = PLACE[c.id];
       let unlocked: number | null = null;
-      if (id === data.unlocked && id < MISSION_COUNT) unlocked = data.unlocked = id + 1;
-      if (id === MISSION_COUNT) data.campaignComplete = true;
+      if (id === lastMission(c)) data[place.complete] = true;
+      else if (id === data[place.unlocked]) unlocked = data[place.unlocked] = id + 1;
       save();
       return { medals, unlocked };
     },
@@ -157,7 +183,7 @@ export function createProgressStore(storage: KeyValueStorage | null = browserSto
       Object.assign(data.settings, readSettings({ ...data.settings, ...patch }));
       save();
     },
-    /** Clears the campaign; settings are kept. */
+    /** Clears both campaigns; settings are kept. */
     reset() {
       Object.assign(data, freshData(data.settings));
       save();

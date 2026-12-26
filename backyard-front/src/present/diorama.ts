@@ -2,6 +2,7 @@ import type { Settings } from '../shared/save';
 import type { MapDef } from '../shared/terrain';
 import type { UnitState } from '../shared/types';
 import type { MenuBackdrop } from '../shared/ui';
+import { CritterView } from './gfx/critters';
 import { Effects } from './gfx/effects';
 import { EntityView } from './gfx/entities';
 import { GrassView } from './gfx/grass';
@@ -13,12 +14,13 @@ import { createWorldUniforms } from './gfx/world';
 import { stillBuilding, stillSession, stillUnit } from './still';
 import './hud.css';
 
-/** Corner of the yard: a toy squad on the sandbox rim, ants on their way. */
+/** Corner of the yard: a toy squad on the sandbox rim, the tan army on its way, and ants who mind their own business. */
 const MAP: MapDef = {
   width: 52, height: 40, seed: 5, base: 'lawn', backdrop: 'fence',
   patches: [
     { surface: 'sand', shape: 'circle', x: 25, y: 23, r: 12, rough: 1.4 },
     { surface: 'dirt', shape: 'path', points: [{ x: 33, y: 20 }, { x: 40, y: 15 }, { x: 52, y: 12 }], width: 4 },
+    { surface: 'dirt', shape: 'path', points: [{ x: 52, y: 5.4 }, { x: 43, y: 7.4 }, { x: 35, y: 7.2 }, { x: 25, y: 5.6 }], width: 1.6 },
     { surface: 'tallgrass', shape: 'circle', x: 11, y: 11, r: 5 },
   ],
   hills: [{ x: 14, y: 26, r: 9, height: 0.9 }],
@@ -44,18 +46,28 @@ const MAP: MapDef = {
 
 interface Marcher {
   unit: UnitState;
+  trail: Trail;
   offset: number;
   lane: number;
 }
 
-const TRAIL = [{ x: 56, y: 11 }, { x: 46, y: 13.5 }, { x: 39, y: 16.5 }, { x: 35.5, y: 19.5 }];
+/** The part of the scene next to the menu sheet. */
+const YARD: ViewRect = { x0: 17, y0: 10, x1: 40, y1: 32 };
 
-function along(t: number): { x: number; y: number; a: number } {
-  const n = TRAIL.length - 1;
+interface Trail {
+  points: readonly { x: number; y: number }[];
+  /** Seconds from one end to the other. */
+  loop: number;
+}
+const ROAD: Trail = { points: [{ x: 56, y: 11 }, { x: 46, y: 13.5 }, { x: 39, y: 16.5 }, { x: 35.5, y: 19.5 }], loop: 34 };
+const ANT_ROAD: Trail = { points: [{ x: 56, y: 4.6 }, { x: 43, y: 7.4 }, { x: 35, y: 7.2 }, { x: 24, y: 5.4 }], loop: 46 };
+
+function along({ points }: Trail, t: number): { x: number; y: number; a: number } {
+  const n = points.length - 1;
   const k = Math.min(n - 1, Math.floor(t * n));
   const f = t * n - k;
-  const p = TRAIL[k];
-  const q = TRAIL[k + 1];
+  const p = points[k];
+  const q = points[k + 1];
   return { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, a: Math.atan2(q.y - p.y, q.x - p.x) };
 }
 
@@ -71,6 +83,7 @@ export class Diorama implements MenuBackdrop {
   private readonly effects: Effects;
   private readonly entities: EntityView;
   private readonly overlays: Overlays;
+  private readonly critters: CritterView;
   private readonly marchers: Marcher[] = [];
   private readonly session;
   private readonly rect: ViewRect = { x0: -14, y0: -14, x1: MAP.width + 14, y1: MAP.height + 8 };
@@ -99,14 +112,16 @@ export class Diorama implements MenuBackdrop {
       stillUnit({ type: 'tank', x: 21.4, y: 25.8, facing: -0.25 }),
       stillUnit({ type: 'worker', x: 19.2, y: 22.4, facing: 2.7, activity: 'building' }),
     ];
-    const ants: [UnitState['type'], number, number][] = [
-      ['antScout', 0.0, 0.3], ['antSoldier', 0.14, -0.9], ['antSoldier', 0.2, 0.9], ['antSoldier', 0.3, -0.2], ['antSpitter', 0.4, 1.0], ['antSoldier', 0.46, -1.0],
-      ['antWorker', 0.58, 0.4], ['antMajor', 0.7, -0.1], ['antSoldier', 0.84, 0.9], ['antWorker', 0.92, -0.8],
+    const column: [Trail, UnitState['type'], number, number][] = [
+      [ROAD, 'trooper', 0.0, 0.4], [ROAD, 'trooper', 0.09, -0.9], [ROAD, 'trooper', 0.15, 0.9], [ROAD, 'lobber', 0.26, -0.6], [ROAD, 'trooper', 0.34, 0.8], [ROAD, 'tank', 0.5, 0],
+      [ROAD, 'trooper', 0.65, -1.0], [ROAD, 'medic', 0.7, 0.8], [ROAD, 'trooper', 0.84, 0.3], [ROAD, 'trooper', 0.92, -0.8],
+      [ANT_ROAD, 'antWorker', 0.0, 0.1], [ANT_ROAD, 'antWorker', 0.12, -0.2], [ANT_ROAD, 'antSoldier', 0.27, 0.2], [ANT_ROAD, 'antWorker', 0.4, 0], [ANT_ROAD, 'antWorker', 0.55, -0.1],
+      [ANT_ROAD, 'antWorker', 0.67, 0.2], [ANT_ROAD, 'antMajor', 0.82, 0],
     ];
-    for (const [type, offset, lane] of ants) {
-      const unit = stillUnit({ type, x: 0, y: 0 });
+    for (const [trail, type, offset, lane] of column) {
+      const unit = stillUnit({ type, x: 0, y: 0, faction: trail === ROAD ? 'tan' : 'ants' });
       units.push(unit);
-      this.marchers.push({ unit, offset, lane });
+      this.marchers.push({ unit, trail, offset, lane });
     }
     this.session = stillSession({ map: MAP }, units, [stillBuilding('gunnest', 17, 20), stillBuilding('barricade', 32, 21), stillBuilding('barricade', 32, 22), stillBuilding('barricade', 32, 23)]);
     const { terrain } = this.session;
@@ -117,7 +132,8 @@ export class Diorama implements MenuBackdrop {
     this.effects = new Effects(this.world, ground);
     this.entities = new EntityView(this.session, this.world, this.effects, ground);
     this.overlays = new Overlays(this.terrain.heights);
-    this.stage.scene.add(this.terrain.group, this.grass.group, this.scenery.group, this.entities.group, this.effects.group, this.overlays.group);
+    this.critters = new CritterView({ map: MAP, rules: { lighting: 'afternoon' } }, this.session.state, terrain, ground, quality);
+    this.stage.scene.add(this.critters.group, this.terrain.group, this.grass.group, this.scenery.group, this.entities.group, this.effects.group, this.overlays.group);
     const bare = new Set<number>();
     for (const b of this.session.state.buildings.values()) for (let j = 0; j < b.size; j++) for (let i = 0; i < b.size; i++) bare.add((b.ty + j) * MAP.width + b.tx + i);
     this.grass.setCleared(bare);
@@ -126,17 +142,17 @@ export class Diorama implements MenuBackdrop {
   }
 
   private march(dt: number): void {
-    const LOOP = 34;
     for (const m of this.marchers) {
       const u = m.unit;
-      const t = (this.time / LOOP + 1 - m.offset * 0.8) % 1;
-      const p = along(t);
+      const { loop } = m.trail;
+      const t = (this.time / loop + 1 - m.offset * 0.8) % 1;
+      const p = along(m.trail, t);
       const x = p.x + Math.cos(p.a + Math.PI / 2) * m.lane;
       const y = p.y + Math.sin(p.a + Math.PI / 2) * m.lane;
       // Tell the renderer how fast it walks; jumping back happens off screen.
       const v = dt > 0 ? 1 / 20 : 0;
-      const sx = (Math.cos(p.a) * 24) / LOOP;
-      const sy = (Math.sin(p.a) * 24) / LOOP;
+      const sx = (Math.cos(p.a) * 24) / loop;
+      const sy = (Math.sin(p.a) * 24) / loop;
       u.x = x;
       u.y = y;
       u.prevX = x - sx * v * 2.2;
@@ -175,6 +191,7 @@ export class Diorama implements MenuBackdrop {
     this.entities.update(dt, 1, this.rect);
     this.grass.update(this.rect.x0, this.rect.y0, this.rect.x1, this.rect.y1);
     this.scenery.update(this.rect, t, dt, this.entities.watch, 0);
+    this.critters.update(dt, YARD, [], this.entities.watch, this.entities.watchCount);
     this.effects.update(dt);
     for (const u of this.session.state.units.values()) this.overlays.decal(DECAL.blob, u.x, u.y, 0.75, [0.02, 0.03, 0.01], 0.25);
     this.overlays.end(dt, this.width, this.height);
@@ -182,6 +199,7 @@ export class Diorama implements MenuBackdrop {
   }
 
   dispose(): void {
+    this.critters.dispose();
     this.overlays.dispose();
     this.effects.dispose();
     this.entities.dispose();

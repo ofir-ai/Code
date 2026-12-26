@@ -215,7 +215,7 @@ export class Hud {
 
   constructor(host: HTMLElement, private readonly ctx: HudContext) {
     this.studio = new IconStudio(ctx.renderer, ctx.environment);
-    const icon = (k: IconKey) => this.studio.get(k);
+    const icon = (k: IconKey, tan?: boolean) => this.studio.get(k, tan);
     const { root } = this;
 
     // Labels in the world sit below every panel.
@@ -800,7 +800,7 @@ export class Hud {
   private message(speaker: string, text: string, tone: string): void {
     const name = (SPEAKERS as Record<string, string>)[speaker] ?? speaker;
     const stranger = name === SPEAKERS.unknown;
-    const face = stranger ? '<span class="h-nobody" aria-hidden="true">?</span>' : `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper')}" alt="">`;
+    const face = stranger ? '<span class="h-nobody" aria-hidden="true">?</span>' : `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper', name === SPEAKERS.rival)}" alt="">`;
     const node = el('div', `h-msg ${tone}${stranger ? ' stranger' : ''}`, `${face}<div><b></b><p></p></div>`);
     setText(node.querySelector('b')!, name);
     setText(node.querySelector('p')!, say(text));

@@ -2,10 +2,11 @@ import './screens.css';
 import './phone.css';
 import { fieldOf } from '../campaign/battles';
 import { carefulLimit, medalsFor } from '../campaign/progress';
+import { CAMPAIGNS, campaignInfo, campaignOf, lastMission, missionNumber, type CampaignId, type CampaignInfo } from '../shared/campaign';
 import { BUILDING_DEFS, UNIT_DEFS, isAntBuilding } from '../shared/catalog';
 import { canFillScreen, device } from '../shared/device';
 import type { MissionDef, ObjectiveView } from '../shared/mission';
-import { MISSION_COUNT, type Settings } from '../shared/save';
+import type { Settings } from '../shared/save';
 import { say } from '../shared/touch-text';
 import type { UnitType } from '../shared/types';
 import type { Lobby } from '../shared/play';
@@ -44,9 +45,11 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
   let onResize: (() => void) | null = null;
 
   const mission = (id: number) => missions.find((m) => m.id === id);
-  const hasProgress = () => progress.data.unlocked > 1 || Object.values(progress.data.missions).some((r) => r.attempts > 0);
-  const totalMedals = () => Object.values(progress.data.missions).reduce((n, r) => n + r.medals, 0);
-  const wins = () => Object.values(progress.data.missions).filter((r) => r.completed).length;
+  const missionsOf = (c: CampaignInfo) => missions.filter((m) => campaignOf(m.id) === c);
+  const records = (c: CampaignInfo) => missionsOf(c).flatMap((m) => progress.data.missions[m.id] ?? []);
+  const hasProgress = (c?: CampaignInfo) => (c ? [c] : CAMPAIGNS).some((x) => progress.unlockedIn(x.id) > x.first || records(x).some((r) => r.attempts > 0));
+  const medalsOf = (c: CampaignInfo) => records(c).reduce((n, r) => n + r.medals, 0);
+  const wins = (c: CampaignInfo) => records(c).filter((r) => r.completed).length;
 
   function show(name: ScreenName, layout: string, content: (Node | null)[], options: { onEscape?: () => void; focus?: string; label: string }): HTMLElement {
     hide();
@@ -81,20 +84,23 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
   // --- Main menu -----------------------------------------------------------
 
   function mainMenu(): void {
-    const { data } = progress;
-    const next = mission(Math.min(data.unlocked, missions.length)) ?? missions[0];
-    const done = data.campaignComplete;
+    // Go on where the player was; after the last mission, with the other campaign.
+    const last = campaignInfo(progress.data.campaign);
+    const campaign = progress.isComplete(last.id) ? (CAMPAIGNS.find((c) => !progress.isComplete(c.id)) ?? last) : last;
+    const next = mission(progress.unlockedIn(campaign.id))!;
+    const done = progress.isComplete(campaign.id);
     const menu = h('nav.menu-list');
+    const label = `${campaign.name}, mission ${missionNumber(next.id)}: ${next.title}`;
     if (done) {
-      menu.append(button('campaign-complete', 'Finished kit', campaignComplete, 'primary', `${totalMedals()} of ${MISSION_COUNT * 3} medals`));
-    } else if (hasProgress()) {
-      menu.append(button('continue', 'Continue', () => handlers.openMission(next.id), 'primary', `Mission ${next.id}: ${next.title}`));
+      menu.append(button('campaign-complete', 'Finished kit', () => campaignComplete(campaign.id), 'primary', `${campaign.name}: ${medalsOf(campaign)} of ${campaign.count * 3} medals`));
+    } else if (hasProgress(campaign)) {
+      menu.append(button('continue', 'Continue', () => handlers.openMission(next.id), 'primary', label));
     } else {
-      menu.append(button('new-campaign', 'New campaign', () => handlers.openMission(1), 'primary', `Mission 1: ${missions[0].title}`));
+      menu.append(button('new-campaign', 'New campaign', () => handlers.openMission(next.id), 'primary', label));
     }
     menu.append(
       h('div.menu-grid', null,
-        button('mission-select', 'Mission select', missionSelect),
+        button('mission-select', 'Mission select', () => missionSelect()),
         button('battle', 'Battle', battleSetup),
         button('two-players', 'Two players', () => handlers.openLobby()),
         button('load-game', 'Load game', () => loadScreen(mainMenu)),
@@ -107,9 +113,9 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'main-menu',
       'sheet-menu',
       [
-        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Twenty-five missions. Some assembly required.'), h('p.turn-hint', null, 'Turn the phone sideways to see more of the yard.')),
+        h('header.title-block', null, h('h1.game-title', null, h('span', null, 'Backyard'), h('span', null, 'Front')), h('p.tagline', null, 'Two campaigns, thirty-seven missions. Some assembly required.'), h('p.turn-hint', null, 'Turn the phone sideways to see more of the yard.')),
         menu,
-        h('footer.menu-foot', null, partArt(done ? MISSION_COUNT : next.id, wins() >= next.id), h('p', null, h('strong', null, `${wins()} of ${missions.length}`), ` missions won`, h('br'), h('strong', null, totalMedals()), ' medals earned')),
+        h('footer.menu-foot', null, partArt(next.id, done), h('p', null, h('strong', null, `${wins(campaign)} of ${campaign.count}`), ' missions won', h('br'), h('strong', null, medalsOf(campaign)), ' medals earned')),
       ],
       { label: 'Main menu' },
     );
@@ -121,7 +127,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'sheet-small',
       [
         h('h2', null, 'Reset progress?'),
-        h('p', null, `Missions 2 to ${MISSION_COUNT} lock again, and all medals, best times and saved missions are deleted. Battles and your settings stay as they are. This cannot be undone.`),
+        h('p', null, `Both campaigns start again from their first mission, and all medals, best times and saved missions are deleted. Battles and your settings stay as they are. This cannot be undone.`),
         h('div.actions', null,
           button('confirm-reset', 'Reset progress', () => {
             progress.reset();
@@ -136,7 +142,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
 
   // --- Mission select ------------------------------------------------------
 
-  function missionSelect(): void {
+  function missionSelect(campaign: CampaignInfo = campaignInfo(progress.data.campaign)): void {
     const info = h('aside.part-info', { 'aria-live': 'polite' });
     const describe = (id: number) => {
       const m = mission(id);
@@ -144,7 +150,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       const r = progress.data.missions[id];
       const open = progress.isUnlocked(id);
       info.replaceChildren(
-        h('p.part-number', null, `Mission ${id}`),
+        h('p.part-number', null, `Mission ${missionNumber(id)}`),
         h('h3', null, m.title),
         h('p.part-focus', null, m.focus),
         ...(open
@@ -156,17 +162,22 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
                 h('div', null, h('dt', null, 'Attempts'), h('dd', null, r?.attempts ?? 0))),
               h('p.fine', null, medalRule(m)),
             ]
-          : [h('p', null, `Still on the frame. Win mission ${id - 1} to clip this part out.`)]),
+          : [h('p', null, `Still on the frame. Win mission ${missionNumber(id) - 1} to clip this part out.`)]),
       );
     };
-    const newest = Math.min(progress.data.unlocked, missions.length);
+    const newest = progress.unlockedIn(campaign.id);
+    const tab = (c: CampaignInfo) =>
+      h('button', { type: 'button', role: 'tab', class: 'tab', 'data-campaign': c.id, 'aria-selected': String(c === campaign), onclick: () => {
+        progress.choose(c.id);
+        missionSelect(c);
+      } }, c.name);
     show(
       'mission-select',
       'sheet-wide sheet-select',
       [
-        h('header.sheet-head', null, h('h2', null, 'Mission select'), h('p', null, `${wins()} of ${missions.length} parts assembled`)),
-        h('div.select-body', null, buildSprue(missions, progress, { open: (id) => handlers.openMission(id), describe }), info),
-        h('div.actions', null, button('back', 'Main menu', () => handlers.quitToMenu())),
+        h('header.sheet-head', null, h('h2', null, 'Mission select'), h('div.tabs', { role: 'tablist', 'aria-label': 'Campaign' }, CAMPAIGNS.map(tab)), h('p', null, `${campaign.text}. ${wins(campaign)} of ${campaign.count} parts assembled.`)),
+        h('div.select-body', null, buildSprue(missionsOf(campaign), progress, { open: (id) => handlers.openMission(id), describe }), info),
+        h('div.actions', null, button('back', 'Main menu', () => handlers.quitToMenu()), progress.isComplete(campaign.id) ? button('campaign-complete', 'Finished kit', () => campaignComplete(campaign.id)) : null),
       ],
       { label: 'Mission select', onEscape: () => handlers.quitToMenu(), focus: `[data-mission="${newest}"]` },
     );
@@ -188,7 +199,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'briefing',
       'sheet-wide sheet-briefing',
       [
-        h('header.sheet-head', null, h('h2', null, m.title), h('p', null, `Mission ${m.id} of ${missions.length}: ${m.focus}`)),
+        h('header.sheet-head', null, h('h2', null, m.title), h('p', null, `${campaignOf(m.id)!.name}, mission ${missionNumber(m.id)} of ${campaignOf(m.id)!.count}: ${m.focus}`)),
         h('div.briefing-body', null,
           h('div.briefing-text', null,
             h('p.lead', null, m.briefing.situation),
@@ -358,7 +369,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
 
   // --- Pause ---------------------------------------------------------------
 
-  const headline = (m: MissionDef) => (m.mode ? `Battle: ${m.title}` : `Mission ${m.id}: ${m.title}`);
+  const headline = (m: MissionDef) => (m.mode ? `Battle: ${m.title}` : `Mission ${missionNumber(m.id)}: ${m.title}`);
 
   function pause(m: MissionDef, objectives: readonly ObjectiveView[]): void {
     const again = () => pause(m, objectives);
@@ -468,7 +479,8 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
 
   function victory(r: MissionResult): void {
     const m = r.mission;
-    const next = mission(m.id + 1);
+    const campaign = campaignOf(m.id)!;
+    const next = m.id < lastMission(campaign) ? mission(m.id + 1) : undefined;
     const earned = medalsFor(m.id, { time: r.time, par: m.parTime, unitsLost: r.stats.unitsLost });
     const medal = (won: boolean, name: string, rule: string) =>
       h('li', { class: won ? 'medal on' : 'medal' }, h('span.pip', { role: 'img', 'aria-label': won ? 'Earned' : 'Not earned' }), h('span', null, h('strong', null, name), h('br'), rule));
@@ -476,7 +488,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'victory',
       'sheet-result',
       [
-        h('header.sheet-head', null, h('h2', null, 'Mission complete'), h('p', null, `Mission ${m.id}: ${m.title}`)),
+        h('header.sheet-head', null, h('h2', null, 'Mission complete'), h('p', null, headline(m))),
         h('div.result-body', null,
           h('div.result-part', null,
             partArt(m.id, true),
@@ -488,11 +500,11 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
             h('p.lead', null, m.debrief),
             statsTable(r),
             r.newBest ? h('p.note', null, 'New best time.') : null,
-            r.unlocked && next ? h('p.unlock', null, partArt(next.id, false), h('span', null, h('strong', null, `Mission ${next.id} unlocked: `), next.title)) : null)),
+            r.unlocked && next ? h('p.unlock', null, partArt(next.id, false), h('span', null, h('strong', null, `Mission ${missionNumber(next.id)} unlocked: `), next.title)) : null)),
         h('div.actions', null,
           next
             ? button('next-mission', 'Next mission', () => handlers.openMission(next.id), 'primary', next.title)
-            : button('next-mission', 'Finish the campaign', campaignComplete, 'primary'),
+            : button('next-mission', 'Finish the campaign', () => campaignComplete(campaign.id), 'primary'),
           button('replay', 'Replay', () => handlers.restart()),
           button('mission-select', 'Mission select', () => handlers.quitToMissions())),
       ],
@@ -506,7 +518,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       'defeat',
       'sheet-result',
       [
-        h('header.sheet-head.head-bad', null, h('h2', null, 'Mission failed'), h('p', null, `Mission ${m.id}: ${m.title}`)),
+        h('header.sheet-head.head-bad', null, h('h2', null, 'Mission failed'), h('p', null, headline(m))),
         h('div.result-body', null,
           h('div.result-part.broken', null, partArt(m.id, false)),
           h('div.result-text', null,
@@ -526,32 +538,46 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
 
   // --- Campaign complete ---------------------------------------------------
 
-  function campaignComplete(): void {
-    const records = Object.values(progress.data.missions).filter((r) => r.completed);
-    const time = records.reduce((n, r) => n + (r.bestTime ?? 0), 0);
-    const attempts = Object.values(progress.data.missions).reduce((n, r) => n + r.attempts, 0);
-    const medals = totalMedals();
+  const ENDINGS: Record<CampaignId, { title: string; text: string }> = {
+    tan: {
+      title: 'The box is full again',
+      text: 'Every part has found its place. The trucks are unpacked, the batteries are back, and the lid has a hole on the left side, with a view of the garden. Colonel Umber says there is a draught. Colonel Resin says that is the light. The ants came by and carried off the sawdust.',
+    },
+    ants: {
+      title: 'The backyard is ours',
+      text: 'Every part has found its place. The ants leave a crumb at the sandbox now and then. Green and tan share one box and one lid. Colonel Umber has the left half. Colonel Resin says it is the smaller half.',
+    },
+  };
+
+  function campaignComplete(id: CampaignId = progress.data.campaign): void {
+    const campaign = campaignInfo(id);
+    const other = CAMPAIGNS.find((c) => !progress.isComplete(c.id));
+    const time = records(campaign).reduce((n, r) => n + (r.bestTime ?? 0), 0);
+    const attempts = records(campaign).reduce((n, r) => n + r.attempts, 0);
+    const medals = medalsOf(campaign);
+    const open = campaign.count * 3 - medals;
     const row = (label: string, value: string | number) => h('div', null, h('dt', null, label), h('dd', null, value));
     show(
       'campaign-complete',
       'sheet-wide sheet-complete',
       [
-        h('header.sheet-head', null, h('h2', null, 'The backyard is ours'), h('p', null, 'Campaign complete')),
+        h('header.sheet-head', null, h('h2', null, ENDINGS[id].title), h('p', null, `${campaign.name}: campaign complete`)),
         h('div.complete-body', null,
-          h('ol.shelf', null, missions.map((m) => h('li', null, partArt(m.id, true), h('span', null, m.title), medalPips(progress.data.missions[m.id]?.medals ?? 0)))),
+          h('ol.shelf', { style: `--shelf: ${Math.min(13, campaign.count)}` }, missionsOf(campaign).map((m) => h('li', null, partArt(m.id, true), h('span', null, m.title), medalPips(progress.data.missions[m.id]?.medals ?? 0)))),
           h('div.complete-text', null,
           h('div', null,
-            h('p.lead', null, 'Every part has found its place. The ants leave a crumb at the sandbox now and then. Green and tan share one box and one lid. Colonel Umber has the left half. Colonel Resin says it is the smaller half.'),
-            h('p', null, medals === MISSION_COUNT * 3
+            h('p.lead', null, ENDINGS[id].text),
+            h('p', null, open === 0
               ? 'Every medal earned. Colonel Resin has asked for a larger shelf.'
-              : `Colonel Resin sends his thanks and a small reminder: ${MISSION_COUNT * 3 - medals} ${MISSION_COUNT * 3 - medals === 1 ? 'medal is' : 'medals are'} still in the box. Any mission can be replayed.`)),
+              : `Colonel Resin sends his thanks and a small reminder: ${open} ${open === 1 ? 'medal is' : 'medals are'} still in the box. Any mission can be replayed.`)),
           h('dl.facts', null,
-            row('Missions won', `${records.length} of ${MISSION_COUNT}`),
-            row('Medals', `${medals} of ${MISSION_COUNT * 3}`),
+            row('Missions won', `${wins(campaign)} of ${campaign.count}`),
+            row('Medals', `${medals} of ${campaign.count * 3}`),
             row('Best times, added up', formatTime(time)),
             row('Attempts', attempts)))),
         h('div.actions', null,
-          button('mission-select', 'Mission select', () => handlers.quitToMissions(), 'primary'),
+          other ? button('next-campaign', other.name, () => handlers.openMission(progress.unlockedIn(other.id)), 'primary', other.text) : null,
+          button('mission-select', 'Mission select', () => handlers.quitToMissions(), other ? undefined : 'primary'),
           button('quit-menu', 'Main menu', () => handlers.quitToMenu())),
       ],
       { label: 'Campaign complete', onEscape: () => handlers.quitToMenu() },
@@ -640,10 +666,10 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
         h('div.kit', null, kitGuide().map((g) => h('section', null, h('h3', null, g.title), h('ul', null, g.entries.map((e) =>
           h('li', null, h('h4', null, e.name), h('p.kit-role', null, `${e.role} · ${[e.cost.plastic && `${e.cost.plastic} plastic`, e.cost.power && `${e.cost.power} power`].filter(Boolean).join(', ')}`), h('p', null, e.text))))))),
       ants: () => h('div', null,
-        h('h3.guide-head', null, 'The colony'),
-        h('ul.guide', null, FIELD_GUIDE.map((g) => h('li', null, h('h3', null, UNIT_DEFS[g.ant].name), h('p', null, UNIT_DEFS[g.ant].description), h('p.answer', null, g.answer)))),
         h('h3.guide-head', null, 'The Tan army'),
-        h('ul.guide', null, TAN_GUIDE.map((g) => h('li.tan', null, h('h3', null, g.title), h('p', null, g.text), h('p.answer', null, g.answer))))),
+        h('ul.guide', null, TAN_GUIDE.map((g) => h('li.tan', null, h('h3', null, g.title), h('p', null, g.text), h('p.answer', null, g.answer)))),
+        h('h3.guide-head', null, 'The colony'),
+        h('ul.guide', null, FIELD_GUIDE.map((g) => h('li', null, h('h3', null, UNIT_DEFS[g.ant].name), h('p', null, UNIT_DEFS[g.ant].description), h('p.answer', null, g.answer))))),
     }[tab]();
     const tabButton = (id: typeof tab, label: string) =>
       h('button', { type: 'button', role: 'tab', class: 'tab', 'data-tab': id, 'aria-selected': String(id === tab), onclick: () => howToPlay(back, id) }, label);

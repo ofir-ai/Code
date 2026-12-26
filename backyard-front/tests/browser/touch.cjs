@@ -85,6 +85,7 @@ async function part1() {
   const help = await page.textContent('.howto-body');
   ok('How to play explains gestures, not keys', /Pinch/.test(help) && !/WASD|Right Click|Shift/.test(help));
   await h.press('[data-action="back"]'); await game.screen('main-menu');
+  await h.press('[data-action="mission-select"]'); await h.press('[data-campaign="ants"]'); await h.press('[data-action="back"]');
   await h.press('[data-action="new-campaign"]'); await game.screen('briefing');
   ok('The briefing gives its advice for fingers', !/click/i.test(await page.textContent('.advice')));
   await h.press('[data-action="start-mission"]');
@@ -391,18 +392,18 @@ async function part4() {
   await game.screen('main-menu');
   await page.evaluate(() => {
     const b = window.__bf;
-    for (let i = 1; i <= 25; i++) b.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 });
+    for (let i = 1; i <= 42; i++) if (b.progress.isUnlocked(i)) b.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 });
     const objectives = [{ id: 'a', text: 'Hold the crossing until the column is through', status: 'active', optional: false, markers: [] }];
     const r = { mission: b.mission(9), reason: 'The Command Post fell.', time: 300, stats: { antsKilled: 120, unitsTrained: 20, unitsLost: 9, buildingsBuilt: 8, buildingsLost: 2 }, rival: null, objectives };
     const menu = (action) => () => { b.screens.showMainMenu(); document.querySelector(`[data-action="${action}"]`).click(); };
     window.__menus = {
       'main menu': () => b.screens.showMainMenu(),
-      'mission select': menu('mission-select'), battle: menu('battle'), 'load game': menu('load-game'), settings: menu('settings'), 'campaign complete': menu('campaign-complete'),
+      'mission select': menu('mission-select'), 'mission select, ants': () => { menu('mission-select')(); document.querySelector('[data-campaign="ants"]').click(); b.progress.choose('tan'); }, battle: menu('battle'), 'load game': menu('load-game'), settings: menu('settings'), 'campaign complete': menu('campaign-complete'), 'campaign complete, ants': () => b.screens.showCampaignComplete('ants'),
       'how to play': menu('how-to-play'),
       ...Object.fromEntries(['controls', 'kit', 'ants'].map((t) => [`how to play, ${t}`, () => { menu('how-to-play')(); document.querySelector(`[data-tab="${t}"]`).click(); }])),
       'two players': () => b.screens.showLobby({ step: 'open', games: [{ id: 1, name: 'Somebody', setup: b.battles.last }], addresses: ['http://192.168.0.10:4173'], note: '' }),
       'two players, waiting': () => b.screens.showLobby({ step: 'waiting', setup: b.battles.last, addresses: ['http://192.168.0.10:4173'] }),
-      ...Object.fromEntries([1, 9, 20, 25].map((m) => [`briefing ${m}`, () => b.screens.showBriefing(b.mission(m))])),
+      ...Object.fromEntries([1, 9, 20, 25, 31, 36, 42].map((m) => [`briefing ${m}`, () => b.screens.showBriefing(b.mission(m))])),
       pause: () => b.screens.showPause(b.mission(9), objectives),
       victory: () => b.screens.showResult({ ...r, outcome: 'victory', medals: 2, unlocked: 10, newBest: true }),
       defeat: () => b.screens.showResult({ ...r, outcome: 'defeat', medals: 0, unlocked: null, newBest: false }),
@@ -434,6 +435,7 @@ async function part5() {
   const { page } = game;
   const h = await helpers(game);
   await game.screen('main-menu');
+  await page.evaluate(() => { window.__bf.progress.choose('ants'); window.__bf.screens.showMainMenu(); });
   await h.press('[data-action="new-campaign"]'); await game.screen('briefing');
   await h.press('[data-action="start-mission"]');
   await page.waitForSelector('[data-hud="minimap"]'); await h.frames(6);
@@ -502,8 +504,33 @@ async function part5() {
   await both.close();
 }
 
+// The first mission against the Tan army, with fingers.
+async function part6() {
+  const game = await open({ width: 844, height: 390, phone: PHONE });
+  const { page } = game;
+  const h = await helpers(game);
+  await game.screen('main-menu');
+  await h.press('[data-action="new-campaign"]'); await game.screen('briefing');
+  const sheet = await page.textContent('[data-screen="briefing"]');
+  ok('A new player starts against the Tan army', /The Tan Front, mission 1 of 12/.test(sheet) && !/click/i.test(await page.textContent('.advice')));
+  await h.press('[data-action="start-mission"]');
+  await page.waitForSelector('[data-hud="minimap"]'); await h.frames(6);
+  const troops = await h.units('trooper');
+  await h.look(21, 37);
+  await h.finger.drag(await h.box(troops), { rest: 650 }); await h.frames(3);
+  ok('A finger draws a box around the squad', (await h.selected()).length === 6, `${(await h.selected()).length} selected`);
+  await h.look(30, 37);
+  await h.tap(34, 38);
+  await h.until('A tap sends the squad to the gap', done('look'), 60);
+  await h.look(56, 24);
+  await h.tap(62, 19);
+  await h.until('It meets the Tan army', (s) => [...s.state.units.values()].some((u) => u.faction === 'tan' && u.hp < u.maxHp), 90);
+  ok('Part 6: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
+  await game.close();
+}
+
 (async () => {
-  const parts = { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5 };
+  const parts = { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6 };
   const wanted = process.argv[2] ? [process.argv[2]] : Object.keys(parts);
   for (const p of wanted) await parts[p]();
   const failed = results.filter((r) => !r.ok);

@@ -8,7 +8,7 @@ export { FIELDS, type BattleField } from './fields';
 
 export type { BattleSetup, BattleStock, WildAnts } from '../../shared/play';
 
-export const DEFAULT_BATTLE: BattleSetup = { field: 'croquet', level: 'normal', stock: 'standard', ants: 'none' };
+export const DEFAULT_BATTLE: BattleSetup = { field: 'croquet', level: 'normal', stock: 'standard', ants: 'few' };
 
 export const STOCKS: Record<BattleStock, { name: string; text: string; plastic: number; power: number; haulers: number }> = {
   lean: { name: 'Lean', text: '200 plastic', plastic: 200, power: 0, haulers: 4 },

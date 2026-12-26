@@ -1,4 +1,5 @@
-// Plays the whole campaign in the production build: every mission is started
+// Plays one of the campaigns in the production build (1 to 25 the one against
+// the ants, 31 to 42 the one against the Tan army): every mission is started
 // from the real menus, won by the scripted player through ordinary commands,
 // and its unlock is verified. The browser is closed and reopened on the way to
 // prove that progress persists. Usage: node tests/browser/campaign.cjs [from] [to]
@@ -9,11 +10,14 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SPEED = Number(process.env.BF_SPEED || 40);
-const LAST = 25;
 
 (async () => {
   const from = Number(process.argv[2] || 1);
+  const tan = from > 30;
+  const FIRST = tan ? 31 : 1;
+  const LAST = tan ? 42 : 25;
   const to = Number(process.argv[3] || LAST);
+  const unlocked = (page) => page.evaluate((c) => window.__bf.progress.unlockedIn(c), tan ? 'tan' : 'ants');
   const results = [];
   const botFile = path.join(OUT, `bot-${from}.js`);
   execFileSync(path.join(ROOT, 'node_modules/.bin/esbuild'), [
@@ -22,11 +26,11 @@ const LAST = 25;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-profile-'));
   let game = await open({ userDataDir: profile, width: 960, height: 540 });
 
-  if (from > 1) {
-    await game.page.evaluate((n) => {
+  if (from > FIRST) {
+    await game.page.evaluate(([first, n]) => {
       const p = window.__bf.progress;
-      for (let i = 1; i < n; i++) p.recordVictory(i, { time: 999, par: 1, unitsLost: 99 });
-    }, from);
+      for (let i = first; i < n; i++) p.recordVictory(i, { time: 999, par: 1, unitsLost: 99 });
+    }, [FIRST, from]);
     await game.page.reload();
   }
 
@@ -36,6 +40,7 @@ const LAST = 25;
     await page.addScriptTag({ path: botFile });
     await game.action('mission-select');
     await game.screen('mission-select');
+    await page.click(`[data-campaign="${tan ? 'tan' : 'ants'}"]`);
     const states = await page.$$eval('[data-mission]', (els) => Object.fromEntries(els.map((e) => [e.dataset.mission, e.dataset.state])));
     check(results, `M${id}: is the newest unlocked mission`, states[id] === 'available' && Object.entries(states).every(([k, s]) => (Number(k) > id ? s === 'locked' : true)));
     await page.click(`[data-mission="${id}"]`);
@@ -70,8 +75,8 @@ const LAST = 25;
     await game.shot(`m${String(id).padStart(2, '0')}-result`);
     if (!won) break;
     const data = await page.evaluate(() => JSON.parse(JSON.stringify(window.__bf.progress.data)));
-    check(results, `M${id}: unlocks mission ${Math.min(LAST, id + 1)}`, data.unlocked === Math.min(LAST, id + 1) && data.missions[id].completed);
-    if (id === LAST) check(results, 'Campaign is marked complete', data.campaignComplete === true);
+    check(results, `M${id}: unlocks mission ${Math.min(LAST, id + 1)}`, (await unlocked(page)) === Math.min(LAST, id + 1) && data.missions[id].completed);
+    if (id === LAST) check(results, 'Campaign is marked complete', data[tan ? 'tanComplete' : 'campaignComplete'] === true);
     if (id === LAST) {
       if (outcome.screen === 'victory') await game.action('next-mission');
       await game.screen('campaign-complete');
@@ -82,7 +87,7 @@ const LAST = 25;
     check(results, `M${id}: no page errors, no network requests`, game.problems.length === 0 && game.requests.length === 0, [...game.problems, ...game.requests].slice(0, 3).join(' | '));
     await game.close();
     game = await open({ userDataDir: profile, width: 960, height: 540 });
-    const kept = await game.page.evaluate(() => window.__bf.progress.data.unlocked);
+    const kept = await unlocked(game.page);
     check(results, `M${id}: progress survives closing the browser`, kept === Math.min(LAST, id + 1));
   }
   await game.close();

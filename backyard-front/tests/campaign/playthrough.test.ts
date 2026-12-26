@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { createSession } from '../../src/app/session';
 import { MISSIONS } from '../../src/campaign/missions';
+import { CAMPAIGNS } from '../../src/shared/campaign';
 import { BUILDING_DEFS } from '../../src/shared/catalog';
 import type { FailDef, GameSession, MissionDef } from '../../src/shared/mission';
 import type { Vec2 } from '../../src/shared/types';
@@ -45,8 +46,8 @@ describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission 
     for (const o of m.objectives) expect(r.objectives).toContain(`${o.id}:done`);
   }, 60_000);
 
-  // Mission 1 waits for its student; every other mission punishes an absent player.
-  it.skipIf(m.id === 1)('is lost by doing nothing', () => {
+  // The first mission of a campaign waits for its student; every other one punishes an absent player.
+  it.skipIf(CAMPAIGNS.some((c) => c.first === m.id))('is lost by doing nothing', () => {
     const r = playMission(m.id, { bot: false, limit: 20 * 60 });
     row(m.id, 'idle', r);
     expect(r.outcome).toBe('defeat');
@@ -67,6 +68,17 @@ it('mission 1 is lost when the raid meets no resistance', () => {
   session.issue({ type: 'move', units: squad, x: 41, y: 47 });
   session.sim.script.startWave('raid');
   while (session.runtime.outcome === 'playing' && session.state.time < 600) session.tick();
+  expect(session.runtime.outcome).toBe('defeat');
+}, 60_000);
+
+it('mission 31 is lost when the Tan squad meets no resistance', () => {
+  const m = MISSIONS.find((x) => x.id === 31)!;
+  const session = createSession(m, { seed: 1 });
+  const squad = [...session.state.units.values()].filter((u) => u.tag === 'squad').map((u) => u.id);
+  session.issue({ type: 'move', units: squad, x: 5, y: 5 });
+  const raid = m.triggers.find((t) => t.id === 'raid-comes')!.do.flatMap((a) => (a.kind === 'spawnUnits' ? a.units : []));
+  session.sim.script.spawnUnits(raid);
+  while (session.runtime.outcome === 'playing' && session.state.time < 900) session.tick();
   expect(session.runtime.outcome).toBe('defeat');
 }, 60_000);
 
@@ -94,6 +106,7 @@ function provoke(m: MissionDef, rule: FailDef): GameSession['runtime'] {
       case 'noUnits':
         return [...state.units.values()].filter((u) => u.faction === 'player').slice(0, 4).map((u) => ({ x: u.x, y: u.y }));
       case 'timeout':
+      case 'escaped': // nobody has to do anything for this
         return [];
     }
   };

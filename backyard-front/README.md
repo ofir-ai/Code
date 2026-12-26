@@ -1,6 +1,6 @@
 # Backyard Front
 
-A 3D real-time strategy game for browsers, on computers, tablets and phones. Lead a company of miniature plastic soldiers, build a base out of household junk, push an ant colony back across the garden, and then follow the Tan army into the house: a campaign of 25 missions, six battlefields for free play, and battles between two players over your own network.
+A 3D real-time strategy game for browsers, on computers, tablets and phones. Lead a company of miniature plastic soldiers, build a base out of household junk, and take the backyard back from the Tan army, while ants, ladybirds and butterflies go about their day around you: two campaigns with 37 missions, six battlefields for free play, and battles between two players over your own network.
 
 ## Play it
 
@@ -133,7 +133,8 @@ The full list is in the game under **How to play**. The first missions introduce
 
 ## Ways to play
 
-- **Campaign.** 25 missions, one after the other. Missions 1 to 20 are fought in the garden, 21 to 25 at the back door and inside the house.
+- **The Tan Front.** The campaign the game starts with: 12 missions against a rival army of toy soldiers. The ants are part of the garden here. They carry crumbs along their road and bother nobody, except where a mission says so.
+- **The Ant War.** The older campaign: 25 missions against an ant colony. Missions 1 to 20 are fought in the garden, 21 to 25 at the back door and inside the house. Pick it with the tab in **Mission select**. Both campaigns are open from the start and keep separate progress; what you had already won is still there.
 - **Battle.** You against the Tan army on one of six maps, three in the garden and three in the house. Pick the commander (Easy, Normal, Hard), the plastic to start with, and whether ants join in.
 - **Two players.** The same battles against another person, see above.
 
@@ -175,7 +176,24 @@ The full list is in the game under **How to play**. The first missions introduce
 
 **The Tan army** plays by your rules: it gathers, builds, trains, lays mines, takes supply points and answers what you bring. Its structures and vehicles are the same as yours.
 
-**Where things first matter.**
+**The Tan Front, mission by mission.**
+
+| Mission | What it is about |
+| --- | --- |
+| 1 Half a Toy Box | First orders: look, move, gather, build, and beat the first Tan squad |
+| 2 The Clothesline | A first Tan camp to take |
+| 3 Marble Run | Three landings to hold at the same time |
+| 4 The Porch Light | A night under one lamp, with Tan squads coming out of the dark |
+| 5 The Shoebox | Three heroes, no base, eleven prisoners |
+| 6 Driveway | Tank against tank |
+| 7 Paddling Pool | Helicopters, two pumps, and an island that is only an island while the water lasts |
+| 8 Lights Out | Stealth: steal three tanks from a sleeping camp |
+| 9 Ant Road | Two bases, and between them a road of ants that do not like to be crossed |
+| 10 Sandcastle | A siege, from the inside |
+| 11 Moving Day | An ambush on ten trucks |
+| 12 The Other Half | Finale: two outposts, three enemy heroes and a fort on a tree stump |
+
+**The Ant War: where things first matter.**
 
 | Mission | New |
 | --- | --- |
@@ -200,7 +218,7 @@ The full list is in the game under **How to play**. The first missions introduce
 
 ## Good to know
 
-- Winning a mission unlocks the next one. Unlocked missions can be replayed at any time.
+- Winning a mission unlocks the next one of its campaign. Unlocked missions can be replayed at any time.
 - Progress, best times, medals and settings are saved automatically after each mission.
 - A mission or a battle in progress can be saved from the pause menu (**Save game**) and picked up later under **Load game**. The game also saves on its own every two minutes. Battles between two players cannot be saved.
 - If the game runs slowly, set **Settings > Graphics** to Low, and check that hardware acceleration is on in the browser.
@@ -213,11 +231,11 @@ The full list is in the game under **How to play**. The first missions introduce
 | Command | What it does |
 | --- | --- |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | Unit tests, map validation, and scripted playthroughs of all 25 missions |
+| `npm test` | Unit tests, map validation, and scripted playthroughs of all 37 missions |
 | `node tests/browser/audio.cjs` | Offline Web Audio check for playback, mute, persistence, combat, vehicles and radio warnings |
-| `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2, of the late-game kit in mission 20 and of mines, vacuum and specialists in missions 22 to 25, in Chromium, offline; also loads all 25 missions |
-| `node tests/browser/campaign.cjs` | Wins all 25 missions in the production build through the menus, reopening the browser after each |
-| `node tests/browser/touch.cjs` | Emulated phones and tablets: mission 1 won with touch input only, building and orders on an upright phone, HUD and menus on nine screen sizes, sound, rotation, Back button |
+| `node tests/browser/controls.cjs` | Real mouse and keyboard run in Chromium, offline: missions 1 and 2 of the Ant War, the late-game kit in mission 20, mines, vacuum and specialists in missions 22 to 25, and the start of the Tan Front; also loads all 37 missions |
+| `node tests/browser/campaign.cjs` | Wins the Ant War in the production build through the menus, reopening the browser after each mission. `campaign.cjs 31 42` does the same with the Tan Front |
+| `node tests/browser/touch.cjs` | Emulated phones and tablets: the first mission of the Ant War won and that of the Tan Front begun with touch input only, building and orders on an upright phone, HUD and menus on nine screen sizes, sound, rotation, Back button |
 | `node tests/browser/android.cjs` | The Android app: its icon, permissions and signature, and the page inside it under the address it has in the app |
 | `node tests/browser/battle.cjs` | A battle outside the campaign, and saving and loading in the middle of a mission |
 | `node tests/browser/versus.cjs` | A battle between two browsers through `serve.mjs` |

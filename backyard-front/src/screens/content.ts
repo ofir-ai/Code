@@ -1,3 +1,4 @@
+import { campaignOf } from '../shared/campaign';
 import { BUILDING_DEFS, PLAYER_BUILD_MENU, SUPPORTS, SUPPORT_DEFS, UNIT_DEFS, UPGRADES, UPGRADE_DEFS, type Cost } from '../shared/catalog';
 import type { CommanderLevel, Difficulty, MissionDef } from '../shared/mission';
 import type { AntUnitType, PlayerBuildingType, PlayerUnitType } from '../shared/types';
@@ -182,9 +183,10 @@ export const COMMANDERS: { id: CommanderLevel; name: string; text: string }[] = 
   { id: 'hard', name: 'Hard', text: 'Wastes nothing. Strikes in two places.' },
 ];
 
-/** What a mission lets the player use for the first time, compared with earlier ones. */
+/** What a mission lets the player use for the first time, compared with earlier ones of the same campaign. */
 export function firstSeen(mission: MissionDef, all: readonly MissionDef[]): string[] {
-  const before = all.filter((m) => m.id < mission.id);
+  const campaign = campaignOf(mission.id);
+  const before = all.filter((m) => m.id < mission.id && campaignOf(m.id) === campaign);
   const buildings = mission.rules.buildings.filter((b: PlayerBuildingType) => !before.some((m) => m.rules.buildings.includes(b)));
   const units = mission.rules.units.filter((u: PlayerUnitType) => u !== 'worker' && !before.some((m) => m.rules.units.includes(u)));
   const upgrades = UPGRADES.filter((id) => mission.rules.upgrades?.includes(id) && !before.some((m) => m.rules.upgrades?.includes(id)));
@@ -204,13 +206,13 @@ export function battleTips(r: { buildingsLost: number; unitsLost: number; unitsT
 export function defeatTips(mission: MissionDef, lost: { buildingsLost: number; unitsLost: number; unitsTrained: number; time: number }): string {
   const { rules, briefing } = mission;
   const has = (b: PlayerBuildingType) => rules.buildings.includes(b);
-  if (mission.tan && lost.buildingsLost > 0) return 'Tan attacks bring tanks before long. Two or three Corkers behind the Troopers, and a Cap Gun Nest at the way in, stop the first one. Then take a supply point while they regroup.';
+  if (mission.tan && lost.buildingsLost > 0 && rules.units.includes('rocketeer')) return 'Tan attacks bring tanks before long. Two or three Corkers behind the Troopers, and a Cap Gun Nest at the way in, stop the first one. Then take a supply point while they regroup.';
   if (mission.start.mines?.length && !has('hq')) return 'Slow is fast here. Send whoever can see mines first, let Dash and the Longshots shoot from far away, and keep the rest behind them until the way is clean.';
-  if (rules.eerie && has('lightpost')) return 'Whatever falls outside the light gets up again. Put a Light Post where you mean to fight, keep Sprayers in the first row, and never march into the dark with rifles alone.';
+  if (rules.eerie && has('lightpost') && !mission.tan) return 'Whatever falls outside the light gets up again. Put a Light Post where you mean to fight, keep Sprayers in the first row, and never march into the dark with rifles alone.';
   if (lost.buildingsLost > 0 && rules.upgrades?.includes('skyZapper')) return 'Fit a Zapper as a Sky Zapper before the big flight arrives, and keep a Spring Half-Track with the haulers.';
   if (lost.buildingsLost > 0 && has('bunker')) return 'Close the narrow way in with a Snap-Lid Bunker, let a Lookout Tower see for it, and keep a Hauler or a Patch-Up Buggy behind to repair.';
   if (lost.buildingsLost > 0 && has('gunnest')) return 'A Cap Gun Nest beside the way in, with a Hauler behind it to repair, holds longer than the same plastic spent on Troopers.';
-  if (lost.buildingsLost > 0) return 'Meet the ants before they reach the base. Keep the squad together at the way in, and pull it back as soon as an alert comes up.';
+  if (lost.buildingsLost > 0) return 'Meet the attackers before they reach the base. Keep the squad together at the way in, and pull it back as soon as an alert comes up.';
   if (rules.units.length > 1 && lost.unitsTrained < 5) return 'Keep the Barracks busy from the first minute. A queue of five costs nothing extra and marches out as one squad.';
   if (lost.unitsLost > 12) return 'Gather the squad before you fight and advance with F. Soldiers who arrive one at a time are lost one at a time.';
   return briefing.advice[0] ?? `Remember: ${listing(briefing.orders)}`;

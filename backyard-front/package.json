@@ -1,6 +1,6 @@
 {
   "name": "backyard-front",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Backyard Front - a 3D real-time strategy campaign for browsers and Android",
   "type": "module",
