@@ -1,0 +1,145 @@
+import type { MissionDef } from '../../shared/mission';
+import { at, prop, props, strew, wall } from './kit';
+
+/**
+ * The whole kitchen floor. We start in the south-east, the Tan army in the
+ * north-west with a second post under the table, and pantry ants bite both.
+ */
+export const mission23: MissionDef = {
+  id: 23,
+  title: 'Breakfast War',
+  focus: 'Open battle',
+  briefing: {
+    situation:
+      'It is Sunday, and nobody will come into the kitchen before nine. The Tan army has the fridge, we have the back of the stove, and between us lie eighty tiles of nothing, a puddle and half a box of cereal. There are also ants. Not ours. Pantry ants. They do not take sides, they take legs.',
+    orders: [
+      'Build a base and take the supply points at the fridge and at the sink.',
+      'Destroy both Tan Command Posts.',
+    ],
+    advice: [
+      'Colonel Umber builds, gathers and attacks just as you do. What you do not take, the Tan army will.',
+      'Tiles give no cover. Thumpers fire over the kitchen island and outrange every Gun Nest, but they need somebody in front of them.',
+      'Lieutenant Mold opens bunkers. Bring the Lieutenant along, not in front.',
+      'Heroes who fall can be called back at the Command Post.',
+    ],
+  },
+  debrief:
+    'By nine the tiles were ours, the cereal was sorted by colour, and the pantry ants had left a note, or a trail that looked like one. Colonel Umber got away through the crack under the living room door. There is light under it, blue, and it flickers.',
+  map: {
+    width: 116,
+    height: 88,
+    seed: 123,
+    base: 'tile',
+    backdrop: 'kitchen',
+    patches: [
+      { surface: 'rug', shape: 'rect', x: 88, y: 62, w: 24, h: 20, rough: 0 },
+      { surface: 'rug', shape: 'rect', x: 5, y: 5, w: 24, h: 18, rough: 0 },
+      { surface: 'water', shape: 'circle', x: 76, y: 24, r: 4.4, rough: 1.4 },
+      { surface: 'water', shape: 'path', points: [at(76, 24), at(82, 21), at(85, 15)], width: 2, rough: 0.6 },
+      { surface: 'water', shape: 'circle', x: 44, y: 70, r: 2.6, rough: 1 },
+    ],
+    hills: [],
+    hoses: [{ points: [at(116, 46), at(108, 47), at(101, 44), at(94, 47)], color: 'cable' }],
+    props: [
+      prop('cupboard', 58, 44, { w: 26, h: 9, variant: 0 }),
+      ...wall('cupboard', 36, 3, 48, 3, 4, 12),
+      ...wall('cupboard', 68, 85, 80, 85, 4, 12),
+      // The table.
+      prop('chairLeg', 16, 40, { scale: 1.2 }), prop('chairLeg', 32, 40, { scale: 1.2 }), prop('chairLeg', 16, 58, { scale: 1.2 }), prop('chairLeg', 32, 58, { scale: 1.2 }),
+      prop('chairLeg', 38, 28), prop('chairLeg', 46, 32),
+      prop('cerealBox', 82, 50, { rot: 0.5, variant: 0 }),
+      prop('cerealBox', 40, 18, { rot: 1.1, variant: 1 }),
+      prop('mug', 72, 62, { variant: 1 }), prop('mug', 34, 74, { variant: 0 }),
+      prop('jar', 92, 32, { variant: 0 }), prop('jar', 96, 28, { variant: 1 }), prop('jar', 50, 80, { variant: 1 }),
+      prop('spoon', 80, 70, { rot: 0.4 }), prop('spoon', 26, 30, { rot: 2.2 }),
+      prop('bowl', 66, 72, { variant: 0 }),
+      prop('appleCore', 88, 20), prop('orangePeel', 72, 34), prop('orangePeel', 44, 56),
+      ...props('sugarCube', [[78, 40, 0.4], [79.6, 41, 0.1], [38, 47, 0.8], [39.2, 48.2, 0.3], [60, 60, 0.6], [56, 28, 0.2], [90, 56, 0.5], [22, 32, 0.3]]),
+      ...props('eggshell', [[64, 32], [50, 58], [24, 70], [98, 40]]),
+      ...props('domino', [[70, 54, 0.7], [46, 38, 0.3]]),
+      ...strew(['cereal', 'dust', 'cereal', 'bottleCap'], 231, 2, 2, 112, 84, 110),
+    ],
+  },
+  rules: {
+    buildings: ['hq', 'depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'zapper', 'tower', 'bunker'],
+    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper', 'scrapHauler', 'dozer', 'tank', 'buggy', 'halftrack', 'mortar', 'sprue', 'dash', 'mold'],
+    upgrades: ['annex', 'mast', 'locker', 'gearworks'],
+    support: ['airmail', 'flare'],
+    unitCap: 70,
+    lighting: 'kitchen',
+  },
+  start: {
+    plastic: 650,
+    power: 80,
+    camera: at(98, 72),
+    units: [
+      { unit: 'worker', x: 98, y: 78, count: 7 },
+      { unit: 'trooper', x: 90, y: 66, count: 6 },
+      { unit: 'thumper', x: 93, y: 68, count: 2 },
+      { unit: 'medic', x: 95, y: 66 },
+      { unit: 'scout', x: 88, y: 70 },
+      { unit: 'mold', x: 91, y: 71 },
+      { unit: 'worker', x: 17, y: 7, count: 5, faction: 'tan' },
+      { unit: 'trooper', x: 24, y: 18, count: 5, faction: 'tan' },
+      { unit: 'scout', x: 26, y: 15, faction: 'tan' },
+      { unit: 'trooper', x: 26, y: 46, count: 4, faction: 'tan', guard: { radius: 8 }, facing: 0.4 },
+      { unit: 'gunner', x: 27, y: 52, count: 2, faction: 'tan', guard: { radius: 8 }, facing: 0.4 },
+      { unit: 'antSoldier', x: 104, y: 14, count: 4, guard: { radius: 6 } },
+    ],
+    buildings: [
+      { building: 'hq', tx: 96, ty: 70 },
+      { building: 'barracks', tx: 88, ty: 73, upgrades: ['locker'] },
+      { building: 'power', tx: 104, ty: 72 },
+      { building: 'hq', tx: 14, ty: 10, faction: 'tan', tag: 'fridge-post' },
+      { building: 'barracks', tx: 21, ty: 11, faction: 'tan' },
+      { building: 'hq', tx: 20, ty: 47, faction: 'tan', tag: 'table-post' },
+      { building: 'gunnest', tx: 27, ty: 48, faction: 'tan' },
+      { building: 'bunker', tx: 26, ty: 55, faction: 'tan' },
+      { building: 'burrow', tx: 105, ty: 7, tag: 'pantry' },
+    ],
+    nodes: [
+      { node: 'toyRobot', x: 107, y: 68, amount: 1700 },
+      { node: 'toyTruck', x: 95, y: 82, amount: 1700 },
+      { node: 'batteryPack', x: 108, y: 79, amount: 900 },
+      { node: 'toyCastle', x: 78, y: 76, amount: 2400 },
+      { node: 'toyTruck', x: 104, y: 52, amount: 1600 },
+      { node: 'toyTruck', x: 8, y: 8, amount: 1700 },
+      { node: 'toyRobot', x: 11, y: 21, amount: 1700 },
+      { node: 'batteryPack', x: 23, y: 5, amount: 900 },
+      { node: 'toyCastle', x: 32, y: 14, amount: 2400 },
+      { node: 'toyRobot', x: 10, y: 50, amount: 1600 },
+      { node: 'toyCastle', x: 58, y: 30, amount: 1800 },
+      { node: 'toyCastle', x: 58, y: 58, amount: 1800 },
+      { node: 'crumbs', x: 98, y: 14, amount: 500 },
+    ],
+  },
+  zones: [
+    { id: 'fridge', label: 'Fridge side', x: 57, y: 16, radius: 5, capturable: true, captureTime: 7, supply: { plastic: 12, every: 6 } },
+    { id: 'sink', label: 'Sink side', x: 58, y: 71, radius: 5, capturable: true, captureTime: 7, supply: { plastic: 12, every: 6 } },
+  ],
+  tan: { plastic: 400, power: 60, commander: { style: 'full', firstAttack: 235, interval: 150, size: 7, growth: 2, maxSize: 20 } },
+  ants: {
+    waves: [],
+    foragersPerNest: 3,
+    garrison: { antSoldier: 5, antSpitter: 2 },
+    raids: { firstAt: 260, interval: 130, size: 4, growth: 0.5, maxSize: 9, mix: ['antSoldier', 'antSoldier', 'antSpitter'] },
+  },
+  objectives: [
+    { id: 'supply', kind: 'capture', zones: ['fridge', 'sink'], text: 'Take the fridge side and the sink side', hint: 'Both pay plastic. The sink is closer to us, the fridge is closer to them.' },
+    { id: 'table', kind: 'destroy', tag: 'table-post', count: 1, text: 'Destroy the Tan post under the table', hint: 'West, between the four big legs. A bunker watches the south side.' },
+    { id: 'conquer', kind: 'conquer', text: 'Destroy every Tan Command Post', hint: 'The main base is in the north-west, next to the fridge.', markers: [at(16, 12)] },
+    { id: 'pantry', kind: 'destroy', tag: 'pantry', count: 1, optional: true, text: 'Close the pantry ants\' entrance', hint: 'In the north-east corner. Quiet kitchen, quiet breakfast.' },
+  ],
+  fail: [{ kind: 'noHq', finished: true, reason: 'The last Command Post is gone. Colonel Umber is having our cereal.' }],
+  triggers: [
+    { id: 'hello', when: { kind: 'time', at: 3 }, do: [{ kind: 'message', speaker: 'field', text: 'Mold, reporting with two Thumpers and a bag of corks. Show me a door and I will show you a bigger one.' }] },
+    { id: 'umber', when: { kind: 'time', at: 45 }, do: [{ kind: 'message', speaker: 'rival', text: 'You brought trucks into my kitchen. Good. I was running low on trucks.', tone: 'warning' }] },
+    { id: 'ants', when: { kind: 'time', at: 200 }, do: [{ kind: 'message', speaker: 'scout', text: 'Ants out of the pantry! Not the ones we know. These ones bite first.', tone: 'warning' }, { kind: 'ping', x: 106, y: 9, tone: 'warning' }] },
+    { id: 'table', when: { kind: 'destroyed', tag: 'table-post' }, do: [{ kind: 'message', speaker: 'command', text: 'One post down. The other one is where the cold comes from. Straight north, soldiers.', tone: 'success' }, { kind: 'grant', plastic: 200 }] },
+  ],
+  tips: [
+    { id: 'thumper', text: 'Thumpers cannot hit anything close to them. Park them behind the island and let Troopers find the targets.', when: { kind: 'time', at: 20 }, until: { kind: 'seconds', seconds: 18 } },
+    { id: 'hero', text: 'Heroes are trained at the Command Post, one of each at a time.', when: { kind: 'time', at: 80 }, until: { kind: 'seconds', seconds: 14 } },
+  ],
+  parTime: 900,
+};

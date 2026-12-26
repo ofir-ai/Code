@@ -1,0 +1,127 @@
+/*
+ * The instruction sheet on a small screen: it fills the glass, scrolls as one
+ * page and keeps its buttons at the bottom edge, within reach of a thumb.
+ */
+
+/* Any size of screen, as long as there is a finger on it. */
+:root.touch .slider input { height: 44px; }
+:root.touch .name-field input { font-size: max(16px, 1.08em); min-height: 44px; }
+.turn-hint { display: none; }
+.sheet:focus { outline: none; }
+.touch .btn, .touch .tab, .touch .seg { min-height: 44px; }
+
+@media (max-height: 520px), (max-width: 700px) {
+  .screen { font-size: 14.5px; place-items: stretch; }
+  .sheet, .sheet-wide, .sheet-menu, .sheet-small, .sheet-pause, .sheet-result, .sheet-settings, .sheet-games, .sheet-lobby, .sheet-howto, .sheet-complete, .sheet-briefing, .sheet-battle {
+    width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border-radius: 0; gap: 0.9em; overflow: hidden auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding: max(0.9em, env(safe-area-inset-top)) max(1.1em, env(safe-area-inset-right)) 0 max(1.1em, env(safe-area-inset-left));
+  }
+  .sheet > * { flex: none; }
+  /* Short notes stay small and in the middle. */
+  .screen:has(> .sheet-small) { place-items: center; padding: 1em; }
+  .sheet-small { width: min(34em, 100%); height: auto; max-height: 100%; border-radius: 3px; padding: 1.2em 1.3em 0; }
+
+  .sheet-head { gap: 0.2em 1em; flex-wrap: wrap; padding-bottom: 0.4em; }
+  .sheet-head h2 { font-size: 1.7em; }
+  .sheet-head p { font-size: 1.1em; }
+  .actions {
+    position: sticky; bottom: 0; z-index: 2; flex-wrap: wrap; gap: 0.5em 0.7em; margin: auto -1.1em 0; padding: 0.6em 1.1em max(0.7em, env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--paper) 0.6em);
+  }
+  .btn { padding: 0.45em 1em; min-height: 44px; justify-content: center; }
+  .btn-quiet { padding-left: 0; }
+
+  /* Everything inside the sheet flows; only the sheet itself scrolls. */
+  .select-body, .briefing-body, .briefing-text, .briefing-map, .battle-body, .battle-map, .battle-rules, .fields, .games, .howto-body, .complete-body, .part-info { flex: none; min-height: 0; max-height: none; overflow: visible; }
+  .howto-body.more { -webkit-mask-image: none; mask-image: none; }
+  .more-below { display: none; }
+  .plan-frame { flex: none; height: min(72vh, 62vw); }
+
+  .game-title { font-size: 2.7em; }
+  .tagline { margin-top: 0.4em !important; font-size: 1.1em; }
+  .menu-list { gap: 0.4em; }
+  .menu-list .btn-primary { padding: 0.55em 1em; }
+  .menu-grid { gap: 0.2em 1.4em; }
+  .menu-foot .part-art { width: 3.4em; }
+  .menu-foot { padding-bottom: max(0.8em, env(safe-area-inset-bottom)); }
+
+  .part-info { align-self: start; position: sticky; top: 0; gap: 0.5em; padding: 0 0 0 1.1em; }
+  .part-info h3 { font-size: 1.45em; }
+  .select-body { grid-template: auto / minmax(0, 1fr) 17em; gap: 1.1em; align-items: start; }
+  .sprue { max-width: none; max-height: none; }
+
+  .parts-bag { gap: 0.3em 1.6em; padding: 0.5em 0.8em; }
+  .bag { flex-basis: 16em; }
+  .pause-body { grid-template-columns: 1.35fr 1fr; gap: 1.4em; }
+  .pause-actions { grid-template-columns: 1fr 1fr; gap: 0.5em; align-content: start; }
+  .pause-actions .btn-primary { grid-column: 1 / -1; }
+  .result-body { grid-template-columns: 12em 1fr; gap: 1.4em; }
+  .result-part { gap: 0.8em; }
+  .result-text { gap: 0.6em; }
+  .shelf { grid-template-columns: repeat(9, 1fr); }
+  .complete-text { grid-template-columns: 1fr 17em; gap: 1.4em; }
+  .battle-body { grid-template: auto / minmax(0, 1fr) minmax(0, 1.2fr); gap: 1.2em; }
+  .battle-rules { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 1.2em; padding: 0; }
+  .sheet-battle .actions .fine { margin-left: 0; }
+  .sheet-settings .settings-body { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2em 1.8em; }
+  .settings-body section { gap: 0.4em; }
+  .setting { gap: 0.7em; min-height: 44px; }
+  .slider input, .sheet-settings .slider input { width: min(11em, 20vw); height: 44px; }
+  .difficulties { gap: 0.5em; }
+  .difficulty { padding: 0.55em 0.7em; }
+  .seg { min-width: 44px; padding: 0.3em 0.8em; }
+  .tabs { margin-bottom: -0.45em; }
+  .tab { padding: 0.4em 0.8em; font-size: 1.05em; }
+  .kit { grid-template-columns: 1fr 1fr; gap: 1.2em 1.6em; }
+  .guide { gap: 0.8em 1.6em; }
+  .basics { gap: 1em 1.6em; }
+  .basics .step-no { width: 1.7em; height: 1.7em; font-size: 1.2em; }
+  /* Below 16 pixels, Safari zooms into a field that is being typed in. */
+  .name-field input { font-size: 16px; min-height: 44px; }
+  .game-open { min-height: 44px; }
+  #screens > .banner { font-size: 16px; }
+}
+
+/* A phone on its side: the sheet hangs on the left, the yard stays in view. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .sheet-menu { width: min(31em, 62%); gap: 0.6em; }
+  .game-title span { display: inline; }
+  .game-title span + span { margin-left: 0.18em; }
+  .menu-foot .part-art, .menu-foot br { display: none; }
+  .menu-foot p { display: flex; gap: 0.35em; white-space: pre; }
+}
+
+/* A phone held upright. */
+@media (max-width: 700px) and (min-height: 521px) {
+  .screen { font-size: 15px; }
+  .screen-main-menu { background: rgba(29, 36, 20, 0.45); }
+  .sheet-menu { height: auto; align-self: end; padding-top: 1.4em; gap: 1.1em; }
+  .touch .turn-hint { display: block; margin-top: 0.5em; font-size: 0.97em; color: var(--ink-soft); }
+  .menu-grid .btn { min-height: 48px; }
+  .select-body { grid-template: auto / minmax(0, 1fr); }
+  .part-info { display: none; }
+  /* The frame would shrink to nothing: the parts lie side by side instead. */
+  .sprue { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4em; aspect-ratio: auto; }
+  .sprue-frame { display: none; }
+  .part { --part-height: 50%; position: relative; left: auto !important; top: auto !important; width: auto !important; height: 8.4em !important; padding-top: 0.7em; font-size: 0.97em; border: 2px solid var(--paper-line); border-radius: 4px; }
+  .part-available { border-color: var(--orange-dark); }
+  .part-tab { top: 0.4em; left: 0.4em; }
+  .part .pips { top: 0.5em; right: 0.5em; }
+  .briefing-body, .pause-body, .complete-text, .battle-body, .battle-rules, .sheet-settings .settings-body, .basics, .guide, .kit, .controls { grid-template: none; grid-template-columns: minmax(0, 1fr); }
+  .result-body { grid-template-columns: minmax(0, 1fr); }
+  .result-part { flex-direction: row; align-items: center; }
+  .result-part > .part-art { width: 8.5em; flex: none; }
+  .plan-frame { height: min(82vw, 56vh); }
+  .shelf { grid-template-columns: repeat(4, 1fr); }
+  .difficulties { grid-template-columns: 1fr; }
+  .setting { flex-wrap: wrap; row-gap: 0.2em; }
+  .slider input, .sheet-settings .slider input { width: 42vw; }
+  .tabs { flex-wrap: wrap; align-self: start; margin-bottom: 0; }
+  .tab { border-radius: 4px; }
+}
+
+.gestures.controls { grid-template-columns: 1fr 1fr; gap: 1.3em 2.4em; }
+.gestures .keylist li { grid-template-columns: 9em 1fr; }
+@media (max-width: 700px) {
+  .gestures.controls { grid-template-columns: minmax(0, 1fr); }
+}

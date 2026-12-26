@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1d2414" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>Backyard Front</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>Backyard Front needs JavaScript and WebGL 2.</noscript>
+    <!-- Browsers from before 2022 cannot even read the script below, and would show nothing. An Android app uses the one of the phone. -->
+    <script>
+      if (!Object.hasOwn) {
+        document.body.style.cssText = 'margin: 15vh 10vw; background: #1d2414; color: #f3ecd2; font: 20px/1.5 sans-serif';
+        document.body.textContent = 'Backyard Front needs a newer browser. On Android, update "Android System WebView" and "Chrome" in the Play Store, then open the game again.';
+      }
+    </script>
+    <script type="module" src="/src/app/main.ts"></script>
+  </body>
+</html>
