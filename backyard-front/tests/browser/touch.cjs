@@ -26,6 +26,13 @@ async function helpers(game) {
     tap: async (x, y) => { await finger.tap(await h.at(x, y)); await h.frames(3); },
     hold: async (x, y) => { await finger.hold(await h.at(x, y)); await h.frames(3); },
     press: async (selector) => { await finger.on(selector); await h.frames(3); },
+    // A button of the HUD; what a phone keeps back is behind More, and Army and Box appear once nothing is selected.
+    tool: async (id) => {
+      const b = `[data-tool="${id}"]`;
+      if (/army|box/.test(id) && !(await page.isVisible(b))) await h.press('[data-tool="drop"]');
+      if (!(await page.isVisible(b))) await h.press('[data-tool="more"]');
+      await h.press(b);
+    },
     selected: () => page.evaluate(() => [...window.__bf.view.selectedIds]),
     mode: () => page.evaluate(() => window.__bf.view.actions.mode),
     camera: () => page.evaluate(() => { const r = window.__bf.view.rig; return { x: r.x, y: r.y, span: r.span }; }),
@@ -105,12 +112,12 @@ async function part1() {
   const p0 = await h.at(troops[0].x, troops[0].y);
   await finger.doubleTap(p0); await h.frames(2);
   ok('A double tap selects all of them', (await h.selected()).length === 6);
-  await h.press('[data-tool="drop"]');
+  await h.tool('drop');
   ok('Deselect lets go of them', (await h.selected()).length === 0);
   await finger.drag(await h.box(troops), { rest: 650 }); await h.frames(3);
   ok('Resting a finger and dragging draws a box', (await h.selected()).length === 6, `${(await h.selected()).length} selected`);
-  await h.press('[data-tool="group"]');
-  await h.press('[data-tool="drop"]');
+  await h.tool('group');
+  await h.tool('drop');
   await h.press('.h-groups [data-group="1"]');
   ok('Group 1 brings them back', (await h.selected()).length === 6);
 
@@ -122,7 +129,7 @@ async function part1() {
   // Gathering
   await h.look(19, 38);
   const haulers = await h.units('worker');
-  await h.press('[data-tool="box"]');
+  await h.tool('box');
   await finger.drag(await h.box(haulers)); await h.frames(3);
   ok('The Box button draws one without the wait', (await h.selected()).length === 2);
   const node = await h.state((s) => { const n = [...s.state.nodes.values()].find((n) => n.type === 'toyTruck'); return { x: n.x, y: n.y }; });
@@ -133,7 +140,7 @@ async function part1() {
   // Training
   const hq = await h.building('hq');
   await h.look(hq.x + 4, hq.y + 2);
-  await h.press('[data-tool="drop"]');
+  await h.tool('drop');
   await h.tap(hq.x, hq.y);
   ok('A tap selects the Command Post', (await h.selected())[0] === hq.id);
   await h.until('Enough plastic for a Hauler', (s) => s.state.economy.plastic >= 60, 60);
@@ -147,7 +154,7 @@ async function part1() {
   // Construction
   await h.until('Enough plastic for a Depot', (s) => s.state.economy.plastic >= 100, 200);
   await h.press('.h-idle');
-  if (!(await h.selected()).length || (await h.selected())[0] === hq.id) { await h.press('[data-tool="drop"]'); const w = (await h.units('worker')).find((u) => Math.hypot(u.x - hq.x, u.y - hq.y) > 3); await h.look(w.x, w.y); const v = (await h.units('worker')).find((u) => u.id === w.id); await h.tap(v.x, v.y); }
+  if (!(await h.selected()).length || (await h.selected())[0] === hq.id) { await h.tool('drop'); const w = (await h.units('worker')).find((u) => Math.hypot(u.x - hq.x, u.y - hq.y) > 3); await h.look(w.x, w.y); const v = (await h.units('worker')).find((u) => u.id === w.id); await h.tap(v.x, v.y); }
   await h.press('[data-cmd="build"]');
   await h.press('[data-cmd="build:depot"]');
   ok('The structure waits to be placed', (await h.mode()).kind === 'place' && (await page.isVisible('[data-aim="place"]')));
@@ -156,13 +163,13 @@ async function part1() {
   await h.tap(hq.x, hq.y);
   await h.press('[data-aim="place"]');
   ok('A bad spot is refused with a reason', !(await h.building('depot')) && (await page.getAttribute('.h-aim', 'class')).includes('bad') && (await page.textContent('.h-aim p')).length > 8, await page.textContent('.h-aim p'));
-  await h.look(spot.tx + 1, spot.ty + 1);
+  await h.look(spot.tx + 1.5, spot.ty + 1.5);
   await finger.tap({ x: 420, y: 150 }); await h.frames(3);
   const g = await h.ghost();
-  const from = await h.at(g.x, g.y), to = await h.at(spot.tx + 1, spot.ty + 1);
+  const from = await h.at(g.x, g.y), to = await h.at(spot.tx + 1.5, spot.ty + 1.5);
   await finger.drag([{ x: from.x + 6, y: from.y + 4 }, { x: to.x + 6, y: to.y + 4 }]); await h.frames(3);
   const c3 = await h.ghost();
-  ok('A finger drags it into place', Math.hypot(c3.x - spot.tx - 1, c3.y - spot.ty - 1) < 0.6, `${c3.x.toFixed(1)}, ${c3.y.toFixed(1)}`);
+  ok('A finger drags it into place', Math.hypot(c3.x - spot.tx - 1.5, c3.y - spot.ty - 1.5) < 0.4, `${c3.x.toFixed(1)}, ${c3.y.toFixed(1)}`);
   await game.shot('touch-place');
   await h.press('[data-aim="place"]');
   ok('Place builds it', !!(await h.building('depot')));
@@ -175,7 +182,7 @@ async function part1() {
   await page.waitForTimeout(500);
   ok('The menu button pauses', (await h.state((s) => s.state.time)) === t0);
   await h.press('[data-action="resume"]');
-  await h.press('[data-tool="army"]');
+  await h.tool('army');
   ok('Army selects every soldier', (await h.selected()).length >= 6);
   await h.look(32, 32);
   await h.press('[data-cmd="attackMove"]');
@@ -215,16 +222,16 @@ async function part2() {
   await finger.tap({ x: map.x + map.width * 0.75, y: map.y + map.height * 0.3 }); await h.frames(25);
   const c1 = await h.camera();
   ok('A tap on the minimap moves the view', Math.hypot(c1.x - c0.x, c1.y - c0.y) > 5);
-  await h.press('[data-tool="army"]');
+  await h.tool('army');
   await finger.hold({ x: map.x + map.width * 0.5, y: map.y + map.height * 0.45 }, 800); await h.frames(3);
   ok('A finger resting on the minimap sends the army', await h.state((s) => [...s.state.units.values()].filter((u) => u.faction === 'player' && u.orders[0]?.kind === 'move').length >= 3));
   await h.press('[data-cmd="stop"]');
 
   // A rally point
   await h.look(hq.x + 2, hq.y + 1);
-  await h.press('[data-tool="drop"]');
+  await h.tool('drop');
   await h.tap(hq.x, hq.y);
-  await h.press('[data-tool="rally"]');
+  await h.tool('rally');
   const f = await h.freeSpot('depot', hq.x + 4, hq.y + 2);
   await h.look(hq.x + 2, hq.y + 1);
   await h.tap(f.tx + 1, f.ty + 1);
@@ -244,7 +251,7 @@ async function part2() {
 
   // Repair
   await h.state((s) => { [...s.state.buildings.values()].find((b) => b.type === 'hq').hp -= 400; });
-  await h.press('[data-tool="drop"]');
+  await h.tool('drop');
   const w = (await h.units('worker'))[0];
   await h.look(w.x, w.y);
   const w2 = (await h.units('worker')).find((u) => u.id === w.id);
@@ -273,12 +280,12 @@ async function part2() {
   await h.press('[data-aim="cancel"]').catch(() => {});
 
   // Orders in a row
-  await h.press('[data-tool="army"]');
-  await h.press('[data-tool="add"]');
+  await h.tool('army');
+  await h.tool('add');
   await h.look(hq.x + 2, hq.y + 1);
   await h.tap(f.tx + 1, f.ty + 1); await h.tap(f.tx + 1, f.ty + 3);
   ok('With Add switched on, orders line up', await h.state((s) => [...s.state.units.values()].some((u) => u.faction === 'player' && u.orders.length >= 2)));
-  await h.press('[data-tool="add"]');
+  await h.tool('add');
   ok('Part 2: no page errors, no network requests', !game.problems.length && !game.requests.length, game.problems.slice(0, 2).join(' | '));
   await game.close();
 }
@@ -299,14 +306,19 @@ const auditHud = () => {
   }
   for (const e of document.querySelectorAll('.h-name, .h-tools span, .h-aim h2, .pick-main h2')) if (seen(e) && e.scrollWidth > e.clientWidth + 3 && getComputedStyle(e).display !== 'inline') out.push(`cut off: ${e.textContent}`);
   for (const e of document.querySelectorAll('.h-grid button')) { const n = e.querySelector('.h-name'); if (n && seen(n) && n.getBoundingClientRect().width > e.getBoundingClientRect().width + 1) out.push(`too long: ${n.textContent}`); }
-  const blocks = [...document.querySelectorAll('.hud-top .h-part, .h-orders, .h-tip, .h-msg, .h-mapbox, .h-tools button, .h-pick, .h-card, .h-aim, .h-wave, .h-alert')].filter(seen);
+  const blocks = [...document.querySelectorAll('.hud-top .h-part, .h-orders, .h-tip, .h-msg, .h-mapbox, .h-tools button, .h-pick, .h-card, .h-grid button, .h-moar, .h-aim, .h-wave, .h-alert')].filter(seen);
   blocks.forEach((a, i) => blocks.slice(i + 1).forEach((b) => {
     const [p, q] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
     if (!a.contains(b) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) out.push(`overlap: ${name(a)} / ${name(b)}`);
   }));
+  // What the player sees of the battlefield, whether or not a panel lets taps through.
+  const boxes = [...blocks, ...[...document.querySelectorAll('.hud button, .h-drawer')].filter((e) => seen(e) && !e.matches('.h-pointer'))].map((e) => e.getBoundingClientRect());
   let open = 0;
-  for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) if (document.elementFromPoint(((x + 0.5) / 20) * innerWidth, ((y + 0.5) / 20) * innerHeight)?.matches('.bf-canvas')) open++;
-  return { out: [...new Set(out)], open: open / 400 };
+  for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
+    const px = ((x + 0.5) / 40) * innerWidth, py = ((y + 0.5) / 40) * innerHeight;
+    if (!boxes.some((b) => px >= b.left && px <= b.right && py >= b.top && py <= b.bottom)) open++;
+  }
+  return { out: [...new Set(out)], open: open / 1600 };
 };
 
 async function part3() {
@@ -326,6 +338,7 @@ async function part3() {
   const states = [
     ['nothing', `a.cancelMode(); a.select([]);`],
     ['army', `a.selectAllCombat();`],
+    ['more orders', `document.querySelector('[data-tool="more"]')?.click();`],
     ['hauler', `a.select([own('units').find((u) => u.type === 'worker').id]);`],
     ['build menu', `a.page = 'build';`],
     ['placing', `a.mode = { kind: 'place', building: 'workshop', anchor: null };`],
@@ -340,11 +353,12 @@ async function part3() {
       await act(code); await h.frames(7);
       const r = await page.evaluate(auditHud);
       least = Math.min(least, r.open);
+      if (process.env.BF_SHARES) console.log(`share ${w}x${height} ${name}: ${Math.round(r.open * 100)}%`);
       bad.push(...r.out.map((o) => `${name}: ${o}`));
       if (name === 'build menu' || name === 'Command Post' || r.out.length) await game.shot(`touch-hud-${w}x${height}-${name.replace(' ', '-')}`);
     }
     ok(`HUD at ${w}x${height}: all in reach, nothing overlaps`, !bad.length, bad.slice(0, 5).join('; ') || `at least ${Math.round(least * 100)}% open ground`);
-    ok(`HUD at ${w}x${height}: the battlefield keeps its share`, least >= 0.3, `${Math.round(least * 100)}%`);
+    ok(`HUD at ${w}x${height}: the battlefield keeps its share`, least >= (Math.min(w, height) < 500 ? 0.7 : 0.5), `${Math.round(least * 100)}%`);
   }
   ok('Part 3: no page errors', !game.problems.length, game.problems.slice(0, 2).join(' | '));
   await game.close();
@@ -436,7 +450,7 @@ async function part5() {
   ok('Upright, the HUD stacks', await page.evaluate(() => document.querySelector('.hud').classList.contains('tall')));
   ok('Soldiers keep their size and stay selected', Math.abs((await tile()) / wide - 1) < 0.25 && (await h.selected()).length === 1, `${wide.toFixed(0)} -> ${(await tile()).toFixed(0)} px per tile`);
   await page.setViewportSize({ width: 844, height: 390 }); await h.frames(35);
-  ok('And back again', await page.evaluate(() => !document.querySelector('.hud').classList.contains('tall') && document.querySelector('.hud > .h-radio') !== null));
+  ok('And back again', await page.evaluate(() => !document.querySelector('.hud').classList.contains('tall') && document.querySelector('.hud').classList.contains('compact')));
 
   // Back button
   await page.evaluate(() => history.back());

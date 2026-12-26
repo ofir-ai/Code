@@ -70,7 +70,8 @@ export const GESTURES: { title: string; rows: ControlRow[] }[] = [
       [['Double tap'], 'Select all of that type in view'],
       [['Hold', 'Drag'], 'Draw a box around several'],
       [['Box'], 'The next drag draws a box'],
-      [['Army'], 'Select all combat units'],
+      [['Army'], 'Select all combat units. On a phone it appears while nothing is selected'],
+      [['×'], 'Let go of the selection'],
       [['Add'], 'While it is on, taps add to the selection'],
       [['Group'], 'Make a group. Tap its number to select it, twice to look at it, hold it to change it'],
     ],
@@ -83,6 +84,7 @@ export const GESTURES: { title: string; rows: ControlRow[] }[] = [
       [['Hold minimap'], 'Send the selected units there'],
       [['Add'], 'While it is on, orders line up one after the other'],
       [['Rally'], 'Then tap where new units should go'],
+      [['More'], 'On a phone: the other orders, with Add, Group and Rally'],
     ],
   },
   {

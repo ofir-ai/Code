@@ -44,7 +44,7 @@ type Gesture =
   | { kind: 'pan'; at: Point }
   | { kind: 'pinch'; gap: number; at: Point }
   /** Moving the structure that is about to be placed, held off centre. */
-  | { kind: 'carry'; dx: number; dy: number };
+  | { kind: 'carry'; x: number; y: number; moved: boolean; dx: number; dy: number };
 
 /**
  * Fingers. One drags the ground, two zoom, a tap selects or gives the obvious
@@ -141,6 +141,8 @@ export class Touch {
     else if (now.kind === 'pan') this.pan(now, x, y, t);
     else if (now.kind === 'pinch') this.pinch(now);
     else if (now.kind === 'carry') {
+      now.moved ||= Math.hypot(x - now.x, y - now.y) > SLOP;
+      if (!now.moved) return;
       const at = this.h.ground(x, y);
       this.ghost = { x: at.x + now.dx, y: at.y + now.dy };
       this.settled = this.view;
@@ -168,6 +170,7 @@ export class Touch {
       else this.tap(x, y, t);
     } else if (g.kind === 'hold') this.other(x, y);
     else if (g.kind === 'box') this.select(normalizeBox(g.x, g.y, x, y));
+    else if (g.kind === 'carry' && !g.moved && this.beside(x, y)) this.tap(x, y, t);
     // A view that stood still before the finger left has no momentum.
     else if (g.kind === 'pan' && t - this.lastMove > 60) this.glide.x = this.glide.y = 0;
   }
@@ -291,7 +294,16 @@ export class Touch {
     // A wall grows out of its first piece.
     if (mode.building === 'barricade') mode.anchor ??= this.h.actions.ghostSpots(this.ghost.x, this.ghost.y)[0];
     const at = this.h.ground(x, y);
-    return { kind: 'carry', dx: this.ghost.x - at.x, dy: this.ghost.y - at.y };
+    return { kind: 'carry', x, y, moved: false, dx: this.ghost.x - at.x, dy: this.ghost.y - at.y };
+  }
+
+  /** Next to the structure that waits to be placed: near enough to take hold of it, but a tap there means that spot. */
+  private beside(x: number, y: number): boolean {
+    const { mode } = this.h.actions;
+    if (mode.kind !== 'place' || !this.ghost) return false;
+    const half = BUILDING_DEFS[mode.building].size / 2;
+    const at = this.h.ground(x, y);
+    return Math.max(Math.abs(at.x - this.ghost.x), Math.abs(at.y - this.ghost.y)) > half;
   }
 
   /** Puts the structure where it is shown. */

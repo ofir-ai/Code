@@ -35,6 +35,6 @@ export function offlineHelp(): HTMLElement {
     h('p.lead', null, 'A battle for two needs the small server that comes with the game. Nothing leaves your own network.'),
     h('ol.steps', null,
       step(1, 'On a computer, in the folder of the game, run ', h('code', null, 'node serve.mjs --lan'), '.'),
-      step(2, 'Open the address it prints on both devices. Phones and tablets can join too.'),
+      step(2, 'Open the address it prints in a browser on both devices. Phones and tablets can join too.'),
       step(3, 'Choose Two players on both. One opens a battle, the other joins.')));
 }

@@ -176,6 +176,23 @@ export function commandCard(session: GameSession, selection: Selection, page: Ca
   return [];
 }
 
+/** What a phone shows of the orders, best first. */
+const FIRST: readonly CardAction['do'][] = ['openBuild', 'clear', 'placePad', 'placeMine', 'sweep', 'burst', 'attackMove', 'stop'];
+
+/**
+ * The few buttons a phone shows at once: three orders, or four things to make.
+ * The others wait behind "More". A tap already moves units, so Move does, too.
+ */
+export function atHand(card: readonly CardButton[]): CardButton[] {
+  if (card.length < 2) return [...card];
+  const wares = card.filter((b) => b.action.do === 'train' || b.action.do === 'upgrade' || b.action.do === 'support');
+  if (wares.length) return wares.slice(0, 4);
+  const rank = (b: CardButton) => FIRST.indexOf(b.action.do);
+  // Attack-move is for soldiers: not for units without a weapon, and Haulers have better things to do.
+  const fights = !card.some((b) => b.action.do === 'returnCargo');
+  return card.filter((b) => rank(b) >= 0 && (b.action.do !== 'attackMove' || (b.enabled && fights))).sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+}
+
 /** Finds the button for a pressed key, or null. */
 export function buttonForKey(card: readonly CardButton[], code: string): CardButton | null {
   const key = code.startsWith('Key') ? code.slice(3) : code === 'Delete' || code === 'Backspace' ? 'Del' : '';

@@ -9,7 +9,7 @@ import type { UpcomingWave } from '../../shared/types';
 import type { EntityView } from '../gfx/entities';
 import type { Actions, TargetOrder } from '../input/actions';
 import type { CameraRig } from '../input/camera';
-import { commandCard, type CardButton, type CardPage } from '../input/card';
+import { atHand, commandCard, type CardButton, type CardPage } from '../input/card';
 import type { Target } from '../input/orders';
 import { HOLD_MS, type Touch } from '../input/touch';
 import { idleWorkers, isEnemy, type Point, type ScreenBox, type Selection } from '../input/selection';
@@ -19,6 +19,7 @@ import { Minimap } from './minimap';
 import { SelectionPanel } from './selection-panel';
 import '../hud.css';
 import './touch.css';
+import './phone.css';
 
 export interface HudContext {
   readonly session: GameSession;
@@ -78,6 +79,8 @@ const TOOLS: [Tool, string, string, string][] = [
   ['group', 'group', 'Group', 'Make a group of the selected units'],
   ['rally', 'flag', 'Rally', 'Set the rally point'],
 ];
+/** A phone shows the current order in full for this long, in seconds, then folds it up. */
+const GOAL_TIME = 9;
 const FLOATS = 16;
 /** Arrows at the screen edge pointing at trouble out of view. */
 const POINTERS = 4;
@@ -136,6 +139,9 @@ export class Hud {
   private readonly res: Record<'plastic' | 'power' | 'units', { node: HTMLElement; value: HTMLElement; shown: number }>;
   private readonly rate: HTMLElement;
   private readonly idle: HTMLButtonElement;
+  private readonly resPart = el('section', 'h-part res');
+  private readonly clock = el('div', 'h-well');
+  private readonly timePart = el('section', 'h-part time');
   private readonly time: HTMLElement;
   private readonly orders: HTMLElement;
   private readonly rows = new Map<string, ObjectiveRow>();
@@ -156,6 +162,15 @@ export class Hud {
   private readonly card = el('section', 'h-part h-card');
   private readonly cardTitle: HTMLElement;
   private readonly cardGrid: HTMLElement;
+  /** Phones only: opens the drawer with everything that is not in the row of buttons. */
+  private readonly moreButton = el('button', 'h-moar', `${svg('more')}<span>More</span>`);
+  private readonly drawer = el('div', 'h-drawer');
+  private readonly rest = el('div', 'h-grid h-rest');
+  private readonly side = el('div', 'h-side');
+  private readonly veil = el('div', 'h-veil');
+  private more = false;
+  private goalTime = GOAL_TIME;
+  private goalSig = '';
   private buttons: CardButton[] = [];
   private cardSig = '';
   private cardClock = 1;
@@ -224,7 +239,7 @@ export class Hud {
 
     // Resources, clock, menu.
     const top = el('header', 'hud-top');
-    const resPart = el('section', 'h-part res');
+    const { resPart, timePart } = this;
     const well = (key: 'plastic' | 'power' | 'units', label: string) => {
       const node = el('div', `h-well ${key}`, `${svg(key)}<b></b><small></small>`);
       node.dataset.res = key;
@@ -240,8 +255,9 @@ export class Hud {
     this.idle.tabIndex = -1;
     this.idle.addEventListener('click', () => ctx.actions.selectIdleWorker());
     resPart.append(this.idle);
-    const timePart = el('section', 'h-part time', `<div class="h-well">${svg('clock')}<b></b></div>`);
-    this.time = timePart.querySelector('b')!;
+    this.clock.innerHTML = `${svg('clock')}<b></b>`;
+    this.time = this.clock.querySelector('b')!;
+    timePart.append(this.clock);
     const menu = el('button', 'menu', `${svg('menu')}<span>Menu</span>`);
     menu.dataset.cmd = 'menu';
     menu.tabIndex = -1;
@@ -254,7 +270,10 @@ export class Hud {
     const left = this.left;
     this.orders = el('section', 'h-part h-orders', `<h2>Orders</h2><div class="h-list"></div><button class="h-more" tabindex="-1" aria-label="All orders">${svg('arrow')}</button>`);
     this.orders.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.h-more')) return void this.orders.classList.toggle('open');
+      // On a phone the first tap unfolds the list, the next one acts on it.
+      const unfold = this.compact && !this.orders.classList.contains('open');
+      if (unfold || (e.target as HTMLElement).closest('.h-more')) return void this.orders.classList.toggle('open');
+      if (this.compact) this.foldOrders();
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-objective]')?.dataset.objective;
       const o = ctx.session.runtime.objectives.find((x) => x.id === id);
       if (o?.markers.length) ctx.rig.lookAt(o.markers[0].x, o.markers[0].y);
@@ -283,8 +302,15 @@ export class Hud {
     this.card.addEventListener('click', (e) => this.cardClick(e));
     this.card.addEventListener('mouseover', (e) => !device.touch && this.hover((e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd ?? null));
     this.card.addEventListener('mouseleave', () => !device.touch && this.hover(null));
+    this.card.append(this.moreButton);
+    this.moreButton.dataset.tool = 'more';
+    this.moreButton.tabIndex = -1;
+    this.moreButton.setAttribute('aria-label', 'More orders');
+    this.moreButton.addEventListener('click', () => this.openDrawer(!this.more));
+    this.rest.addEventListener('click', (e) => this.cardClick(e));
+    this.veil.addEventListener('pointerdown', () => this.openDrawer(false));
     // A finger that rests on a button reads what it does instead of pressing it.
-    this.onRest(this.card, '[data-cmd]', (b) => this.hover(b.dataset.cmd!), () => this.hover(null));
+    for (const grid of [this.card, this.rest]) this.onRest(grid, '[data-cmd]', (b) => this.hover(b.dataset.cmd!), () => this.hover(null));
     this.groups.addEventListener('click', (e) => {
       const n = Number((e.target as HTMLElement).closest<HTMLElement>('[data-group]')?.dataset.group);
       if (!n) return;
@@ -295,17 +321,45 @@ export class Hud {
     });
     this.onRest(this.groups, '[data-group]', (b) => ctx.actions.assignGroup(Number(b.dataset.group)));
     this.buildTools();
-    bottom.append(this.tools, mapPart, middle, this.card, this.aim);
+    this.drawer.append(this.rest, this.tools);
+    this.side.append(this.drawer, this.card, this.aim);
+    bottom.append(mapPart, middle, this.side);
 
     this.tooltip.hidden = true;
     this.ghostTag.hidden = true;
     this.outcome.hidden = true;
-    root.append(top, left, centre, this.radio, bottom, this.toastNode, this.tooltip, this.ghostTag, this.outcome);
+    root.append(top, left, centre, this.radio, this.veil, bottom, this.toastNode, this.tooltip, this.ghostTag, this.outcome);
     host.append(root);
-    this.off = onDeviceChange(() => this.refresh());
+    const off = onDeviceChange(() => this.refresh());
+    const fold = (e: PointerEvent) => {
+      if (this.compact && !this.orders.contains(e.target as Node)) this.foldOrders();
+    };
+    window.addEventListener('pointerdown', fold, true);
+    this.off = () => {
+      off();
+      window.removeEventListener('pointerdown', fold, true);
+    };
   }
 
   private readonly worldLayer: HTMLElement;
+
+  /** A phone, where little more than the battlefield is shown. */
+  get phone(): boolean {
+    return this.compact;
+  }
+
+  private openDrawer(on: boolean): void {
+    this.more = on;
+    setClass(this.root, 'more', on);
+    setClass(this.moreButton, 'on', on);
+    if (!on) this.hover(null);
+    this.updateTools();
+  }
+
+  private foldOrders(): void {
+    if (this.orders.classList.contains('open')) this.goalTime = 0;
+    this.orders.classList.remove('open');
+  }
 
   /** The player has picked up a mouse, or put it down: every label and size may change. */
   private refresh(): void {
@@ -355,7 +409,9 @@ export class Hud {
     }
     this.tools.addEventListener('click', (e) => {
       const touch = this.ctx.touch();
-      switch ((e.target as HTMLElement).closest<HTMLElement>('[data-tool]')?.dataset.tool as Tool | undefined) {
+      const tool = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]')?.dataset.tool as Tool | undefined;
+      if (tool) this.openDrawer(false);
+      switch (tool) {
         case 'army':
           return actions.selectAllCombat();
         case 'box':
@@ -366,8 +422,6 @@ export class Hud {
           touch.adding = !touch.adding;
           this.toast(touch.adding ? 'Add is on: taps join the selection, orders line up.' : 'Add is off.', 'info');
           return;
-        case 'drop':
-          return actions.select([]);
         case 'group': {
           const free = selection.groups.findIndex((g, n) => n > 0 && !g.length);
           if (free > 0) actions.assignGroup(free);
@@ -378,6 +432,8 @@ export class Hud {
           return actions.arm('rally');
       }
     });
+    // Not part of the row on a phone, where it sits beside the panel it empties.
+    this.tool.drop.addEventListener('click', () => actions.select([]));
     this.aim.innerHTML = '<div><h2></h2><p></p></div><button data-aim="cancel" tabindex="-1">Cancel</button><button data-aim="place" tabindex="-1">Place</button>';
     this.aim.addEventListener('click', (e) => {
       const what = (e.target as HTMLElement).closest<HTMLElement>('[data-aim]')?.dataset.aim;
@@ -401,9 +457,19 @@ export class Hud {
     const show = (t: Tool, on: boolean) => {
       if (tool[t].hidden === on) tool[t].hidden = !on;
     };
+    const own = crew > 0 || b?.faction === 'player';
+    const trains = !!b && own && b.complete && BUILDING_DEFS[b.type].trains.length > 0;
+    const phone = this.compact;
+    if (this.more && (!own || aiming || ctx.actions.page !== 'main')) return this.openDrawer(false);
+    // A phone offers what fits the moment: ways to pick units while none are picked, the rest behind "More".
+    show('army', !phone || !own);
+    show('box', !phone || !own || touch.boxing);
+    show('add', !phone || touch.adding || (this.more && crew > 0));
+    show('group', crew > 0 && !grouped && (!phone || this.more));
+    show('rally', trains && (!phone || this.more));
     show('drop', selection.size > 0);
-    show('group', crew > 0 && !grouped);
-    show('rally', !!b && b.faction === 'player' && b.complete && BUILDING_DEFS[b.type].trains.length > 0);
+    setClass(root, 'placing', aiming && mode.kind === 'place');
+    setClass(root, 'shopping', !aiming && ctx.actions.page === 'build');
     if (!aiming) return;
     const { ok, reason, count } = this.place;
     const [title, text] =
@@ -418,9 +484,10 @@ export class Hud {
 
   /** The part of the screen between the panels at the top and at the bottom. */
   clear(): ScreenBox {
-    // Upright, orders, tips and the radio lie across the whole top.
-    const top = this.em * (this.tall ? 9 : 4);
-    return { x0: 0, y0: top, x1: this.width || 1, y1: Math.max(top + 40, this.height - this.dock) };
+    const top = this.em * (this.tall ? 6 : 4);
+    // On a phone the panels come and go with every tap. The view must not hop along, so there it counts on one height.
+    const dock = this.compact ? this.em * (this.tall ? 9 : 5.2) : this.dock;
+    return { x0: 0, y0: top, x1: this.width || 1, y1: Math.max(top + 40, this.height - dock) };
   }
 
   private bindMinimap(): void {
@@ -499,6 +566,8 @@ export class Hud {
     if (!b) return;
     if (b.enabled) this.ctx.actions.run(b.action);
     else this.ctx.actions.refuse(b.reason, b.cost);
+    // Dismantling asks for a second press.
+    if (this.more && b.enabled && b.action.do !== 'demolish') this.openDrawer(false);
     this.cardClock = 1;
   }
 
@@ -587,7 +656,7 @@ export class Hud {
     node.addEventListener('click', () => this.ctx.rig.lookAt(a.x, a.y));
     this.alertBox.append(node);
     this.alerts.push(a);
-    if (this.alerts.length > 2) this.alerts.shift()!.node.remove();
+    if (this.alerts.length > (this.compact ? 1 : 2)) this.alerts.shift()!.node.remove();
   }
 
   private event(e: GameEvent): void {
@@ -736,7 +805,10 @@ export class Hud {
     setText(node.querySelector('b')!, name);
     setText(node.querySelector('p')!, say(text));
     this.radio.append(node);
-    this.messages.push({ node, t: 0, life: 5 + text.length * 0.055 });
+    const entry = { node, t: 0, life: 5 + text.length * 0.055 };
+    // A tap puts the message away.
+    node.addEventListener('click', () => (entry.t = Math.max(entry.t, entry.life - 0.4)));
+    this.messages.push(entry);
     if (this.messages.length > (this.compact ? 1 : 3)) this.messages.shift()!.node.remove();
   }
 
@@ -774,7 +846,7 @@ export class Hud {
       let px = cx + dx * k;
       const py = cy + dy * k;
       // Never underneath the orders panel.
-      if (this.tall) return this.point(n++, x, y, px, Math.max(py, this.leftBottom + this.em * 2.5), dx, dy);
+      if (this.compact) return this.point(n++, x, y, px, px < this.em * 24.5 ? Math.max(py, this.leftBottom + this.em * 2.5) : py, dx, dy);
       if (py < this.leftBottom + this.em * 2) px = Math.max(px, this.em * 24.5);
       // Nor underneath the radio messages.
       if (this.messages.length && py < this.radioBottom + this.em * 2) px = Math.min(px, w - this.em * 24.5);
@@ -805,7 +877,7 @@ export class Hud {
 
     this.resources(dt);
     setText(this.time, clock(ctx.session.state.time));
-    this.objectives();
+    this.objectives(dt);
     this.showTip();
     this.waveBanners();
     this.transients(dt);
@@ -861,18 +933,37 @@ export class Hud {
     this.compact = t.compact;
     setClass(root, 'compact', t.compact);
     setClass(root, 'tall', t.tall);
-    if (t.tall !== this.tall) {
-      this.tall = t.tall;
-      // Upright, everything at the top shares one column.
-      if (t.tall) this.left.append(this.orders, this.centre, this.tip, this.radio);
-      else root.insertBefore(this.centre, this.bottom), root.insertBefore(this.radio, this.bottom);
-    }
-    if (device.touch) this.tools.append(this.groups);
-    else this.middle.prepend(this.groups);
+    this.tall = t.tall;
+    this.arrange();
     this.root.style.fontSize = `${this.em.toFixed(2)}px`;
     const px = Math.round(this.minimapCanvas.clientWidth * Math.min(2, devicePixelRatio || 1));
     if (px > 40) this.minimap.setSize(px);
     if (device.touch) this.measureDock();
+  }
+
+  /** On a phone everything that is read shares one column, and what belongs together moves together. */
+  private arrange(): void {
+    const { root, left, tool, tools } = this;
+    if (this.compact) {
+      left.append(this.orders, this.centre, this.tip, this.radio);
+      this.timePart.prepend(this.idle);
+      this.orders.append(this.clock);
+      this.middle.append(tool.drop);
+      this.bottom.prepend(this.groups);
+    } else {
+      left.append(this.orders, this.tip);
+      root.insertBefore(this.centre, this.veil);
+      root.insertBefore(this.radio, this.veil);
+      this.resPart.append(this.idle);
+      this.timePart.prepend(this.clock);
+      tools.insertBefore(tool.drop, tool.group);
+      if (device.touch) tools.append(this.groups);
+      else this.middle.prepend(this.groups);
+      if (this.more) this.openDrawer(false);
+      this.orders.classList.remove('open', 'folded');
+    }
+    this.cardSig = '';
+    this.cardClock = 1;
   }
 
   private resources(dt: number): void {
@@ -888,6 +979,8 @@ export class Hud {
       setAttr(r.node, 'data-value', `${goal}`);
     }
     setText(this.rate, e.powerRate > 0 ? `+${Math.round(e.powerRate)}/min` : '');
+    // Missions without electricity need no line about it on a small screen.
+    setClass(this.res.power.node, 'none', e.power < 1 && e.powerRate <= 0);
     setText(this.res.units.value, `${e.unitCount}/${e.unitCap}`);
     setAttr(this.res.units.node, 'data-value', `${e.unitCount}`);
     setClass(this.res.units.node, 'full', e.unitCount >= e.unitCap);
@@ -896,7 +989,7 @@ export class Hud {
     setClass(this.idle, 'some', idle > 0);
   }
 
-  private objectives(): void {
+  private objectives(dt: number): void {
     const { objectives } = this.ctx.session.runtime;
     const list = this.orders.querySelector('.h-list')!;
     this.markers.length = 0;
@@ -911,7 +1004,7 @@ export class Hud {
       }
       shown++;
       if (!r) {
-        const row = el('button', 'h-goal', `<span class="h-box">${svg('tick')}</span><span class="h-text"></span><span class="h-count"></span><span class="h-track"><i></i></span><span class="h-hint"></span>`);
+        const row = el('button', 'h-goal', `<span class="h-box">${svg('tick')}</span>${svg('flag', 'h-flag')}<span class="h-text"></span><span class="h-count"></span><span class="h-track"><i></i></span><span class="h-hint"></span>`);
         row.dataset.objective = o.id;
         row.tabIndex = -1;
         row.querySelector('.h-text')!.innerHTML = `${escapeHtml(o.text)}${o.optional ? ' <em>optional</em>' : ''}`;
@@ -936,6 +1029,15 @@ export class Hud {
     // Small screens show one order until asked for the rest.
     for (const r of this.rows.values()) setClass(r.row, 'current', r.row === current);
     setClass(this.orders, 'several', shown > 1);
+    if (!this.compact) return;
+    // The line folds into its icon and count until something about it changes.
+    const sig = objectives.map((o) => o.id + o.status).join();
+    if (sig !== this.goalSig) {
+      this.goalSig = sig;
+      this.goalTime = GOAL_TIME;
+    }
+    this.goalTime -= dt;
+    setClass(this.orders, 'folded', this.goalTime <= 0 && !this.orders.classList.contains('open'));
   }
 
   private showTip(): void {
@@ -1027,10 +1129,11 @@ export class Hud {
     const m = actions.mode;
     const active = m.kind === 'target' ? m.order : m.kind === 'place' ? `build:${m.building}` : actions.demolishArmed && selection.has(actions.demolishArmed) ? 'demolish' : '';
     const { plastic, power } = session.state.economy;
-    const sig = `${active}|${this.buttons.map((b) => `${b.cmd}${b.enabled}${b.cost ? plastic >= b.cost.plastic : ''}${b.cost ? power >= b.cost.power : ''}${b.badge ?? ''}`).join()}`;
+    const near = this.compact && actions.page === 'main' ? atHand(this.buttons) : this.buttons;
+    const sig = `${active}|${near.length}|${this.buttons.map((b) => `${b.cmd}${b.enabled}${b.cost ? plastic >= b.cost.plastic : ''}${b.cost ? power >= b.cost.power : ''}${b.badge ?? ''}`).join()}`;
     if (sig !== this.cardSig) {
       this.cardSig = sig;
-      this.cardGrid.innerHTML = this.buttons
+      const draw = (list: readonly CardButton[]) => list
         .map((b) => {
           const art = b.icon.includes(':') ? `<img src="${this.studio.get(b.icon as IconKey)}" alt="">` : svg(b.icon, 'h-glyph');
           const price = b.cost
@@ -1039,6 +1142,9 @@ export class Hud {
           return `<button data-cmd="${b.cmd}" tabindex="-1" aria-label="${escapeHtml(b.label)}" aria-disabled="${!b.enabled}" class="${b.enabled ? '' : 'off'}${b.cmd === active ? ' active' : ''}">${b.key ? `<kbd>${b.key}</kbd>` : ''}${b.badge ? `<em>${b.badge}</em>` : ''}${art}${price}</button>`;
         })
         .join('');
+      this.cardGrid.innerHTML = draw(near);
+      this.rest.innerHTML = draw(this.buttons.filter((b) => !near.includes(b)));
+      this.moreButton.hidden = near.length === this.buttons.length;
       const b = selection.building(session.state);
       setText(this.cardTitle, !this.buttons.length ? 'Commands' : actions.page === 'build' ? 'Build' : b ? 'Production' : 'Commands');
       // Everything stays within two rows.

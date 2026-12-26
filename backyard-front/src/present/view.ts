@@ -637,7 +637,8 @@ export class BattleView implements GameView {
     if (u.activity === 'retreating' && u.faction === 'player') tags.glyph(x, h, y, 20 * Math.max(0.75, 28 / this.rig.span), 'home', 0, 17);
     const f = u.hp / u.maxHp;
     const k = Math.max(0.75, Math.min(1.35, 28 / this.rig.span));
-    if (chosen || hovered || always || f < 0.999) {
+    // On a phone the ring says who is picked; bars are for the wounded.
+    if (((chosen || hovered) && !this.hud.phone) || always || f < 0.999) {
       const c = isEnemy(u) ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack;
       tags.bar(x, h, y, (UNIT_DEFS[u.type].radius > 0.6 ? 46 : 30) * k, f, c, Math.round(5 * k) + 1);
     }
@@ -651,7 +652,7 @@ export class BattleView implements GameView {
     }
     if (chosen && u.concealed) tags.glyph(x, h, y, 15 * k, 'hidden', ox);
     else if (chosen && u.inCover) tags.glyph(x, h, y, 15 * k, 'cover', ox);
-    if (isIdleWorker(u) && !chosen) tags.glyph(x, h, y, 17 * k, 'idle', 0, 13 * k);
+    if (isIdleWorker(u) && !chosen && !this.hud.phone) tags.glyph(x, h, y, 17 * k, 'idle', 0, 13 * k);
   }
 
   private tagBuilding(b: BuildingState, chosen: boolean, hovered: boolean, always: boolean): void {
@@ -676,7 +677,7 @@ export class BattleView implements GameView {
       o.tags.bar(b.x, h, b.y, w, b.progress, OVERLAY.build, 7);
       return;
     }
-    if (chosen || hovered || (always && b.type !== 'barricade') || f < 0.999) o.tags.bar(b.x, h, b.y, w, f, isEnemy(b) ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack, 7);
+    if (((chosen || hovered) && !this.hud.phone) || (always && b.type !== 'barricade') || f < 0.999) o.tags.bar(b.x, h, b.y, w, f, isEnemy(b) ? OVERLAY.ants : f > 0.6 ? OVERLAY.move : f > 0.3 ? OVERLAY.gather : OVERLAY.attack, 7);
     if (own && b.queue.length) o.tags.bar(b.x, h, b.y, w, b.queue[0].progress, b.queue[0].blocked ? OVERLAY.attack : OVERLAY.gather, 5, -8);
     if (own && b.upgrading) o.tags.bar(b.x, h, b.y, w, b.upgrading.progress, OVERLAY.build, 5, b.queue.length ? -15 : -8);
   }

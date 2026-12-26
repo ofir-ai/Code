@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MISSIONS } from '../../src/campaign/missions';
 import { createSession } from '../../src/app/session';
 import { BUILDING_DEFS, PLAYER_BUILD_MENU, SUPPORTS, SUPPORT_DEFS, UNIT_DEFS, UPGRADES, UPGRADE_DEFS } from '../../src/shared/catalog';
-import { CAMERA_KEYS, ORDER_KEYS, buttonForKey, commandCard } from '../../src/present/input/card';
+import { CAMERA_KEYS, ORDER_KEYS, atHand, buttonForKey, commandCard } from '../../src/present/input/card';
 import { contextOrders, lineTiles, snapFootprint } from '../../src/present/input/orders';
 import { Selection, boxSelect, capsuleDistance, idleWorkers, nextIdleWorker, normalizeBox } from '../../src/present/input/selection';
 import { stillBuilding, stillUnit } from '../../src/present/still';
@@ -86,6 +86,34 @@ describe('command card on every mission', () => {
     expect(offers(fitted)).toEqual(['mast']);
     expect(offers(zapper).sort()).toEqual(['arcCoil', 'skyZapper']);
     expect(offers(chosen)).toEqual([]);
+  });
+
+  it('shows a phone the few buttons that matter, and leaves the others to More', () => {
+    const session = createSession(MISSIONS[19]);
+    const { sim, state } = session;
+    const selection = new Selection();
+    const near = (...units: ('trooper' | 'worker' | 'medic' | 'dozer' | 'stickerLayer' | 'popbot')[]) => {
+      selection.set(sim.script.spawnUnits(units.map((unit, i) => ({ unit, x: 18 + i, y: 60 }))));
+      return atHand(commandCard(session, selection, 'main')).map((b) => b.cmd);
+    };
+    expect(near('trooper')).toEqual(['attackMove', 'stop']);
+    expect(near('trooper', 'medic')).toEqual(['attackMove', 'stop']);
+    expect(near('medic')).toEqual(['stop']);
+    expect(near('worker')).toEqual(['build', 'stop']);
+    expect(near('dozer')).toContain('clear');
+    expect(near('stickerLayer', 'trooper')).toEqual(['placePad', 'attackMove', 'stop']);
+    expect(near('popbot')).toContain('burst');
+    // A building offers what it makes. Taking it apart is never one slip away while there is anything else.
+    for (const b of state.buildings.values()) {
+      if (b.faction !== 'player') continue;
+      selection.set([b.id]);
+      const card = commandCard(session, selection, 'main');
+      const shown = atHand(card);
+      expect(shown.length).toBeLessThanOrEqual(4);
+      if (card.length > 1) expect(shown.some((c) => c.cmd === 'demolish')).toBe(false);
+      else expect(shown).toEqual(card);
+    }
+    expect(atHand([])).toEqual([]);
   });
 
   it('gives work vehicles their own orders', () => {

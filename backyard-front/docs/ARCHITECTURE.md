@@ -38,9 +38,16 @@ The four scores are individual Ogg Vorbis loops. `assets/cues.ogg` contains the 
 
 - `Controls` (mouse, keyboard) and `Touch` (fingers) both end in the same `Actions`, so a rule for orders is written once. `Controls` listens to mouse events only, and a browser imitates those after every tap on a button: state that a finger started must not be finished there.
 - `Touch` has no DOM of its own and takes times as arguments, which is how `tests/present/touch.test.ts` drives it. How long a finger rested is counted in drawn frames, so that a slow phone does not turn a drag into a box.
-- The HUD has one set of elements. `touchLayout` picks `compact` (a phone) and `tall` (a phone held upright), `hud.ts` moves the few nodes that change places, and `touch.css` does the rest. `clear()` is the part of the screen that no panel covers; the camera and the placing of structures use it.
+- The HUD has one set of elements. `touchLayout` picks `compact` (a phone) and `tall` (a phone held upright), `hud.ts` moves the few nodes that change places, and `touch.css` and `phone.css` do the rest. `clear()` is the part of the screen that no panel covers; the camera and the placing of structures use it. On a phone it does not depend on which panels are open, or the view would hop with every tap.
+- A phone shows as little as possible. `atHand` in `card.ts` picks the few orders that stay in the row; the others, with Add, Group and Rally, are in the drawer behind More. `touch.cjs` fails when panels cover more than 30% of a phone in any state, so something new on the HUD needs something else to give way.
 - Mission data is written for mouse and keyboard. `TOUCH_TEXT` in `src/shared/touch-text.ts` holds the wording for fingers, and a test fails when a text that names a key or the mouse has none.
 - `Stage.adapt` lowers the resolution while a touch device draws too slowly, and puts it back if that did not help.
+
+## The Android app
+
+`android/` holds one activity with a `WebView` that fills the screen. `android/build.mjs` puts `release/index.html` into its assets and packs, aligns and signs `release/backyard-front.apk` without Gradle. The page is served under `https://appassets.androidplatform.net`, an address that Android reserves for this and that leads nowhere, so `localStorage` belongs to the app; keep that address, or saved games are lost. The app has no permission to use the network. The version comes from `package.json`: raise it with every release.
+
+`android/test-key.p12` is a public test key (password `android`), like the debug key of any Android project. All it does is let a new build install over an old one. Anybody can sign with it, so an app for a store needs a key of its own. `android/icon.cjs` draws the icon from the Trooper model.
 
 ## Mechanics worth knowing before you change something
 

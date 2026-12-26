@@ -23,8 +23,8 @@ export interface LinkEvents {
   lost(): void;
 }
 
-/** Whether this page can find other players at all: a file on disk cannot. */
-export const canMeet = (): boolean => location.protocol === 'http:' || location.protocol === 'https:';
+/** Whether this page can find other players at all: a file on disk cannot, and neither can the Android app, whose address leads nowhere. */
+export const canMeet = (): boolean => /^https?:$/.test(location.protocol) && location.hostname !== 'appassets.androidplatform.net';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 

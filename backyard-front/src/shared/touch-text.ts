@@ -17,22 +17,22 @@ export const TOUCH_TEXT: Readonly<Record<string, string>> = {
   'Click the Command Post and press Q to train another Hauler. More hands, more plastic.': 'Tap the Command Post, then the Hauler button, to train another one. More hands, more plastic.',
   'Select a Hauler and press B to open the build menu.': 'Tap a Hauler, then the Build button, to open the build menu.',
   'Press E for the Depot, then left-click a free spot next to the truck.': 'Choose the Depot, drag it to a free spot next to the truck and tap Place.',
-  'Before the raid: select the Troopers and press Shift + 1. From now on, 1 selects them.': 'Before the raid: select the Troopers and tap Group. From now on, the button with the 1 selects them.',
+  'Before the raid: select the Troopers and press Shift + 1. From now on, 1 selects them.': 'Before the raid: select the Troopers and tap Group (on a phone it is under More). From now on, the button with the 1 selects them.',
   'Press F and left-click the ground to advance and fight anything on the way.': 'Tap Attack-move, then the ground, to advance and fight anything on the way.',
   // Mission 2
-  'Set a rally point: select the Barracks and right-click where recruits should gather.': 'Set a rally point: select the Barracks, tap Rally, then tap where recruits should gather.',
+  'Set a rally point: select the Barracks and right-click where recruits should gather.': 'Set a rally point: select the Barracks, tap Rally (on a phone it is under More), then tap where recruits should gather.',
   'Select a Hauler, press B, then B again. Anywhere inside the ring of pots will do.': 'Select a Hauler, tap Build, then Barracks. Anywhere inside the ring of pots will do.',
   'Select the Barracks and press Q. Orders can be queued.': 'Select the Barracks and tap Trooper. Orders can be queued.',
   'Select a Hauler and press B for the build menu, then B again for the Barracks.': 'Select a Hauler, tap Build, then the Barracks. Drag it into place and tap Place.',
   'Select the Barracks and press Q to train a Trooper. Press it a few times to fill the queue.': 'Select the Barracks and tap Trooper to train one. Tap it a few times to fill the queue.',
-  'With the Barracks selected, right-click between the pots. New Troopers will walk there on their own.': 'With the Barracks selected, tap Rally, then a spot between the pots. New Troopers will walk there on their own.',
+  'With the Barracks selected, right-click between the pots. New Troopers will walk there on their own.': 'With the Barracks selected, tap Rally (on a phone it is under More), then a spot between the pots. New Troopers will walk there on their own.',
   'Press Space to jump to the last alert, and Home to return to the Command Post.': 'Tap an alert, or a red arrow at the edge of the screen, to jump there. Tap the minimap to come back.',
   // Mission 3
   'Cross with the whole squad. Press F and click the far side to fight your way over.': 'Cross with the whole squad. Tap Attack-move, then the far side, to fight your way over.',
   'A Cap Gun Nest needs a Barracks first. Press B, then G, and place it between the Depot and the ants.': 'A Cap Gun Nest needs a Barracks first. Find it under Build and place it between the Depot and the ants.',
   'A Lookout Tower (press B, then T) spots raids long before they arrive. Place it between the castle and the north-east corner.': 'A Lookout Tower spots raids long before they arrive. Place it between the castle and the north-east corner.',
   'Press Tab to find Haulers with nothing to do.': 'The yellow button at the top finds Haulers with nothing to do.',
-  'Hold Shift while right-clicking to queue orders, for example a safe path over the southern plank.': 'With Add switched on, orders line up one after the other, for example a safe path over the southern plank.',
+  'Hold Shift while right-clicking to queue orders, for example a safe path over the southern plank.': 'With Add switched on (on a phone it is under More), orders line up one after the other, for example a safe path over the southern plank.',
   // Mission 4
   'Right-click a truck with soldiers selected to make them follow and guard it.': 'Tap a truck with soldiers selected to make them follow and guard it.',
   // Mission 5
@@ -56,7 +56,7 @@ export const TOUCH_TEXT: Readonly<Record<string, string>> = {
   'Press H to hold position in the grass. Hidden soldiers fire first.': 'Tap Hold ground while they stand in the grass. Hidden soldiers fire first.',
   // Mission 8
   'Select the new Command Post and press U. It opens the heavier construction plans.': 'Select the new Command Post and tap the upgrade. It opens the heavier construction plans.',
-  'Press Ctrl + A to select every soldier at once, then right-click the ridge on the minimap.': 'Tap Army to select every soldier at once, then Move, then the ridge on the minimap.',
+  'Press Ctrl + A to select every soldier at once, then right-click the ridge on the minimap.': 'Tap Army to select every soldier at once, then rest a finger on the ridge on the minimap.',
   'Select the Command Post and press U to add the Toolbox Annex. Work goes on while it is fitted.': 'Select the Command Post to add the Toolbox Annex. Work goes on while it is fitted.',
   'With Haulers on the ridge, press B and then H to place the new Command Post.': 'With Haulers on the ridge, tap Build and place the new Command Post.',
   // Missions 9 to 14
@@ -71,11 +71,11 @@ export const TOUCH_TEXT: Readonly<Record<string, string>> = {
   'Select a squad, press P and click a second light: they walk back and forth and engage on sight.': 'Select a squad, tap Patrol, then a second light: they walk back and forth and engage on sight.',
   'Build a Workshop, select it and press U. It unlocks the Windup Helicopter and the Foam Mortar Cart.': 'Build a Workshop, select it and tap the upgrade. It unlocks the Windup Helicopter and the Foam Mortar Cart.',
   'Right-click an entrance to make the whole squad fire at it.': 'Tap an entrance to make the whole squad fire at it.',
-  'Select the Barracks and right-click the outpost on the minimap: recruits will march there on their own.': 'Select the Barracks, tap Rally, then the outpost on the minimap: recruits will march there on their own.',
+  'Select the Barracks and right-click the outpost on the minimap: recruits will march there on their own.': 'Select the Barracks, tap Rally (on a phone it is under More), then the outpost on the minimap: recruits will march there on their own.',
   'Select the Sticker-Layer at the outpost, press T and click the road: ants get stuck there, right in front of your guns.': 'Select the Sticker-Layer at the outpost, tap Sticker pad, then the road: ants get stuck there, right in front of your guns.',
   'Space jumps to the last alert, Home returns to the Command Post.': 'A tap on an alert takes you there, a tap on the minimap brings you back.',
   // Missions 16 to 24
-  'Right-click to walk. Queue several points with Shift + right-click to lead the squad around a pile.': 'Tap to walk. Switch on Add and tap several points to lead the squad around a pile.',
+  'Right-click to walk. Queue several points with Shift + right-click to lead the squad around a pile.': 'Tap to walk. Switch on Add (on a phone it is under More) and tap several points to lead the squad around a pile.',
   'Select the Toy Dozer and right-click the Dirt Mound east of the hatch.': 'Select the Toy Dozer and tap the Dirt Mound east of the hatch.',
   'A Sweeper takes a mine apart when it is close, or when you right-click it. Mines do not mind who steps on them, unless it is a Sweeper.': 'A Sweeper takes a mine apart when it is close, or when you tap it. Mines do not mind who steps on them, unless it is a Sweeper.',
   'Select the two Sweepers and right-click a mine you can see, or simply walk them ahead: they clear what they find.': 'Select the two Sweepers and tap a mine you can see, or simply walk them ahead: they clear what they find.',

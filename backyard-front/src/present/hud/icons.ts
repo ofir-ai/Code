@@ -41,8 +41,9 @@ export class IconStudio {
   private readonly target: THREE.WebGLRenderTarget;
   private readonly world = createWorldUniforms(1, 1);
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, environment: THREE.Texture | null) {
-    this.target = new THREE.WebGLRenderTarget(SIZE, SIZE, { type: THREE.HalfFloatType, samples: 4 });
+  /** The picture on a phone's home screen is made here, too, at a larger size. */
+  constructor(private readonly renderer: THREE.WebGLRenderer, environment: THREE.Texture | null, private readonly size = SIZE) {
+    this.target = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType, samples: 4 });
     this.scene.environment = environment;
     this.scene.environmentIntensity = 0.5;
     const key = new THREE.DirectionalLight('#fff0d8', 3.6);
@@ -89,7 +90,7 @@ export class IconStudio {
     this.camera.lookAt(c);
     this.camera.updateMatrixWorld();
 
-    const { renderer } = this;
+    const { renderer, size } = this;
     const before = renderer.getRenderTarget();
     const alpha = renderer.getClearAlpha();
     const shadows = renderer.shadowMap.autoUpdate;
@@ -98,8 +99,8 @@ export class IconStudio {
     renderer.setRenderTarget(this.target);
     renderer.clear();
     renderer.render(this.scene, this.camera);
-    const half = new Uint16Array(SIZE * SIZE * 4);
-    renderer.readRenderTargetPixels(this.target, 0, 0, SIZE, SIZE, half);
+    const half = new Uint16Array(size * size * 4);
+    renderer.readRenderTargetPixels(this.target, 0, 0, size, size, half);
     renderer.setRenderTarget(before);
     renderer.setClearAlpha(alpha);
     renderer.shadowMap.autoUpdate = shadows;
@@ -109,13 +110,13 @@ export class IconStudio {
     }
 
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = SIZE;
+    canvas.width = canvas.height = size;
     const g = canvas.getContext('2d')!;
-    const img = g.createImageData(SIZE, SIZE);
-    for (let y = 0; y < SIZE; y++)
-      for (let x = 0; x < SIZE; x++) {
-        const s = ((SIZE - 1 - y) * SIZE + x) * 4;
-        const o = (y * SIZE + x) * 4;
+    const img = g.createImageData(size, size);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const s = ((size - 1 - y) * size + x) * 4;
+        const o = (y * size + x) * 4;
         const a = Math.min(1, THREE.DataUtils.fromHalfFloat(half[s + 3]));
         for (let k = 0; k < 3; k++) img.data[o + k] = a > 0 ? encode(THREE.DataUtils.fromHalfFloat(half[s + k])) : 0;
         img.data[o + 3] = a * 255;
@@ -157,6 +158,7 @@ const PATHS: Record<string, string> = {
   time: '<path d="M6 2h12v3.500L14 12l4 6.500V22H6v-3.500L10 12 6 5.500z"/>',
   arrow: '<path d="M22 12L10 4v5H2v6h8v5z"/>',
   box: '<path d="M3 3h6v2.500H5.500V9H3zM15 3h6v6h-2.500V5.500H15zM3 15h2.500v3.500H9V21H3zM18.500 15H21v6h-6v-2.500h3.500z"/><path d="M8.500 8.500h7v7h-7z" opacity=".55"/>',
+  more: '<circle cx="5" cy="12" r="2.6"/><circle cx="12" cy="12" r="2.6"/><circle cx="19" cy="12" r="2.6"/>',
   add: '<path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z"/>',
   group: '<path d="M12 3.500a3.600 3.600 0 1 0 .01 0z"/><path d="M6 20.500C6 15 8 12.500 12 12.500s6 2.500 6 8z"/><path d="M4.800 7.500a2.500 2.500 0 1 0 .01 0zM19.200 7.500a2.500 2.500 0 1 0 .01 0zM1 18c0-3.400 1.300-5 3.800-5 .5 0 .9.100 1.300.200C4.900 14.500 4.300 16.100 4.200 18zM23 18c0-3.400-1.300-5-3.800-5-.5 0-.9.100-1.300.200 1.200 1.300 1.800 2.900 1.900 4.800z" opacity=".65"/>',
   flag: '<path d="M5 2h2v20H5z"/><path d="M8 3h12l-3 4.500L20 12H8z"/>',

@@ -22,7 +22,23 @@ Click, tap or press a key once to enable audio. Under **Settings → Audio**, yo
 
 ## On a phone or tablet
 
-It is the same game with the same missions. As soon as a finger touches the screen, the buttons grow, the keys disappear and the tips talk about tapping. The phone gets the game from a computer on the same Wi-Fi:
+It is the same game with the same missions. As soon as a finger touches the screen, the buttons grow, the keys disappear and the tips talk about tapping.
+
+### Android: an app with its own icon
+
+`release/backyard-front.apk` is the whole game as an app for Android 8 and newer. It fills the screen, needs no internet connection and asks for no permissions.
+
+1. Get `backyard-front.apk` onto the phone, for example by opening it on GitHub in the browser of the phone and choosing **Download**.
+2. Tap the downloaded file. Android asks once whether this browser or file manager may install apps: allow it, go back, and choose **Install**. Play Protect may add that it does not know the developer, because the app does not come from the store.
+3. Start **Backyard Front** from its icon. If it is only in the list of all apps, drag it to the home screen.
+
+A newer version installs over the old one and keeps the saved games. The app and the browser keep separate progress. If the app says that it needs a newer browser, update **Android System WebView** and **Chrome** in the Play Store: it draws with the browser engine of the phone. Battles between two players need the browser instead, as below.
+
+The app is signed with a test key that lies in this repository (`android/test-key.p12`). That is fine for your own phone. Before giving the app to others, sign it with a key that only you have.
+
+### In the browser of any phone or tablet
+
+The phone gets the game from a computer on the same Wi-Fi:
 
 1. On the computer, run
 
@@ -34,15 +50,22 @@ It is the same game with the same missions. As soon as a finger touches the scre
 
 Leave the server running while you play. `release/index.html` also works from any web host, because it is one file that loads nothing else.
 
+### Playing with fingers
+
+A phone shows only what you need at the moment: your supplies, the menu, a small map and two buttons. Select something, and its most useful orders appear, with **More** for the rest. Orders and hints fold away by themselves; tap the flag to read the whole list and the time.
+
 | Do this | To |
 | --- | --- |
 | Drag with one finger, pinch with two | Move the view, zoom |
 | Tap | Select. With units selected: move, attack, gather |
 | Double-tap a unit | Select all of its type in view |
-| Hold until a square appears, then drag | Draw a box around several units. The **Box** button does the same without the wait |
+| Hold until a square appears, then drag | Draw a box around several units. The **Box** button does the same without the wait. On a phone it is there while nothing is selected |
 | Hold on something | Repair it, follow it, or bring cargo to it |
 | Hold on the minimap | Send the selected units there |
-| **Army**, **Group**, **Deselect** | Select every soldier, keep a group, let go |
+| **Army** | Select every soldier. On a phone it is there while nothing is selected |
+| **×** (on a tablet: **Deselect**) | Let go |
+| **More** | On a phone: every other order, with **Add**, **Group** and **Rally** |
+| **Group** | Keep the selected units as a group with a number of its own |
 | **Add** | While it is on, taps add to the selection and orders line up |
 | **Rally** | With a building selected: where its new units go |
 | Drag a new structure, then **Place** | Build it. Drag a Barricade sideways to make a wall |
@@ -50,7 +73,7 @@ Leave the server running while you play. `release/index.html` also works from an
 
 - Sideways shows more of the battlefield. Upright works, too.
 - Phones that allow it switch to full screen during a mission. Turn that off under **Settings**. On an iPhone, use **Share > Add to Home Screen** to play without the bars of the browser.
-- The game pauses and saves when you switch to another app or lock the phone. The Back button of an Android phone pauses it.
+- The game pauses and saves when you switch to another app or lock the phone. The Back button of an Android phone pauses it, too.
 - Phones start with **Settings > Graphics** on Low, and the picture gets a little coarser by itself while the phone cannot keep up.
 - The sound is in Ogg Vorbis, which iPhones and iPads play from iOS 18.4 on. Older ones run the game without sound.
 
@@ -81,7 +104,7 @@ npm install
 npm run build
 ```
 
-The build is written to `release/index.html`. For development with live reload, use `npm run dev`.
+The build is written to `release/index.html`, and everything else in `release` is removed. To make the Android app again, run `node android/build.mjs` afterwards; the top of that file names the packages it needs. For development with live reload, use `npm run dev`.
 
 ## Controls
 
@@ -195,6 +218,7 @@ The full list is in the game under **How to play**. The first missions introduce
 | `node tests/browser/controls.cjs` | Real mouse and keyboard run of missions 1 and 2, of the late-game kit in mission 20 and of mines, vacuum and specialists in missions 22 to 25, in Chromium, offline; also loads all 25 missions |
 | `node tests/browser/campaign.cjs` | Wins all 25 missions in the production build through the menus, reopening the browser after each |
 | `node tests/browser/touch.cjs` | Emulated phones and tablets: mission 1 won with touch input only, building and orders on an upright phone, HUD and menus on nine screen sizes, sound, rotation, Back button |
+| `node tests/browser/android.cjs` | The Android app: its icon, permissions and signature, and the page inside it under the address it has in the app |
 | `node tests/browser/battle.cjs` | A battle outside the campaign, and saving and loading in the middle of a mission |
 | `node tests/browser/versus.cjs` | A battle between two browsers through `serve.mjs` |
 

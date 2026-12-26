@@ -359,6 +359,15 @@ describe('placing a structure', () => {
     expect(b.actions.mode.kind).toBe('place');
   });
 
+  it('moves to a tap close by, but stays when it is tapped itself', () => {
+    place('barricade');
+    const g = { ...b.touch.ghost! };
+    b.tap(b.screen(g.x + 0.2, g.y));
+    expect(b.touch.ghost).toEqual(g);
+    b.tap(b.screen(g.x - 1, g.y + 1));
+    expect(Math.hypot(b.touch.ghost!.x - g.x + 1, b.touch.ghost!.y - g.y - 1)).toBeLessThan(0.1);
+  });
+
   it('comes along when the view has moved far away', () => {
     place('depot');
     b.rig.lookAt(b.rig.x + 26, b.rig.y, true);
@@ -400,7 +409,9 @@ describe('a screen that is touched', () => {
     expect(em).toBeGreaterThanOrEqual(10.4);
     expect(tall).toBe(w < 620 && h > w);
     expect(compact).toBe(w < 900 || h < 560);
-    // Five buttons, the map and a panel fit side by side, or the panels stack.
-    if (compact && !tall) expect(9.8 * em + 5 * Math.max(4.35 * em, 48) + 14 * em).toBeLessThan(w);
+    // Five buttons, the map and a line about what is selected fit side by side, or that line lies on top.
+    const gaps = 3.1 * em;
+    if (tall) expect(7 * em + 5 * Math.max(3.6 * em, 44) + gaps).toBeLessThan(w);
+    else if (compact) expect(7 * em + 5 * Math.max(4 * em, 48) + gaps + 13 * em).toBeLessThan(w);
   });
 });
