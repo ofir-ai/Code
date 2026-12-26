@@ -103,7 +103,7 @@
   /* The frame would shrink to nothing: the parts lie side by side instead. */
   .sprue { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4em; aspect-ratio: auto; }
   .sprue-frame { display: none; }
-  .part { position: relative; left: auto !important; top: auto !important; width: auto !important; height: 8.4em !important; padding-top: 0.7em; font-size: 0.97em; border: 2px solid var(--paper-line); border-radius: 4px; }
+  .part { --part-height: 50%; position: relative; left: auto !important; top: auto !important; width: auto !important; height: 8.4em !important; padding-top: 0.7em; font-size: 0.97em; border: 2px solid var(--paper-line); border-radius: 4px; }
   .part-available { border-color: var(--orange-dark); }
   .part-tab { top: 0.4em; left: 0.4em; }
   .part .pips { top: 0.5em; right: 0.5em; }
