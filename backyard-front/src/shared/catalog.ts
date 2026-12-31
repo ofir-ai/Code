@@ -1,15 +1,17 @@
-import type {
-  AntBuildingType,
-  AntUnitType,
-  BuildingType,
-  Faction,
-  NodeType,
-  PlayerBuildingType,
-  PlayerUnitType,
-  ResourceKind,
-  SupportId,
-  UnitType,
-  UpgradeId,
+import {
+  isRival,
+  type AntBuildingType,
+  type AntUnitType,
+  type BuildingType,
+  type Faction,
+  type NodeType,
+  type PlayerBuildingType,
+  type PlayerUnitType,
+  type ResourceKind,
+  type RivalId,
+  type SupportId,
+  type UnitType,
+  type UpgradeId,
 } from './types';
 import type { ShotKind } from './events';
 
@@ -24,6 +26,9 @@ export interface Cost {
   plastic: number;
   power: number;
 }
+
+/** An amount of plastic or power as it is written: 950, 2400, 12,500, 1,000,000. */
+export const amount = (n: number): string => (n < 10000 ? `${n}` : `${n}`.replace(/\B(?=(\d{3})+$)/g, ','));
 
 export interface WeaponDef {
   shot: ShotKind;
@@ -608,10 +613,14 @@ export const HEADLIGHT_RADIUS = 9;
 export const isAntUnit = (t: UnitType): t is AntUnitType => (ANT_UNITS as UnitType[]).includes(t);
 export const isAntBuilding = (t: BuildingType): t is AntBuildingType => (ANT_BUILDINGS as BuildingType[]).includes(t);
 
-/** The Tan army has its own three heroes in the same three moulds. */
-const TAN_HEROES: Partial<Record<UnitType, string>> = { sprue: 'Sergeant Rust', dash: 'Corporal Burr', mold: 'Lieutenant Flash' };
+/** The armies against the player, each with its own three heroes in the same three moulds. */
+export const ARMIES: Record<RivalId, { name: string; leader: string; heroes: Partial<Record<UnitType, string>> }> = {
+  tan: { name: 'Tan', leader: 'Colonel Umber', heroes: { sprue: 'Sergeant Rust', dash: 'Corporal Burr', mold: 'Lieutenant Flash' } },
+  blue: { name: 'Blue', leader: 'Brigadier Cobalt', heroes: { sprue: 'Sergeant Rivet', dash: 'Corporal Skiff', mold: 'Lieutenant Frost' } },
+  red: { name: 'Red', leader: 'Major Madder', heroes: { sprue: 'Sergeant Brick', dash: 'Corporal Cinder', mold: 'Lieutenant Flint' } },
+};
 /** What a unit is called, depending on whose it is. */
-export const unitName = (type: UnitType, faction: Faction): string => (faction === 'tan' ? TAN_HEROES[type] : undefined) ?? UNIT_DEFS[type].name;
+export const unitName = (type: UnitType, faction: Faction): string => (isRival(faction) ? ARMIES[faction].heroes[type] : undefined) ?? UNIT_DEFS[type].name;
 
 /** What a building is called right now, including refits. */
 export function buildingName(b: { type: BuildingType; upgrades?: readonly UpgradeId[] }): string {
@@ -634,6 +643,8 @@ export const SPEAKERS = {
   engineer: 'Sergeant Sprue',
   scout: 'Corporal Dash',
   field: 'Lieutenant Mold',
-  rival: 'Colonel Umber',
+  rival: ARMIES.tan.leader,
+  blue: ARMIES.blue.leader,
+  red: ARMIES.red.leader,
   unknown: 'Unknown sender',
 } as const;

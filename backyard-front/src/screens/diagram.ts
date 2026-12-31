@@ -1,7 +1,7 @@
-import { BUILDING_DEFS, NODE_DEFS, isAntBuilding, isAntUnit } from '../shared/catalog';
+import { ARMIES, BUILDING_DEFS, NODE_DEFS, isAntBuilding, isAntUnit } from '../shared/catalog';
 import type { MissionDef } from '../shared/mission';
 import { HOSE_RADIUS, SURFACES, propExtent, rasterizeMap, smoothPath, type PropKind, type Surface } from '../shared/terrain';
-import type { Vec2 } from '../shared/types';
+import { RIVALS, isRival, type RivalId, type Vec2 } from '../shared/types';
 
 const INK = '#23261d';
 const PAPER = '#f1e9d2';
@@ -24,6 +24,9 @@ const TINT: Record<Surface, string> = {
   carpet: '#cfd6c4',
   rug: '#e2bfa8',
 };
+
+/** Printed colour of a Command Post, and the darker ink for its name. */
+const ARMY_PRINT: Record<RivalId, [fill: string, ink: string]> = { tan: ['#b9975c', '#7a5c26'], blue: ['#3f7fd6', '#23549c'], red: ['#cc3340', '#a01f2c'] };
 
 const TALL_WALLS = new Set<PropKind>(['fence', 'planterBox', 'benchLeg', 'cupboard', 'chairLeg']);
 
@@ -140,11 +143,12 @@ export function drawDiagram(canvas: HTMLCanvasElement, m: MissionDef, cssWidth: 
     const size = BUILDING_DEFS[b.building].size * s;
     const ant = (b.faction ?? 'player') === 'ants' || isAntBuilding(b.building);
     if (ant && b.building !== 'mound') continue; // the briefing does not know
-    if (b.faction === 'tan' && b.building !== 'hq') continue; // nor what stands around their post
-    g.fillStyle = ant ? '#8a5a36' : b.faction === 'tan' ? '#b9975c' : '#3b4f23';
+    const rival = b.faction && isRival(b.faction) ? b.faction : null;
+    if (rival && b.building !== 'hq') continue; // nor what stands around their post
+    g.fillStyle = ant ? '#8a5a36' : rival ? ARMY_PRINT[rival][0] : '#3b4f23';
     g.fillRect(b.tx * s, b.ty * s, size, size);
     g.lineWidth = 1.2;
-    g.strokeStyle = ant || b.faction === 'tan' ? INK : PAPER;
+    g.strokeStyle = ant || rival ? INK : PAPER;
     g.strokeRect(b.tx * s, b.ty * s, size, size);
   }
 
@@ -167,6 +171,14 @@ export function drawDiagram(canvas: HTMLCanvasElement, m: MissionDef, cssWidth: 
     g.strokeStyle = PAPER;
     g.stroke();
     label(g, 'Start', x, y - unit * 1.25, 'above', w * s, h * s, placed, '#3b4f23', type);
+  }
+  // With several armies on one map, colour alone would leave some players guessing.
+  if (RIVALS.filter((r) => m[r]).length > 1) {
+    for (const b of m.start.buildings) {
+      if (b.building !== 'hq' || !b.faction || !isRival(b.faction)) continue;
+      const size = BUILDING_DEFS.hq.size;
+      label(g, ARMIES[b.faction].name, (b.tx + size / 2) * s, (b.ty + size / 2) * s - unit * 1.5, 'above', w * s, h * s, placed, ARMY_PRINT[b.faction][1], type);
+    }
   }
   const labelled = new Set<string>();
   for (const z of m.zones) {

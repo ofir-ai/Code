@@ -74,7 +74,7 @@ describe('two computers in step', () => {
     expect(a.session.state.time).toBeGreaterThan(235);
     expect(a.log.split || b.log.split).toBe(false);
     expect(a.session.state.stats.unitsTrained).toBeGreaterThan(5);
-    expect(a.session.state.rival!.stats).toEqual(b.session.state.stats);
+    expect(a.session.state.rivals[0].stats).toEqual(b.session.state.stats);
     expect(same(a, b)).toBe(true);
     expect(a.lock.lead).toBeLessThan(5);
   });

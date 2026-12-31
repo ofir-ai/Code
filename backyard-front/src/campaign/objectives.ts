@@ -1,7 +1,7 @@
 import { hypot } from '../shared/dmath';
 import { COMBAT_UNITS, UNIT_DEFS } from '../shared/catalog';
 import type { ObjectiveDef, ObjectiveView } from '../shared/mission';
-import { FOG_HIDDEN, TICK_SECONDS, type EntityId, type UnitState, type UnitType, type Vec2 } from '../shared/types';
+import { FOG_HIDDEN, TICK_SECONDS, isRival, type EntityId, type UnitState, type UnitType, type Vec2 } from '../shared/types';
 import type { Ledger } from './ledger';
 
 export interface Measure {
@@ -156,7 +156,7 @@ export class ObjectiveTracker {
         return { current: l.hazardsDone.has(d.hazard) ? 100 : Math.min(99, Math.floor((h?.progress ?? 0) * 100)), target: 100, unit: 'percent' };
       }
       case 'conquer':
-        return { current: l.rivalHqSeen && l.countHqs('tan', true) === 0 ? 1 : 0, target: 1, unit: 'count' };
+        return { current: l.beaten(d.army ?? 'tan') ? 1 : 0, target: 1, unit: 'count' };
       case 'script':
         return null;
     }
@@ -176,7 +176,7 @@ export class ObjectiveTracker {
     const z = this.ledger.state.zones.get(id);
     if (!z) return false;
     if (z.capturable) return z.owner === 'player';
-    return this.ledger.anyInZone(id, (u) => u.faction === 'player' && onGround(u)) && !this.ledger.anyInZone(id, (u) => (u.faction === 'ants' || u.faction === 'tan') && onGround(u));
+    return this.ledger.anyInZone(id, (u) => u.faction === 'player' && onGround(u)) && !this.ledger.anyInZone(id, (u) => (u.faction === 'ants' || isRival(u.faction)) && onGround(u));
   }
 
   private locate(): Vec2[] {
@@ -212,7 +212,7 @@ export class ObjectiveTracker {
         break;
       }
       case 'conquer':
-        for (const b of l.state.buildings.values()) if (b.faction === 'tan' && b.type === 'hq' && this.discovered(b)) out.push({ x: b.x, y: b.y });
+        for (const b of l.state.buildings.values()) if (b.faction === (d.army ?? 'tan') && b.type === 'hq' && this.discovered(b)) out.push({ x: b.x, y: b.y });
         break;
       case 'protect':
         out.push(...cluster(l.living(d.tag).filter((e) => this.discovered(e))));

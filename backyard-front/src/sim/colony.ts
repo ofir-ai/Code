@@ -3,7 +3,7 @@ import { TUNNEL_GROUP, UNIT_DEFS } from '../shared/catalog';
 import type { AntMix, WaveDef } from '../shared/mission';
 import type { AntUnitType, DigState, Vec2, ZoneOwner } from '../shared/types';
 import { rouse } from './ants';
-import { isArmed, isArmy, isToySide, type AntGroup, type Order, type SimBuilding, type SimUnit, type Target } from './entities';
+import { isArmed, isArmy, isToySide, sideOf, type AntGroup, type Order, type SimBuilding, type SimUnit, type Target } from './entities';
 import { assignSlots } from './formation';
 import { halt } from './movement';
 import type { SimHazard } from './hazards';
@@ -774,7 +774,7 @@ export class Colony {
   }
 }
 
-const isToyOwner = (o: ZoneOwner): boolean => o === 'player' || o === 'tan';
+const isToyOwner = (o: ZoneOwner): boolean => sideOf(o) !== null;
 
 function isPoint(t: AntGroup['target']): t is Vec2 {
   return typeof t === 'object' && 'x' in t;

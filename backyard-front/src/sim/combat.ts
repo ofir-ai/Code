@@ -1,7 +1,7 @@
 import { atan2, cos, hypot, sin } from '../shared/dmath';
 import { COVER_DAMAGE_MULTIPLIER, UNIT_DEFS, canReach, type WeaponDef } from '../shared/catalog';
-import { FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS, type Faction } from '../shared/types';
-import { edgeDistance, flies, isToySide, sideOf, weaponOf, type SimBuilding, type SimUnit, type Target } from './entities';
+import { FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS, isRival, type Faction } from '../shared/types';
+import { edgeDistance, eyesOf, flies, isToySide, sideOf, weaponOf, type SimBuilding, type SimUnit, type Target } from './entities';
 import { isLit, openLine } from './light';
 import { angleDiff, goBuilding, goPoint, goUnit, halt, turnToward } from './movement';
 import { impactHeard, shotHeard, startle } from './sleepers';
@@ -11,7 +11,7 @@ const SCAN_TICKS = 5;
 /** Half the angle covered by a frontal shield. */
 const FRONT_ARC = 1.15;
 
-/** Whether somebody of faction `f` fights `b`: ants against toys, and the two armies against each other. */
+/** Whether somebody of faction `f` fights `b`: ants against toys, and every army against every other. */
 export function foes(f: Faction, b: Target): boolean {
   const mine = sideOf(f), theirs = sideOf(b.faction);
   if (f === 'ants') return theirs !== null || (b.faction === 'neutral' && b.kind === 'unit' && b.vulnerable);
@@ -21,7 +21,7 @@ export function foes(f: Faction, b: Target): boolean {
 export const hostile = (a: SimUnit | SimBuilding, b: Target): boolean => foes(a.faction, b);
 
 /** Whether the army of `f` has this unit in sight. */
-export const spottedBy = (f: Faction, t: SimUnit): boolean => (f === 'tan' ? t.spottedByTan : t.spotted);
+export const spottedBy = (f: Faction, t: SimUnit): boolean => (t.spotted & eyesOf(f)) !== 0;
 
 const QUEEN = UNIT_DEFS.antQueen.aura!;
 const RALLY = UNIT_DEFS.sprue.rally!.damage;
@@ -271,7 +271,7 @@ export function shielded(t: Target, weapon: WeaponDef, from: { x: number; y: num
 export function hurt(w: World, t: Target, raw: number, weapon: WeaponDef, faction: SimUnit['faction'], source: number, from: { x: number; y: number }): void {
   if (t.dead) return;
   if (t.kind === 'unit' ? t.fallen > 0 && !weapon.cleans : t.def.crushOnly) return t.kind === 'building' ? bounceOff(w, t) : undefined;
-  let dmg = raw * (faction === 'ants' ? w.antDamage : faction === 'tan' ? w.tanDamage : 1);
+  let dmg = raw * (faction === 'ants' ? w.antDamage : isRival(faction) ? w.rivalDamage : 1);
   if (t.kind === 'unit') {
     if (t.inCover && weapon.shot !== 'bite') dmg *= COVER_DAMAGE_MULTIPLIER;
     if (t.empowered) dmg *= QUEEN.damageTaken;

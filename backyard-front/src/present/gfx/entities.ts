@@ -3,7 +3,7 @@ import { BUILDING_DEFS, UNIT_DEFS, isAntBuilding, isAntUnit } from '../../shared
 import type { SimEvent } from '../../shared/events';
 import type { GameSession } from '../../shared/mission';
 import type { Sighting } from '../../shared/play';
-import { FOG_EXPLORED, FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS, type BuildingState, type BuildingType, type EntityId, type Faction, type NodeState, type UnitState, type UnitType, type UpgradeId } from '../../shared/types';
+import { FOG_EXPLORED, FOG_HIDDEN, FOG_VISIBLE, TICK_SECONDS, isRival, type BuildingState, type BuildingType, type EntityId, type Faction, type NodeState, type UnitState, type UnitType, type UpgradeId } from '../../shared/types';
 import { buildingModel, cachedModel, nodeModel, scaffold, skySpitterModel, unitModel, upgradeModel } from './cache';
 import type { Effects } from './effects';
 import { buildingFog, fogAt } from '../sightings';
@@ -111,22 +111,25 @@ const TOY_CHUNKS: Record<Faction, readonly (readonly [number, number, number])[]
   player: [[0.2, 0.32, 0.045], [0.13, 0.21, 0.03], [0.28, 0.4, 0.08]],
   ally: [[0.69, 0.48, 0.18], [0.5, 0.34, 0.12]],
   tan: [[0.58, 0.27, 0.075], [0.4, 0.18, 0.05], [0.68, 0.36, 0.13]],
+  blue: [[0.05, 0.21, 0.66], [0.03, 0.13, 0.44], [0.12, 0.32, 0.76]],
+  red: [[0.6, 0.035, 0.05], [0.4, 0.02, 0.03], [0.72, 0.09, 0.1]],
   neutral: [[0.38, 0.4, 0.36]],
   ants: [[0.16, 0.03, 0.015], [0.07, 0.015, 0.01]],
 };
+/** What a structure is made of besides plastic in the colour of its army. */
 const RUBBLE: Partial<Record<BuildingType, readonly (readonly [number, number, number])[]>> = {
-  hq: [[0.48, 0.25, 0.09], [0.2, 0.32, 0.045], [0.3, 0.15, 0.05]],
+  hq: [[0.48, 0.25, 0.09], [0.3, 0.15, 0.05]],
   depot: [[0.75, 0.52, 0.25], [0.58, 0.04, 0.02], [0.8, 0.45, 0.02], [0.03, 0.21, 0.52]],
-  barracks: [[0.2, 0.32, 0.045], [0.57, 0.32, 0.1]],
-  power: [[0.02, 0.02, 0.02], [0.55, 0.17, 0.04], [0.2, 0.32, 0.045]],
+  barracks: [[0.57, 0.32, 0.1]],
+  power: [[0.02, 0.02, 0.02], [0.55, 0.17, 0.04]],
   workshop: [[0.48, 0.04, 0.02], [0.4, 0.45, 0.47], [0.8, 0.45, 0.02]],
   barricade: [[0.75, 0.52, 0.25], [0.57, 0.32, 0.1]],
   nest: [[0.25, 0.115, 0.04], [0.33, 0.17, 0.07]],
   burrow: [[0.25, 0.115, 0.04], [0.33, 0.17, 0.07]],
   mound: [[0.25, 0.115, 0.04], [0.33, 0.17, 0.07]],
   tunnel: [[0.25, 0.115, 0.04], [0.33, 0.17, 0.07]],
-  tower: [[0.75, 0.52, 0.25], [0.57, 0.32, 0.1], [0.2, 0.32, 0.045], [0.8, 0.13, 0.01]],
-  bunker: [[0.2, 0.32, 0.045], [0.28, 0.4, 0.08], [0.8, 0.13, 0.01]],
+  tower: [[0.75, 0.52, 0.25], [0.57, 0.32, 0.1], [0.8, 0.13, 0.01]],
+  bunker: [[0.8, 0.13, 0.01]],
   sporecap: [[0.15, 0.07, 0.12], [0.62, 0.52, 0.36], [0.35, 0.9, 0.25]],
   heartcap: [[0.15, 0.02, 0.035], [0.62, 0.52, 0.36], [1.2, 0.16, 0.07]],
 };
@@ -324,7 +327,7 @@ export class EntityView {
         if (e.faction === 'player') this.effects.dust(e.x, e.y, 5, 0.25);
         break;
       case 'mineFound':
-        if (e.faction !== 'player') this.effects.ring(e.x, this.ground(e.x, e.y) + 0.2, e.y, 1.6, [1.8, 0.4, 0.2], 0.5);
+        if (e.by === 'player') this.effects.ring(e.x, this.ground(e.x, e.y) + 0.2, e.y, 1.6, [1.8, 0.4, 0.2], 0.5);
         break;
       case 'mineCleared':
         if (e.faction === 'player' ? seen(e.x, e.y) : true) this.effects.shatter(e.x, this.ground(e.x, e.y) + 0.15, e.y, 5, TOY_CHUNKS[e.faction], 0.12, 1.8);
@@ -341,7 +344,7 @@ export class EntityView {
         break;
       case 'unitLeft':
         this.visuals.delete(e.id);
-        if (e.unit === 'popbot') this.effects.shatter(e.x, this.ground(e.x, e.y) + 0.4, e.y, 9, [...TOY_CHUNKS.player, [0.58, 0.04, 0.02]], 0.14, 3.4);
+        if (e.unit === 'popbot') this.effects.shatter(e.x, this.ground(e.x, e.y) + 0.4, e.y, 9, [...TOY_CHUNKS[e.faction], [0.58, 0.04, 0.02]], 0.14, 3.4);
         else if (seen(e.x, e.y)) this.effects.dust(e.x, e.y, e.unit === 'antQueen' ? 18 : 5, e.unit === 'antQueen' ? 0.7 : 0.3);
         break;
       case 'crushed':
@@ -943,7 +946,7 @@ export class EntityView {
     const end = 0.75 + size * 0.09;
     if (!r.burst && r.t > end * 0.45) {
       r.burst = true;
-      const c = RUBBLE[r.type] ?? TOY_CHUNKS[r.faction];
+      const c = isAntBuilding(r.type) ? RUBBLE[r.type]! : [...(RUBBLE[r.type] ?? []), ...TOY_CHUNKS[r.faction].slice(0, 2)];
       this.effects.shatter(r.x, r.h + size * 0.25, r.y, 8 + size * 7, c, 0.2 + size * 0.045, 2.4 + size * 0.5);
       this.effects.dust(r.x, r.y, 8 + size * 4, 0.45 + size * 0.12, undefined, 1.6 + size * 0.7);
       for (let i = 0; i < size * 2; i++) this.effects.smoke(r.x + (Math.random() - 0.5) * size * 0.7, r.h + 0.5, r.y + (Math.random() - 0.5) * size * 0.7, 0.5 + size * 0.12);
@@ -975,7 +978,7 @@ export class EntityView {
     for (const b of this.session.state.buildings.values()) {
       if (b.type === 'sporecap' && this.memories.has(b.id)) out.push({ x: b.x, y: b.y, radius: 6, color: '#58a840', strength: 0.4 + 0.35 * (this.blooms.get(b.id) ?? 0) });
       if (b.type === 'heartcap' && this.memories.has(b.id)) out.push({ x: b.x, y: b.y, radius: 9, color: '#e0432e', strength: 0.45 + 0.4 * heartbeat(this.time, 1 + (1 - b.hp / b.maxHp) * 0.8) });
-      if (!b.complete || b.faction === 'ants' || (b.faction === 'tan' && this.buildingFog(b) !== FOG_VISIBLE)) continue;
+      if (!b.complete || b.faction === 'ants' || (isRival(b.faction) && this.buildingFog(b) !== FOG_VISIBLE)) continue;
       switch (b.type) {
         case 'lightpost':
           out.push({ x: b.x, y: b.y, radius: 13, color: '#ffe2a6', strength: 0.95 });

@@ -3,22 +3,22 @@ import './phone.css';
 import { fieldOf } from '../campaign/battles';
 import { carefulLimit, medalsFor } from '../campaign/progress';
 import { CAMPAIGNS, campaignInfo, campaignOf, lastMission, missionNumber, type CampaignId, type CampaignInfo } from '../shared/campaign';
-import { BUILDING_DEFS, UNIT_DEFS, isAntBuilding } from '../shared/catalog';
+import { ARMIES, BUILDING_DEFS, UNIT_DEFS, amount, isAntBuilding } from '../shared/catalog';
 import { canFillScreen, device } from '../shared/device';
 import type { MissionDef, ObjectiveView } from '../shared/mission';
 import type { Settings } from '../shared/save';
 import { say } from '../shared/touch-text';
-import type { UnitType } from '../shared/types';
+import { RIVALS, isRival, type UnitType } from '../shared/types';
 import type { Lobby } from '../shared/play';
 import type { CreateScreens, MissionResult, Screens } from '../shared/ui';
 import { battleForm, legend } from './battle';
-import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, GESTURES, TAN_GUIDE, battleTips, buildKeys, defeatTips, firstSeen, kitGuide, trainKeys, type ControlRow } from './content';
+import { BASICS, CONTROLS, DIFFICULTIES, FIELD_GUIDE, GESTURES, TAN_GUIDE, battleTips, buildKeys, defeatTips, firstSeen, kitGuide, millionTips, trainKeys, type ControlRow } from './content';
 import { drawDiagram } from './diagram';
 import { button, formatTime, h } from './dom';
 import { moveFocus } from './focus';
 import { gameList, playTitle } from './games';
 import { invitation, nameField, offlineHelp, openGames } from './lobby';
-import { battleArt, medalPips, partArt } from './parts';
+import { battleArt, medalPips, millionArt, partArt } from './parts';
 import { buildSprue } from './sprue';
 
 type ScreenName =
@@ -99,6 +99,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
       menu.append(button('new-campaign', 'New campaign', () => handlers.openMission(next.id), 'primary', label));
     }
     menu.append(
+      button('million', 'Million Battle', () => handlers.openMillion(), 'secondary', 'Three armies against you, a million to spend'),
       h('div.menu-grid', null,
         button('mission-select', 'Mission select', () => missionSelect()),
         button('battle', 'Battle', battleSetup),
@@ -189,17 +190,20 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
 
   // --- Briefing ------------------------------------------------------------
 
+  /** The sheet before a mission, and before the Million Battle, which belongs to no campaign. */
   function briefing(m: MissionDef): void {
     const canvas = h('canvas.plan', { role: 'img', 'aria-label': `Map of ${m.title}` });
     const frame = h('div.plan-frame', null, canvas);
-    const fresh = firstSeen(m, missions);
-    const difficulty = DIFFICULTIES.find((d) => d.id === progress.data.settings.difficulty)!.name;
-    const back = () => handlers.quitToMissions();
+    const campaign = campaignOf(m.id);
+    const fresh = campaign ? firstSeen(m, missions) : ['Every structure', 'Every unit', 'Every upgrade', 'Every support call'];
+    const difficulty = DIFFICULTIES.find((d) => d.id === progress.data.settings.difficulty)!;
+    const best = m.mode ? battles.best(m.mode, difficulty.id) : null;
+    const back = () => (campaign ? handlers.quitToMissions() : handlers.quitToMenu());
     const root = show(
       'briefing',
       'sheet-wide sheet-briefing',
       [
-        h('header.sheet-head', null, h('h2', null, m.title), h('p', null, `${campaignOf(m.id)!.name}, mission ${missionNumber(m.id)} of ${campaignOf(m.id)!.count}: ${m.focus}`)),
+        h('header.sheet-head', null, h('h2', null, m.title), h('p', null, campaign ? `${campaign.name}, mission ${missionNumber(m.id)} of ${campaign.count}: ${m.focus}` : m.focus)),
         h('div.briefing-body', null,
           h('div.briefing-text', null,
             h('p.lead', null, m.briefing.situation),
@@ -209,17 +213,21 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
             frame,
             h('ul.legend', null,
               legend('start', 'Your squad'),
-              m.start.buildings.some((b) => b.faction !== 'tan' && !isAntBuilding(b.building)) ? legend('base', 'Friendly base') : null,
+              m.start.buildings.some((b) => !isRival(b.faction ?? 'player') && !isAntBuilding(b.building)) ? legend('base', 'Friendly base') : null,
               legend('goal', 'Objective'),
               m.start.nodes.some((n) => n.node !== 'crumbs' && n.node !== 'batteryPack') ? legend('plastic', 'Plastic') : null,
               m.start.nodes.some((n) => n.node === 'batteryPack') ? legend('battery', 'Batteries') : null,
-              m.start.buildings.some((b) => b.faction === 'tan') ? legend('tan', 'Tan army') : null,
+              RIVALS.filter((r) => m.start.buildings.some((b) => b.faction === r)).map((r) => legend(r, `${ARMIES[r].name} army`)),
               m.ants.waves.length ? legend('ants', 'Expected ants') : null))),
         h('div.parts-bag', null,
           bagSection('In the bag', startingForce(m)),
-          fresh.length ? bagSection('New in this mission', fresh) : null,
-          h('p.fine', null, medalRule(m), ` Difficulty: ${difficulty}.`)),
-        h('div.actions', null, button('start-mission', 'Start mission', () => handlers.startMission(m.id), 'primary'), button('back', 'Mission select', back)),
+          fresh.length ? bagSection(campaign ? 'New in this mission' : 'Unlocked', fresh) : null,
+          campaign
+            ? h('p.fine', null, medalRule(m), ` Difficulty: ${difficulty.name}.`)
+            : h('p.fine', null, `Difficulty: ${difficulty.name}. You can change it in Settings. `, best === null ? 'Not won on this level yet.' : `Your best win on this level: ${formatTime(best)}.`)),
+        h('div.actions', null,
+          campaign ? button('start-mission', 'Start mission', () => handlers.startMission(m.id), 'primary') : button('start-million', 'Start battle', () => handlers.startMillion(), 'primary'),
+          button('back', campaign ? 'Mission select' : 'Main menu', back)),
       ],
       { label: `Briefing: ${m.title}`, onEscape: back },
     );
@@ -248,7 +256,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
     }
     const units = [...counts].map(([type, n]) => `${n} ${n === 1 ? UNIT_DEFS[type].name : UNIT_DEFS[type].plural}`);
     const buildings = m.start.buildings.filter((b) => (b.faction ?? 'player') === 'player' && !isAntBuilding(b.building)).map((b) => BUILDING_DEFS[b.building].name);
-    const stock = [m.start.plastic ? `${m.start.plastic} plastic` : '', m.start.power ? `${m.start.power} power` : ''].filter(Boolean);
+    const stock = [m.start.plastic ? `${amount(m.start.plastic)} plastic` : '', m.start.power ? `${amount(m.start.power)} power` : ''].filter(Boolean);
     return [...new Set(buildings), ...units, ...stock];
   }
 
@@ -369,7 +377,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
 
   // --- Pause ---------------------------------------------------------------
 
-  const headline = (m: MissionDef) => (m.mode ? `Battle: ${m.title}` : `Mission ${missionNumber(m.id)}: ${m.title}`);
+  const headline = (m: MissionDef) => (m.mode === 'million' ? m.title : m.mode ? `Battle: ${m.title}` : `Mission ${missionNumber(m.id)}: ${m.title}`);
 
   function pause(m: MissionDef, objectives: readonly ObjectiveView[]): void {
     const again = () => pause(m, objectives);
@@ -404,7 +412,7 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
             button('restart', m.mode ? 'Restart battle' : 'Restart mission', () => handlers.restart()),
             button('how-to-play', 'How to play', () => howToPlay(again)),
             button('settings', 'Settings', () => settingsScreen(again)),
-            m.mode ? button('quit-battles', 'Quit to battle setup', () => handlers.quitToBattles()) : button('quit-missions', 'Quit to mission select', () => handlers.quitToMissions()),
+            m.mode === 'million' ? null : m.mode ? button('quit-battles', 'Quit to battle setup', () => handlers.quitToBattles()) : button('quit-missions', 'Quit to mission select', () => handlers.quitToMissions()),
             button('quit-menu', 'Quit to main menu', () => handlers.quitToMenu())),
           h('div.pause-goals', null, h('h3', null, 'Objectives'), objectiveList(objectives))),
       ],
@@ -436,38 +444,54 @@ export const createScreens: CreateScreens = (host, missions, { progress, battles
     else defeat(r);
   }
 
+  /** How one of several armies ended: "Out at 12:31, by Red". */
+  function fateOf({ out }: MissionResult['rivals'][number]): string {
+    if (!out) return 'Still standing';
+    return `Out at ${formatTime(out.time)}${out.by === 'player' ? ', by you' : out.by ? `, by ${ARMIES[out.by].name}` : ''}`;
+  }
+
   function statsTable(r: MissionResult): HTMLElement {
     const row = (label: string, value: string | number) => h('div', null, h('dt', null, label), h('dd', null, value));
+    const several = r.rivals.length > 1;
+    const armies = several
+      ? r.rivals.map((a) => row(`${ARMIES[a.army].name} army`, fateOf(a)))
+      : r.rivals.flatMap((a) => [row(`${ARMIES[a.army].name} units beaten`, a.stats.unitsLost), row(`${ARMIES[a.army].name} structures destroyed`, a.stats.buildingsLost)]);
     return h('dl.facts', null,
       row('Time', formatTime(r.time)),
-      r.rival ? row('Tan units beaten', r.rival.unitsLost) : null,
-      r.rival ? row('Tan structures destroyed', r.rival.buildingsLost) : null,
-      !r.rival || r.stats.antsKilled ? row('Ants beaten', r.stats.antsKilled) : null,
+      armies,
+      !armies.length || r.stats.antsKilled ? row('Ants beaten', r.stats.antsKilled) : null,
       row('Units trained', r.stats.unitsTrained),
       row('Units lost', r.stats.unitsLost),
       row('Structures built', r.stats.buildingsBuilt),
-      row('Structures lost', r.stats.buildingsLost));
+      row('Structures lost', r.stats.buildingsLost),
+      several ? [row('Plastic left', amount(Math.floor(r.left.plastic))), row('Power left', amount(Math.floor(r.left.power)))] : null);
   }
 
   function battleResult(r: MissionResult): void {
     const m = r.mission;
     const won = r.outcome === 'victory';
+    const million = m.mode === 'million';
+    const played = { ...r.stats, time: r.time };
     show(
       won ? 'victory' : 'defeat',
       'sheet-result',
       [
         h(won ? 'header.sheet-head' : 'header.sheet-head.head-bad', null, h('h2', null, won ? 'Battle won' : 'Battle lost'), h('p', null, r.foe ? `${m.title}, against ${r.foe}` : `${m.title}. ${m.focus}`)),
         h('div.result-body', null,
-          h(won ? 'div.result-part' : 'div.result-part.broken', null, battleArt(won)),
+          h(won ? 'div.result-part' : 'div.result-part.broken', null, million ? millionArt(won) : battleArt(won)),
           h('div.result-text', null,
-            h('p.lead', null, won ? r.reason || m.debrief : r.reason),
-            won ? null : h('div.advice', null, h('h3', null, 'Next time'), h('p', null, say(battleTips({ ...r.stats, time: r.time }, r.rival!)))),
+            h('p.lead', null, won && million ? m.debrief : r.reason || m.debrief),
+            won ? null : h('div.advice', null, h('h3', null, 'Next time'), h('p', null, say(million ? millionTips(played, m.rules.unitCap) : battleTips(played, r.rivals[0].stats)))),
             statsTable(r),
-            r.newBest ? h('p.note', null, 'New best time on this field against this commander.') : null)),
+            r.newBest ? h('p.note', null, million ? 'New best time on this difficulty.' : 'New best time on this field against this commander.') : null)),
         h('div.actions', null,
           ...(r.foe
             ? [button('two-players', 'Another battle', () => handlers.openLobby(), 'primary')]
-            : [button('replay', 'Fight again', () => handlers.restart(), 'primary'), button('battle', 'Change the battle', () => handlers.quitToBattles())]),
+            : [
+                button('replay', 'Fight again', () => handlers.restart(), 'primary'),
+                million ? null : button('battle', 'Change the battle', () => handlers.quitToBattles()),
+                million && !won && saves.list().some((s) => s.play.kind === 'million') ? button('load-game', 'Load game', () => loadScreen(() => battleResult(r))) : null,
+              ]),
           button('quit-menu', 'Main menu', () => handlers.quitToMenu())),
       ],
       { label: won ? 'Battle won' : 'Battle lost' },

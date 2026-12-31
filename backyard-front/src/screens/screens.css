@@ -176,6 +176,8 @@
 .parts-bag .fine { flex: 1 0 100%; }
 
 .key-tan { background: #b9975c; }
+.key-blue { background: #3f7fd6; }
+.key-red { background: #cc3340; }
 
 /* Battle setup */
 .sheet-battle { max-width: 92em; }

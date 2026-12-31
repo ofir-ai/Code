@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { FIELDS } from '../../src/campaign/battles';
+import { millionBattle } from '../../src/campaign/battles/million';
 import { MISSIONS } from '../../src/campaign/missions';
 import { createProgressStore } from '../../src/campaign/progress';
 import * as content from '../../src/screens/content';
@@ -19,11 +20,12 @@ function texts(v: unknown, out: Set<string> = new Set()): Set<string> {
 }
 
 const shown = [
-  ...texts(MISSIONS.map((m) => ({ ...m, map: null }))),
+  ...texts([...MISSIONS, millionBattle].map((m) => ({ ...m, map: null }))),
   ...texts(FIELDS.map((f) => f.text)),
   ...texts([content.BASICS, content.TAN_GUIDE, content.FIELD_GUIDE, content.DIFFICULTIES, content.COMMANDERS]),
   ...texts([UNIT_DEFS, BUILDING_DEFS, UPGRADE_DEFS, SUPPORT_DEFS, NODE_DEFS]),
   ...MISSIONS.map((m) => content.defeatTips(m, { buildingsLost: 0, unitsLost: 9, unitsTrained: 9, time: 400 })),
+  ...[[400, 9, 9], [900, 9, 9], [900, 190, 200], [900, 9, 200]].map(([time, unitsLost, unitsTrained]) => content.millionTips({ time, unitsLost, unitsTrained }, millionBattle.rules.unitCap)),
 ];
 
 afterEach(() => setTouch(false));

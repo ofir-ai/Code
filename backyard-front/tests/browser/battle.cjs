@@ -86,7 +86,7 @@ if (part) (async () => {
     await until(100);
     const theirs = await page.evaluate(() => {
       const s = window.__bf.session.state;
-      return { buildings: [...s.buildings.values()].filter((b) => b.faction === 'tan').length, trained: s.rival.stats.unitsTrained, plastic: s.economy.plasticDelivered };
+      return { buildings: [...s.buildings.values()].filter((b) => b.faction === 'tan').length, trained: s.rivals[0].stats.unitsTrained, plastic: s.economy.plasticDelivered };
     });
     ok('The Tan army builds and trains', theirs.buildings > 1 && theirs.trained > 0, JSON.stringify(theirs));
 

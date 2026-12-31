@@ -175,7 +175,7 @@ export class FieldAudio {
       case 'waveLaunched': this.at(e, 'rattle', 0.26); break;
       case 'waveDefeated': mixer.play('ping', 0.16, 0, 0.88, 3); break;
       case 'deflected': case 'capShut': this.at(e, 'ring', 0.19, 1.14, 0.4); break;
-      case 'mineFound': if (e.faction !== 'player') mixer.say('detected', 3, 6); break;
+      case 'mineFound': if (e.by === 'player') mixer.say('detected', 3, 6); break;
       case 'minePlaced': if (e.faction === 'player') this.at(e, 'lever', 0.24); break;
       case 'mineBlown': this.at(e, 'boom', 0.54); break;
       case 'mineCleared': this.at(e, 'ratchet', 0.24); break;

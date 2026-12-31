@@ -2,7 +2,8 @@ import type { GameSession, MissionDef, ObjectiveView, UiEvent } from './mission'
 import type { GameEvent } from './events';
 import type { BattleSetup, BattleStore, Lobby, SaveInfo, SaveStore, Sighting, ViewState } from './play';
 import type { ProgressStore, Settings } from './save';
-import type { EntityId, MissionStats } from './types';
+import type { Cost } from './catalog';
+import type { EntityId, Knockout, MissionStats, RivalId } from './types';
 
 /** In-game 3D view + input + HUD. Implemented in src/present. */
 export interface GameView {
@@ -46,8 +47,10 @@ export interface MissionResult {
   reason: string;
   time: number;
   stats: MissionStats;
-  /** The other army, where there is one. */
-  rival: MissionStats | null;
+  /** What the player still had in stock. */
+  left: Cost;
+  /** The other armies, where there are any. */
+  rivals: readonly { army: RivalId; stats: MissionStats; out: Knockout | null }[];
   /** Name of the other player in a battle for two. */
   foe?: string;
   objectives: readonly ObjectiveView[];
@@ -84,6 +87,8 @@ export interface ScreenHandlers {
   openMission(id: number): void; // -> briefing
   startMission(id: number): void; // -> gameplay
   startBattle(setup: BattleSetup): void; // -> gameplay
+  openMillion(): void; // -> briefing
+  startMillion(): void; // -> gameplay
   openLobby(): void;
   hostBattle(setup: BattleSetup): void;
   joinBattle(game: number): void; // -> gameplay

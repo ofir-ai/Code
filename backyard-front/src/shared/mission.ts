@@ -12,6 +12,7 @@ import type {
   SupportId,
   UnitType,
   SideId,
+  RivalId,
   UpgradeId,
   Vec2,
   ZoneOwner,
@@ -42,17 +43,17 @@ export interface UnitSpawn {
   vulnerable?: boolean;
   /** Move along a fixed path; see ConvoyDef. */
   convoy?: ConvoyDef;
-  /** Ants and Tan soldiers: stay near the spawn point and defend it. */
+  /** Ants and soldiers of the other armies: stay near the spawn point and defend it. */
   guard?: { radius: number };
-  /** Ants, allies and the Tan army: loop through these points until something is spotted. */
+  /** Ants, allies and the other armies: loop through these points until something is spotted. */
   patrol?: Vec2[];
-  /** Tan army only: advance through these points, fighting whatever is met. */
+  /** Other armies only: advance through these points, fighting whatever is met. */
   march?: Vec2[];
   /** Allies only: go home after this many seconds on the map. */
   leaveAfter?: number;
   /** Ant Queen: her aura ends, and she goes below, once the player owns this zone. */
   auraUntilZone?: string;
-  /** Ants and Tan soldiers: motionless until noise, footsteps, a hit or the script wakes it. */
+  /** Ants and soldiers of the other armies: motionless until noise, footsteps, a hit or the script wakes it. */
   asleep?: boolean;
 }
 
@@ -171,8 +172,8 @@ export interface AntColonyDef {
   sprouts?: { every: number; max: number };
 }
 
-/** The Tan army: what it starts with, what it may use, and who gives its orders. */
-export interface TanDef {
+/** An army against the player: what it starts with, what it may use, and who gives its orders. */
+export interface RivalDef {
   plastic: number;
   power: number;
   /** Default: the same as the player's. */
@@ -199,8 +200,10 @@ export interface CommanderDef {
   size?: number;
   growth?: number;
   maxSize?: number;
-  /** What it likes to train; default is a sensible mix of what is allowed. */
-  mix?: PlayerUnitType[];
+  /** Sends no more than planned and keeps everybody else at home; otherwise most of its army goes along. */
+  measured?: boolean;
+  /** What it likes to train, all alike or with weights; default is a sensible mix of what is allowed. */
+  mix?: PlayerUnitType[] | Partial<Record<PlayerUnitType, number>>;
 }
 
 /** A machine on a fixed path that flattens everything under it. */
@@ -228,7 +231,7 @@ export interface HazardDef {
   escort?: { radius: number; jam: number };
 }
 
-export type SpeakerId = 'command' | 'engineer' | 'scout' | 'field' | 'rival' | 'unknown';
+export type SpeakerId = 'command' | 'engineer' | 'scout' | 'field' | 'rival' | 'blue' | 'red' | 'unknown';
 
 export interface MissionRules {
   buildings: PlayerBuildingType[];
@@ -283,8 +286,8 @@ export type ObjectiveDef = {
   | { kind: 'crush'; count: number }
   /** An escorted machine reaches the end of its path. */
   | { kind: 'drive'; hazard: string }
-  /** The Tan army has no finished Command Post left. */
-  | { kind: 'conquer' }
+  /** This army has no finished Command Post left. Default: the Tan army. */
+  | { kind: 'conquer'; army?: RivalId }
   /** Script-driven: completed by an `completeObjective` action. */
   | { kind: 'script' }
 );
@@ -305,7 +308,7 @@ export type FailDef = { reason: string } & (
 export type TriggerCondition =
   | { kind: 'time'; at: number }
   | { kind: 'objective'; id: string; delay?: number }
-  | { kind: 'zoneEntered'; zone: string; by?: 'player' | 'ally' | 'tan' | 'ants'; tag?: string }
+  | { kind: 'zoneEntered'; zone: string; by?: 'player' | 'ally' | RivalId | 'ants'; tag?: string }
   | { kind: 'zoneOwner'; zone: string; owner: ZoneOwner }
   | { kind: 'destroyed'; tag: string }
   | { kind: 'waveDefeated'; wave: string }
@@ -375,10 +378,10 @@ export type UiEvent =
   | 'trainOrdered';
 
 export interface MissionDef {
-  /** 1..25 in the campaign, above 100 for battles. */
+  /** 1..25 and 31..42 in the campaigns, above 100 for battles, 201 for the Million Battle. */
   id: number;
-  /** Set on everything outside the campaign: against the computer, or against a person. */
-  mode?: 'battle' | 'versus';
+  /** Set on everything outside the campaigns: against the computer, against a person, or the Million Battle. */
+  mode?: 'battle' | 'versus' | 'million';
   title: string;
   /** e.g. "Base building", shown on the mission card. */
   focus: string;
@@ -403,8 +406,14 @@ export interface MissionDef {
     mines?: MineSpawn[];
   };
   zones: ZoneDef[];
-  /** The rival toy army, if it takes part. */
-  tan?: TanDef;
+  /**
+   * The armies against the player that take part. With more than one of them
+   * everybody fights everybody, and whoever loses its last finished Command
+   * Post is out: the rest of its base falls apart and its soldiers leave.
+   */
+  tan?: RivalDef;
+  blue?: RivalDef;
+  red?: RivalDef;
   ants: AntColonyDef;
   objectives: ObjectiveDef[];
   fail: FailDef[];

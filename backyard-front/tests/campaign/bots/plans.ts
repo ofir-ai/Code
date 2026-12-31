@@ -1232,6 +1232,39 @@ export const PLANS: Record<number, Plan> = {
       ],
     }));
   },
+
+  // Million Battle: spend it, then visit one neighbour after the other.
+  201: (p) => {
+    p.workerGoal = 16;
+    p.dozerGoal = 4;
+    p.armyGoal = 100;
+    p.heroes = ['sprue', 'mold', 'dash'];
+    p.mix = { trooper: 3, gunner: 2, rocketeer: 2.4, medic: 1, thumper: 1, tank: 3, halftrack: 1.6, mortar: 0.8 };
+    const home = at(27, 80);
+    p.wishes = [
+      { type: 'barracks', near: at(24, 84), radius: 12, workers: 4 },
+      { type: 'power', workers: 2 },
+      { type: 'gunnest', near: at(21, 72), radius: 6, count: 2 },
+      { type: 'gunnest', near: at(37, 87), radius: 6, count: 2 },
+      { type: 'workshop', radius: 14, workers: 4 },
+      { upgrade: 'locker' },
+      { type: 'barracks', near: at(24, 84), radius: 16, count: 3, workers: 3 },
+      { type: 'workshop', radius: 18, count: 3, workers: 3 },
+      { type: 'bunker', near: at(33, 74), radius: 6 },
+      { type: 'zapper', near: at(28, 74), radius: 7, count: 2 },
+      { upgrade: 'gearworks' },
+      { upgrade: 'annex' },
+    ];
+    return conquest(p, {
+      home,
+      min: 60,
+      stages: () => [
+        { done: () => p.done('tan'), path: [at(24, 60), at(20, 44)], spot: at(19, 19) },
+        { done: () => p.done('blue'), path: [at(50, 90), at(76, 89)], spot: at(105, 89) },
+        { done: () => p.done('red'), path: [at(62, 60), at(78, 40)], spot: at(105, 19) },
+      ],
+    });
+  },
 };
 
 /** How many with this tag still wait to be picked up; the objective list says so. */

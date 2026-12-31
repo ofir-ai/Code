@@ -1,7 +1,7 @@
 import { hypot, sq } from '../shared/dmath';
 import type { SimEvent } from '../shared/events';
 import type { MissionDef } from '../shared/mission';
-import type { BuildingState, EntityId, SideId, SimState, UnitState, UpgradeId } from '../shared/types';
+import { isRival, type BuildingState, type EntityId, type RivalId, type SideId, type SimState, type UnitState, type UpgradeId } from '../shared/types';
 
 interface TagRecord {
   /** Every entity that ever carried the tag. */
@@ -27,7 +27,6 @@ export class Ledger {
   readonly hazardsDone = new Set<string>();
   antsCrushed = 0;
   hqSeen = false;
-  rivalHqSeen = false;
 
   /** Improvements the player paid for, by building. Pre-fitted ones are not in here. */
   private readonly fitted = new Map<EntityId, Set<UpgradeId>>();
@@ -36,6 +35,8 @@ export class Ledger {
   private readonly wavesDefeated = new Set<string>();
   private readonly wavesLaunched = new Set<string>();
   private readonly missionPlaced = new Set<EntityId>();
+  /** Armies that had a Command Post at some time. */
+  private readonly settled = new Set<RivalId>();
   private readonly zoneCentres: Map<string, { x: number; y: number; radius: number }>;
   private readonly deliveries: { resource: string; amount: number; x: number; y: number; tag: string | null }[] = [];
   private knownUnits = -1;
@@ -47,8 +48,7 @@ export class Ledger {
     this.zoneCentres = new Map(mission.zones.map((z) => [z.id, z]));
     for (const b of state.buildings.values()) this.markPlaced(b.id);
     this.indexTags();
-    this.hqSeen = this.countHqs() > 0;
-    this.rivalHqSeen = this.countHqs('tan') > 0;
+    this.watchPosts();
   }
 
   get time(): number {
@@ -121,8 +121,17 @@ export class Ledger {
     }
     if (spawned) this.indexTags();
     this.knownUnits = this.state.units.size;
+    this.watchPosts();
+  }
+
+  private watchPosts(): void {
     if (!this.hqSeen) this.hqSeen = this.countHqs() > 0;
-    if (!this.rivalHqSeen && this.state.rival) this.rivalHqSeen = this.countHqs('tan') > 0;
+    for (const { id } of this.state.rivals) if (!this.settled.has(id) && this.countHqs(id)) this.settled.add(id);
+  }
+
+  /** This army had a Command Post, and has no finished one left. */
+  beaten(army: RivalId): boolean {
+    return this.settled.has(army) && this.countHqs(army, true) === 0;
   }
 
   private markDead(tag: string, id: EntityId): void {
@@ -137,7 +146,7 @@ export class Ledger {
       const tag = this.state.units.get(e.worker)?.tag;
       if (tag) this.crumbs.set(tag, (this.crumbs.get(tag) ?? 0) + e.amount);
     }
-    if ((depot && (depot.faction === 'ants' || depot.faction === 'tan')) || e.faction === 'tan' || e.resource === 'food') return;
+    if ((depot && (depot.faction === 'ants' || isRival(depot.faction))) || isRival(e.faction) || e.resource === 'food') return;
     this.deliveries.push({ resource: e.resource, amount: e.amount, x: depot?.x ?? e.x, y: depot?.y ?? e.y, tag: depot?.tag ?? null });
   }
 

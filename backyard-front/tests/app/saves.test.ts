@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AUTOSAVE, Playback, capture, createSaveStore, missionOf } from '../../src/app/saves';
 import { createSession } from '../../src/app/session';
+import { readSetup } from '../../src/campaign/battles';
 import { createBattleStore } from '../../src/campaign/battles/store';
 import { MISSIONS } from '../../src/campaign/missions';
 import type { KeyValueStorage } from '../../src/campaign/progress';
@@ -28,7 +29,7 @@ const view = { x: 12, y: 34, span: 22, groups: [[], [3, 4], []] };
 /** Lets a bot play for a while, then saves through the store and plays the result back. */
 function roundTrip(play: SaveInfo['play'], minutes: number, difficulty: 'easy' | 'normal' | 'hard' = 'normal') {
   const session = createSession(missionOf(play)!, { seed: 77, difficulty });
-  const bot = play.kind === 'campaign' ? createBot(session) : null;
+  const bot = play.kind === 'battle' ? null : createBot(session);
   const act = (k: number) => {
     if (bot) bot.update();
     else if (k % 40 === 0) {
@@ -66,6 +67,7 @@ describe('saved games', () => {
     ['mission 22, with mines and a column', { kind: 'campaign', mission: 22 }, 4, 'normal'],
     ['mission 24, with the vacuum', { kind: 'campaign', mission: 24 }, 3, 'normal'],
     ['a battle', { kind: 'battle', setup: { field: 'croquet', level: 'normal', stock: 'rich', ants: 'many' } }, 4, 'normal'],
+    ['the Million Battle', { kind: 'million' }, 4, 'hard'],
   ];
   it.each(cases)('bring back %s exactly', (_name, play, minutes, difficulty) => {
     const { session, game, back } = roundTrip(play, minutes, difficulty);
@@ -171,5 +173,19 @@ describe('battle records', () => {
     const c = createBattleStore(storage);
     expect(c.last.field).toBe('croquet');
     expect(c.best('kitchen', 'hard')).toBeNull();
+  });
+
+  it('have a place for the Million Battle, on every difficulty', () => {
+    const storage = new FakeStorage();
+    const a = createBattleStore(storage);
+    const before = a.last;
+    expect(a.recordVictory({ field: 'million', level: 'normal' }, 900)).toBe(true);
+    expect(a.recordVictory({ field: 'million', level: 'easy' }, 950)).toBe(true);
+    expect(a.recordVictory({ field: 'million', level: 'normal' }, 901)).toBe(false);
+    const b = createBattleStore(storage);
+    expect((['easy', 'normal', 'hard'] as const).map((level) => b.best('million', level))).toEqual([950, 900, null]);
+    // It is not one of the fields of the battle menu.
+    expect(b.last).toEqual(before);
+    expect(readSetup({ field: 'million' }).field).toBe('croquet');
   });
 });

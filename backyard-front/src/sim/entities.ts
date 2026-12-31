@@ -2,7 +2,7 @@ import { hypot } from '../shared/dmath';
 import type { BuildingDef, UnitDef, WeaponDef } from '../shared/catalog';
 import type { ShotKind } from '../shared/events';
 import type { ConvoyDef } from '../shared/mission';
-import type { BuildingState, EntityId, Faction, MineState, NodeState, OrderView, PadState, SideId, UnitState, Vec2 } from '../shared/types';
+import { RIVALS, isRival, type BuildingState, type EntityId, type Faction, type MineState, type NodeState, type OrderView, type PadState, type SideId, type UnitState, type Vec2 } from '../shared/types';
 import type { Profile } from './nav';
 
 /** Internal side of the public state objects. The extra fields never leave src/sim. */
@@ -135,10 +135,8 @@ export interface SimUnit extends UnitState {
   anchorY: number;
   /** Group order this unit last completed. */
   batch: number;
-  /** Seen by the player's side right now; for that side itself: seen by whoever is against it. */
-  spotted: boolean;
-  /** The same through the eyes of the Tan army. */
-  spottedByTan: boolean;
+  /** Armies that have it in sight right now, one bit each; see eyesOf. */
+  spotted: number;
   scanTick: number;
   healTarget: EntityId;
   /** Tick until which sticky feet slow it down. */
@@ -177,9 +175,9 @@ export interface SimUnit extends UnitState {
   leaveTick: number;
   homeX: number;
   homeY: number;
-  /** Points an allied or Tan unit walks between. */
+  /** Points an allied unit, or one of another army, walks between. */
   beat: Vec2[];
-  /** Tan soldiers with a post or orders of their own; the commander leaves them alone. */
+  /** Soldiers of another army with a post or orders of their own; the commander leaves them alone. */
   posted: boolean;
   /** Close to a leader of its own army: hits harder. */
   rallied: boolean;
@@ -246,6 +244,8 @@ export interface SimPad extends PadState {
 
 export interface SimMine extends MineState {
   armTick: number;
+  /** Armies that have found it, one bit each. */
+  found: number;
 }
 
 export const weaponOf = (a: Target): WeaponDef | null => (a.kind === 'unit' ? a.def.weapon : a.weapon);
@@ -259,17 +259,20 @@ export const isUp = (u: SimUnit): boolean => !u.asleep && u.fallen <= 0;
 export const isAntSide = (f: Faction): boolean => f === 'ants';
 export const isPlayerSide = (f: Faction): boolean => f === 'player' || f === 'ally';
 /** Which army something belongs to; null for ants and neutrals. */
-export const sideOf = (f: Faction): SideId | null => (f === 'player' || f === 'ally' ? 'player' : f === 'tan' ? 'tan' : null);
-/** Toys that fight: ours, our friends', or the rival army's. */
-export const isToySide = (f: Faction): boolean => f === 'player' || f === 'ally' || f === 'tan';
-/** Under direct command of one of the two armies. */
-export const isArmy = (f: Faction): boolean => f === 'player' || f === 'tan';
+export const sideOf = (f: Faction): SideId | null => (f === 'ants' || f === 'neutral' ? null : f === 'ally' ? 'player' : f);
+/** Toys that fight: ours, our friends', or another army's. */
+export const isToySide = (f: Faction): boolean => sideOf(f) !== null;
+/** Under direct command of one of the armies. */
+export const isArmy = (f: Faction): f is SideId => f === 'player' || isRival(f);
+/** The bit that stands for an army in `spotted` and `found`. Whoever has no army looks through the player's eyes. */
+const EYES = Object.fromEntries(RIVALS.map((r, i) => [r, 2 << i])) as Partial<Record<Faction, number>>;
+export const eyesOf = (f: Faction): number => EYES[f] ?? 1;
 export const sameSide = (a: { faction: Faction }, b: { faction: Faction }): boolean => {
   const s = sideOf(a.faction);
   return s !== null && s === sideOf(b.faction);
 };
-/** Who gets out of whose way: the ants, the Tan army, everybody else. */
-export const camp = (f: Faction): number => (f === 'ants' ? 1 : f === 'tan' ? 2 : 0);
+/** Who gets out of whose way: the ants, each of the other armies, and everybody else. */
+export const camp = (f: Faction): Faction => (f === 'ally' || f === 'neutral' ? 'player' : f);
 
 /** Distance from a point to the outline of a target (0 inside). */
 export function edgeDistance(x: number, y: number, t: Target): number {

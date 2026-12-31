@@ -18,14 +18,15 @@ export interface Vec2 {
   y: number;
 }
 
-/**
- * 'ally' units are friendly but not under player control (convoys, relief).
- * 'tan' is the rival toy army: a full side with its own base and economy.
- */
-export type Faction = 'player' | 'ally' | 'tan' | 'ants' | 'neutral';
-/** The two armies that own bases, spend plastic and give commands. */
-export type SideId = 'player' | 'tan';
+/** The toy armies against the player. Each is a full side with its own base, economy and orders. */
+export const RIVALS = ['tan', 'blue', 'red'] as const;
+export type RivalId = (typeof RIVALS)[number];
+/** 'ally' units are friendly but not under player control (convoys, relief). */
+export type Faction = 'player' | 'ally' | RivalId | 'ants' | 'neutral';
+/** The armies that own bases, spend plastic and give commands. */
+export type SideId = 'player' | RivalId;
 export type ZoneOwner = SideId | 'ants' | 'neutral';
+export const isRival = (f: string): f is RivalId => (RIVALS as readonly string[]).includes(f);
 
 export type PlayerUnitType =
   | 'worker'
@@ -268,7 +269,7 @@ export interface MineState {
   y: number;
   /** A moment after it was laid. */
   armed: boolean;
-  /** Found by the other army. Its own side always knows. */
+  /** The player has found it; one of the player's own: some other army has. Its own side always knows. */
   known: boolean;
 }
 
@@ -327,7 +328,7 @@ export interface ZoneState {
   owner: ZoneOwner;
   /**
    * Capture meter, -1 (fully the enemy's) .. 0 (neutral) .. +1 (fully player).
-   * The enemy is the Tan army where there is one, and the ants everywhere else.
+   * The enemy is another army where there is one, and the ants everywhere else.
    */
   control: number;
   contested: boolean;
@@ -373,6 +374,19 @@ export interface SideView {
   readonly fog: Uint8Array;
 }
 
+/** How an army left the field: after how many seconds, and whose last shot it was. */
+export interface Knockout {
+  readonly time: number;
+  readonly by: SideId | null;
+}
+
+/** One of the armies against the player. */
+export interface RivalView extends SideView {
+  readonly id: RivalId;
+  /** Set once it has lost its last Command Post. Only where several of them take part. */
+  readonly out: Knockout | null;
+}
+
 export const FOG_HIDDEN = 0;
 export const FOG_EXPLORED = 1;
 export const FOG_VISIBLE = 2;
@@ -405,6 +419,6 @@ export interface SimState {
   /** 1 on tiles the mower has been over. */
   readonly mown: Uint8Array;
   readonly mownVersion: number;
-  /** The Tan army's side of things, where there is one. For result screens and tests, not for the HUD. */
-  readonly rival: SideView | null;
+  /** The other armies' side of things, if there are any. For result screens and tests, not for the HUD. */
+  readonly rivals: readonly RivalView[];
 }

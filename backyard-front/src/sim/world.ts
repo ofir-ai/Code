@@ -6,19 +6,24 @@ import { Rng } from '../shared/rng';
 import { SURFACES, rasterizeMap, type TerrainGrid } from '../shared/terrain';
 import {
   FOG_VISIBLE,
+  RIVALS,
   TICK_RATE,
+  isRival,
   type AmbientState,
   type BuildingType,
   type DigState,
   type EntityId,
   type MineState,
   type Faction,
+  type Knockout,
   type MissionStats,
   type NodeState,
   type PadState,
   type PlayerBuildingType,
   type PlayerEconomy,
   type PlayerUnitType,
+  type RivalId,
+  type RivalView,
   type SideId,
   type SideView,
   type SupportId,
@@ -29,7 +34,7 @@ import {
   type BuildingState,
   type ZoneState,
 } from '../shared/types';
-import { isPlayerSide, sideOf, type AntBrain, type Order, type Projectile, type SimBuilding, type SimMine, type SimNode, type SimPad, type SimUnit, type Target } from './entities';
+import { eyesOf, isArmy, isPlayerSide, sideOf, type AntBrain, type Order, type Projectile, type SimBuilding, type SimMine, type SimNode, type SimPad, type SimUnit, type Target } from './entities';
 import { createHazard, type SimHazard } from './hazards';
 import { isDark } from './light';
 import { ANT_LARGE, ANT_SMALL, LARGE, Nav, SMALL, type Profile } from './nav';
@@ -60,7 +65,7 @@ export interface MutableState {
   ambient: AmbientState;
   readonly mown: Uint8Array;
   mownVersion: number;
-  readonly rival: SideView | null;
+  readonly rivals: readonly RivalView[];
 }
 
 /** One toy army: its books, what it sees and what it may use. */
@@ -75,6 +80,8 @@ export interface Side extends SideView {
   readonly units: readonly PlayerUnitType[];
   readonly upgrades: readonly UpgradeId[];
   readonly calls: readonly SupportId[];
+  /** Set once it has lost its last Command Post in a war between several armies; see postLost. */
+  out: Knockout | null;
 }
 
 /** All mutable game data plus the few operations every system shares. */
@@ -98,9 +105,13 @@ export class World {
   projectiles: Projectile[] = [];
   reveals: { x: number; y: number; radius: number; until: number; light?: boolean; side: SideId }[] = [];
   readonly player: Side;
-  /** The rival army, in missions that have one. */
-  readonly tan: Side | null;
+  /** The armies against the player, in the order of RIVALS. */
+  readonly rivals: readonly (Side & RivalView)[];
+  /** The player first. */
   readonly sides: readonly Side[];
+  private readonly armies: Partial<Record<SideId, Side>>;
+  /** Armies that are out and fall apart, from their last Command Post outwards. */
+  readonly ruins: { side: RivalId; x: number; y: number; since: number }[] = [];
   /** Lamps that stand on the map. */
   readonly lamps: readonly { x: number; y: number }[];
   /** Solid earth around: nobody sees or shoots through it. */
@@ -111,7 +122,7 @@ export class World {
   deliveries: { support: SupportId; x: number; y: number; tick: number; side: SideId }[] = [];
   readonly antHp: number;
   readonly antDamage: number;
-  readonly tanDamage: number;
+  readonly rivalDamage: number;
   private events: SimEvent[] = [];
   private nextId = 1;
   private readonly cols: number;
@@ -133,7 +144,7 @@ export class World {
     this.difficulty = options.difficulty;
     this.antHp = options.difficulty === 'easy' ? 0.8 : options.difficulty === 'hard' ? 1.15 : 1;
     this.antDamage = options.difficulty === 'easy' ? 0.7 : options.difficulty === 'hard' ? 1.2 : 1;
-    this.tanDamage = options.difficulty === 'easy' ? 0.8 : options.difficulty === 'hard' ? 1.1 : 1;
+    this.rivalDamage = options.difficulty === 'easy' ? 0.8 : options.difficulty === 'hard' ? 1.1 : 1;
     this.terrain = rasterizeMap(mission.map);
     this.nav = new Nav(this.terrain);
     this.walled = this.terrain.surface.includes(TERRAIN_EARTH);
@@ -142,10 +153,14 @@ export class World {
     this.cols = Math.ceil(this.terrain.width / CELL);
     this.rows = Math.ceil(this.terrain.height / CELL);
     for (let i = 0; i < this.cols * this.rows; i++) this.cells.push([]);
-    const { rules, start, tan } = mission;
+    const { rules, start } = mission;
     this.player = this.createSide('player', start.plastic, start.power, rules);
-    this.tan = tan ? this.createSide('tan', tan.plastic, tan.power, { ...rules, ...tan.rules }) : null;
-    this.sides = this.tan ? [this.player, this.tan] : [this.player];
+    this.rivals = RIVALS.flatMap((id) => {
+      const def = mission[id];
+      return def ? [this.createSide(id, def.plastic, def.power, { ...rules, ...def.rules })] : [];
+    });
+    this.sides = [this.player, ...this.rivals];
+    this.armies = Object.fromEntries(this.sides.map((s) => [s.id, s]));
     const { player } = this;
     this.state = {
       tick: 0,
@@ -165,7 +180,7 @@ export class World {
       get fogVersion() {
         return player.fogVersion;
       },
-      rival: this.tan,
+      rivals: this.rivals,
       waterLevel: -Infinity,
       hazards: (mission.hazards ?? []).map(createHazard),
       ambient: { lighting: mission.rules.lighting, seconds: 0, vision: mission.rules.visionScale ?? 1 },
@@ -174,7 +189,7 @@ export class World {
     };
   }
 
-  private createSide(id: SideId, plastic: number, power: number, rules: Pick<MissionDef['rules'], 'buildings' | 'units' | 'upgrades' | 'support' | 'unitCap'>): Side {
+  private createSide<T extends SideId>(id: T, plastic: number, power: number, rules: Pick<MissionDef['rules'], 'buildings' | 'units' | 'upgrades' | 'support' | 'unitCap'>): Side & { id: T } {
     return {
       id,
       economy: { plastic, power, plasticDelivered: 0, powerDelivered: 0, powerRate: 0, unitCount: 0, unitCap: rules.unitCap },
@@ -186,13 +201,14 @@ export class World {
       units: rules.units,
       upgrades: rules.upgrades ?? [],
       calls: rules.support ?? [],
+      out: null,
     };
   }
 
   /** The army this faction belongs to; null for ants and neutrals. */
   side(f: Faction): Side | null {
-    const s = sideOf(f);
-    return s === 'player' ? this.player : s === 'tan' ? this.tan : null;
+    const id = sideOf(f);
+    return (id && this.armies[id]) ?? null;
   }
 
   get tick(): number {
@@ -339,7 +355,7 @@ export class World {
       vx: 0, vy: 0, moving: false, goalX: x, goalY: y, goalField: -1, goalKind: 0, goalId: 0, speedScale: 1, ownPath: false,
       wpX: x, wpY: y, wpFinal: false, wpTick: 0, pathDist: 0, pathState: 'ok', breach: 0,
       checkX: x, checkY: y, checkTick: 0, stuck: 0, ghostUntil: -1, ejectX: 0, ejectY: 0, ejecting: false, lookAt: NaN, anchored: false,
-      cooldown: 0, attacker: 0, attackerTick: -9999, engaged: false, anchorX: x, anchorY: y, batch: 0, spotted: false, spottedByTan: false, scanTick: 0, healTarget: 0,
+      cooldown: 0, attacker: 0, attackerTick: -9999, engaged: false, anchorX: x, anchorY: y, batch: 0, spotted: 0, scanTick: 0, healTarget: 0,
       slowUntil: 0, windupStart: -1, deflectTick: -99, fallingBack: false, refill: 0, wakeTick: -1, wakeBy: 0, risesLeft: def.rises?.times ?? 0, riseTick: 0, aura: def.aura ? { zone: null } : null, leaveTick: 0, homeX: x, homeY: y, beat: [], posted: false, rallied: false,
       cargoAcc: 0, slotNode: 0, slot: -1, lastNode: 0, lastResource: null, lastNodeX: x, lastNodeY: y, workTimer: 0, spotX: 0, spotY: 0, spotFor: 0, depotId: 0,
       convoy: null, ant: null,
@@ -348,8 +364,7 @@ export class World {
     this.units.set(id, u);
     this.unitList.push(u);
     const k = this.nav.tileAt(x, y);
-    u.spotted = this.player.fog[k] === FOG_VISIBLE;
-    u.spottedByTan = this.tan?.fog[k] === FOG_VISIBLE;
+    for (const s of this.sides) if (s.fog[k] === FOG_VISIBLE) u.spotted |= eyesOf(s.id);
     this.emit({ type: 'unitSpawned', id, unit: type, faction, source });
     return u;
   }
@@ -380,7 +395,7 @@ export class World {
           if (s.patrol) u.beat = s.patrol;
           if (s.leaveAfter) u.leaveTick = this.tick + seconds(s.leaveAfter);
         }
-        if (faction === 'tan') {
+        if (isRival(faction)) {
           if (s.patrol) u.beat = [{ x: s.x, y: s.y }, ...s.patrol];
           if (s.march) u.orders = s.march.map((p) => ({ kind: 'attackMove', x: p.x, y: p.y, shared: -1 }));
           u.posted = !!(s.patrol || s.march || s.guard || s.tag);
@@ -514,7 +529,7 @@ export class World {
     u.dead = true;
     u.hp = 0;
     this.anyDead = true;
-    if (u.faction === 'player' || u.faction === 'tan') this.side(u.faction)!.stats.unitsLost++;
+    if (isArmy(u.faction)) this.side(u.faction)!.stats.unitsLost++;
     if (u.faction === 'ants') for (const s of this.sides) s.stats.antsKilled++;
     this.emit({ type: 'unitDied', id: u.id, unit: u.type, faction: u.faction, x: u.x, y: u.y, facing: u.facing, tag: u.tag });
     if (u.ant?.group) u.ant.group.alive--;
@@ -562,6 +577,26 @@ export class World {
     }
     this.nav.release(b.tiles, this.terrain);
     this.emit({ type: 'buildingDestroyed', id: b.id, building: b.type, faction: b.faction, x: b.x, y: b.y, size: b.size, tag: b.tag });
+    if (b.type === 'hq' && b.complete) this.postLost(b);
+  }
+
+  /** In a war between several armies, one without a Command Post is out. The player's own case is for the mission to judge. */
+  private postLost(last: SimBuilding): void {
+    const army = last.faction;
+    const side = this.side(army);
+    if (!isRival(army) || !side || side.out || this.rivals.length < 2) return;
+    if (this.buildingList.some((b) => b.type === 'hq' && b.complete && !b.dead && b.faction === army)) return;
+    const shooter = this.units.get(last.attacker) ?? this.buildings.get(last.attacker);
+    const by = shooter ? sideOf(shooter.faction) : null;
+    side.out = { time: this.state.time, by };
+    this.ruins.push({ side: army, x: last.x, y: last.y, since: this.tick });
+    this.emit({ type: 'armyOut', army, by, x: last.x, y: last.y });
+    for (const z of this.zones.values()) {
+      if (z.owner !== army) continue;
+      z.owner = 'neutral';
+      z.control = 0;
+      this.emit({ type: 'zoneCaptured', zone: z.id, owner: 'neutral' });
+    }
   }
 
   dismantle(b: SimBuilding): void {

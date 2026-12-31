@@ -1,4 +1,5 @@
 import { battleMission, readSetup } from '../campaign/battles';
+import { millionBattle } from '../campaign/battles/million';
 import { MISSIONS } from '../campaign/missions';
 import { browserStorage, type KeyValueStorage } from '../campaign/progress';
 import { noteSightings } from '../present/sightings';
@@ -16,6 +17,7 @@ export const AUTOSAVE = 'auto';
 export function missionOf(play: Play): MissionDef | null {
   if (play.kind === 'campaign') return MISSIONS.find((m) => m.id === play.mission) ?? null;
   if (play.kind === 'battle') return battleMission(play.setup);
+  if (play.kind === 'million') return millionBattle;
   return battleMission(play.setup, 'person', play.seat);
 }
 
@@ -81,6 +83,7 @@ function readPlay(raw: unknown): SaveInfo['play'] | null {
   if (!isObject(raw)) return null;
   if (raw.kind === 'campaign' && isNumber(raw.mission) && MISSIONS.some((m) => m.id === raw.mission)) return { kind: 'campaign', mission: raw.mission };
   if (raw.kind === 'battle') return { kind: 'battle', setup: readSetup(raw.setup) };
+  if (raw.kind === 'million') return { kind: 'million' };
   return null;
 }
 

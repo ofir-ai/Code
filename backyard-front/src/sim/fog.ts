@@ -1,7 +1,7 @@
 import { sq } from '../shared/dmath';
 import { FOG_EXPLORED, FOG_HIDDEN, FOG_VISIBLE } from '../shared/types';
 import { foes } from './combat';
-import { sideOf, type SimUnit } from './entities';
+import { eyesOf, sideOf, type SimUnit } from './entities';
 import { seconds, TERRAIN_EARTH, type Side, type World } from './world';
 
 const SPOT_CONCEALED = 4;
@@ -99,7 +99,6 @@ export class Fog {
 
 /** Tall grass hides units until an enemy comes close or they open fire. */
 export function updateSpotted(w: World): void {
-  const { player, tan } = w;
   for (const u of w.unitList) {
     if (u.dead) continue;
     const k = w.nav.tileAt(u.x, u.y);
@@ -115,9 +114,9 @@ export function updateSpotted(w: World): void {
       }
     }
     u.concealed = hidden;
-    const side = sideOf(u.faction);
     // Nobody loses sight of their own; neutrals count as the player's.
-    u.spotted = !hidden && (side === 'player' || u.faction === 'neutral' || player.fog[k] === FOG_VISIBLE);
-    if (tan) u.spottedByTan = !hidden && (side === 'tan' || tan.fog[k] === FOG_VISIBLE);
+    const own = u.faction === 'neutral' ? 'player' : sideOf(u.faction);
+    u.spotted = 0;
+    if (!hidden) for (const s of w.sides) if (own === s.id || s.fog[k] === FOG_VISIBLE) u.spotted |= eyesOf(s.id);
   }
 }

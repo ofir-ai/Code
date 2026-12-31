@@ -42,7 +42,7 @@ export function stillSession(mission: Pick<MissionDef, 'map'> & Partial<Pick<Mis
     tick: 0, time: 0,
     units: new Map(units.map((u) => [u.id, u])),
     buildings: new Map(buildings.map((b) => [b.id, b])),
-    nodes: new Map(), zones: new Map(), mines: new Map(), rival: null,
+    nodes: new Map(), zones: new Map(), mines: new Map(), rivals: [],
     economy: { plastic: 0, power: 0, plasticDelivered: 0, powerDelivered: 0, powerRate: 0, unitCount: 0, unitCap: 0 },
     stats: { unitsTrained: 0, unitsLost: 0, antsKilled: 0, buildingsBuilt: 0, buildingsLost: 0 },
     waves: [], pads: new Map(), digs: [], support: { airmail: 0, flare: 0 }, fog: new Uint8Array(terrain.width * terrain.height).fill(FOG_VISIBLE), fogVersion: 1, waterLevel: -Infinity,

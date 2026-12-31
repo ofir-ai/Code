@@ -333,8 +333,8 @@ async function part3() {
     window.__bf.startMission(20);
   });
   await page.waitForSelector('[data-hud="minimap"]'); await h.frames(5);
-  // A purse that affords everything, and one of each.
-  await h.state((s) => { s.state.economy.plastic = 9000; s.state.economy.power = 9000; });
+  // A purse that affords everything, in the longest numbers there are, and one of each.
+  await h.state((s) => { s.state.economy.plastic = 1e6; s.state.economy.power = 1e6; });
   const act = (code) => page.evaluate(`(() => { const v = window.__bf.view, a = v.actions, s = window.__bf.session.state; const own = (k) => [...s[k].values()].filter((e) => e.faction === 'player'); ${code} })()`);
   const states = [
     ['nothing', `a.cancelMode(); a.select([]);`],
@@ -394,7 +394,15 @@ async function part4() {
     const b = window.__bf;
     for (let i = 1; i <= 42; i++) if (b.progress.isUnlocked(i)) b.progress.recordVictory(i, { time: 200, par: 300, unitsLost: 0 });
     const objectives = [{ id: 'a', text: 'Hold the crossing until the column is through', status: 'active', optional: false, markers: [] }];
-    const r = { mission: b.mission(9), reason: 'The Command Post fell.', time: 300, stats: { antsKilled: 120, unitsTrained: 20, unitsLost: 9, buildingsBuilt: 8, buildingsLost: 2 }, rival: null, objectives };
+    const r = { mission: b.mission(9), reason: 'The Command Post fell.', time: 300, stats: { antsKilled: 120, unitsTrained: 20, unitsLost: 9, buildingsBuilt: 8, buildingsLost: 2 }, left: { plastic: 340, power: 60 }, rivals: [], objectives };
+    // The Million Battle, with the most that its sheets can have to say: a best time, a saved game, an ant or two.
+    b.progress.updateSettings({ fullscreen: false }); // the test changes the size of the window
+    b.startMillion(1);
+    const { mission: yard, runtime } = b.session;
+    b.saveGame('yard');
+    b.leave();
+    b.battles.recordVictory({ field: 'million', level: 'normal' }, 1412);
+    const million = { ...r, mission: yard, reason: yard.fail[0].reason, time: 1412, stats: { ...r.stats, antsKilled: 14 }, left: { plastic: 962350.4, power: 981120 }, rivals: ['tan', 'blue', 'red'].map((army, i) => ({ army, stats: r.stats, out: i < 2 ? { time: 512 + i * 300, by: i ? 'red' : 'player' } : null })) };
     const menu = (action) => () => { b.screens.showMainMenu(); document.querySelector(`[data-action="${action}"]`).click(); };
     window.__menus = {
       'main menu': () => b.screens.showMainMenu(),
@@ -407,6 +415,10 @@ async function part4() {
       pause: () => b.screens.showPause(b.mission(9), objectives),
       victory: () => b.screens.showResult({ ...r, outcome: 'victory', medals: 2, unlocked: 10, newBest: true }),
       defeat: () => b.screens.showResult({ ...r, outcome: 'defeat', medals: 0, unlocked: null, newBest: false }),
+      'Million Battle, briefing': menu('million'),
+      'Million Battle, pause': () => b.screens.showPause(yard, runtime.objectives),
+      'Million Battle, won': () => b.screens.showResult({ ...million, outcome: 'victory', medals: 0, unlocked: null, newBest: true }),
+      'Million Battle, lost': () => b.screens.showResult({ ...million, outcome: 'defeat', medals: 0, unlocked: null, newBest: false }),
       notice: () => b.screens.showNotice('Connection lost', 'The battle cannot go on: the connection to the server broke off.'),
     };
   });

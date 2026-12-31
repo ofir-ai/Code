@@ -1,11 +1,11 @@
 import type * as THREE from 'three';
-import { BUILDING_DEFS, SPEAKERS, SUPPORT_DEFS, UNIT_DEFS, UPGRADE_DEFS, type Cost } from '../../shared/catalog';
+import { ARMIES, BUILDING_DEFS, SPEAKERS, SUPPORT_DEFS, UNIT_DEFS, UPGRADE_DEFS, amount, type Cost } from '../../shared/catalog';
 import type { GameEvent } from '../../shared/events';
 import type { GameSession, ObjectiveView, UiEvent } from '../../shared/mission';
 import { device, onDeviceChange } from '../../shared/device';
 import type { Settings } from '../../shared/save';
 import { say } from '../../shared/touch-text';
-import type { UpcomingWave } from '../../shared/types';
+import { RIVALS, isRival, type RivalId, type UpcomingWave, type ZoneState } from '../../shared/types';
 import type { EntityView } from '../gfx/entities';
 import type { Actions, TargetOrder } from '../input/actions';
 import type { CameraRig } from '../input/camera';
@@ -215,7 +215,7 @@ export class Hud {
 
   constructor(host: HTMLElement, private readonly ctx: HudContext) {
     this.studio = new IconStudio(ctx.renderer, ctx.environment);
-    const icon = (k: IconKey, tan?: boolean) => this.studio.get(k, tan);
+    const icon = (k: IconKey, army?: RivalId) => this.studio.get(k, army);
     const { root } = this;
 
     // Labels in the world sit below every panel.
@@ -737,9 +737,11 @@ export class Hud {
         minimap.ping(e.x, e.y, '#ff9a42', 5);
         break;
       case 'mineFound':
-        if (e.faction !== 'player') this.alert('Mine found', 'warning', e.x, e.y, 4);
+        if (e.by === 'player') this.alert('Mine found', 'warning', e.x, e.y, 4);
         break;
       case 'mineBlown':
+        // What two other armies do to each other is their business.
+        if (e.faction !== 'player' && isRival(e.by)) break;
         if (e.faction !== 'player') this.alert('Mines! Send a Sweeper ahead.', 'warning', e.x, e.y, 6);
         else this.alert('One of our mines went off', 'info', e.x, e.y, 5);
         minimap.ping(e.x, e.y, '#ff9a42', 5);
@@ -782,6 +784,10 @@ export class Hud {
       case 'buildingDestroyed':
         if (e.faction === 'player') minimap.ping(e.x, e.y, '#ff5b42', 5);
         break;
+      case 'armyOut':
+        this.alert(`${ARMIES[e.army].name} army knocked out${e.by && e.by !== 'player' ? ` by ${ARMIES[e.by].name}` : ''}`, 'info', e.x, e.y, 9);
+        minimap.ping(e.x, e.y, '#ffffff', 8);
+        break;
       case 'message':
         this.message(e.speaker, e.text, e.tone);
         break;
@@ -800,7 +806,7 @@ export class Hud {
   private message(speaker: string, text: string, tone: string): void {
     const name = (SPEAKERS as Record<string, string>)[speaker] ?? speaker;
     const stranger = name === SPEAKERS.unknown;
-    const face = stranger ? '<span class="h-nobody" aria-hidden="true">?</span>' : `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper', name === SPEAKERS.rival)}" alt="">`;
+    const face = stranger ? '<span class="h-nobody" aria-hidden="true">?</span>' : `<img src="${this.studio.get(SPEAKER_ICON[name] ?? 'u:trooper', RIVALS.find((r) => ARMIES[r].leader === name))}" alt="">`;
     const node = el('div', `h-msg ${tone}${stranger ? ' stranger' : ''}`, `${face}<div><b></b><p></p></div>`);
     setText(node.querySelector('b')!, name);
     setText(node.querySelector('p')!, say(text));
@@ -975,7 +981,7 @@ export class Hud {
       // Totals count up over about a third of a second.
       const step = Math.max(1, Math.abs(goal - r.shown) * dt * 9);
       r.shown = Math.abs(goal - r.shown) <= step ? goal : r.shown + Math.sign(goal - r.shown) * step;
-      setText(r.value, `${Math.round(r.shown)}`);
+      setText(r.value, amount(Math.round(r.shown)));
       setAttr(r.node, 'data-value', `${goal}`);
     }
     setText(this.rate, e.powerRate > 0 ? `+${Math.round(e.powerRate)}/min` : '');
@@ -1192,9 +1198,20 @@ export class Hud {
       if (!on) continue;
       setStyle(n, 'transform', `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`);
       setAttr(n, 'data-owner', z.capturable ? z.owner : 'goal');
-      const pct = Math.round(Math.abs(z.control) * 100);
-      setText(n.querySelector('small')!, !z.capturable ? '' : z.contested ? 'Contested' : z.owner === 'player' && pct >= 100 ? 'Held' : pct > 0 && pct < 100 ? `${z.control > 0 ? 'Capturing' : this.ctx.session.state.rival ? 'Tan' : 'Ants'} ${pct}%` : z.owner === 'ants' ? 'Held by ants' : z.owner === 'tan' ? 'Held by Tan' : z.owner === 'player' ? 'Held' : 'Neutral');
+      setText(n.querySelector('small')!, z.capturable ? this.standing(z) : '');
     }
+  }
+
+  /** Who holds a place, or is about to. */
+  private standing(z: ZoneState): string {
+    if (z.contested) return 'Contested';
+    const pct = Math.round(Math.abs(z.control) * 100);
+    if (pct > 0 && pct < 100) {
+      const { rivals } = this.ctx.session.state;
+      const theirs = isRival(z.owner) ? ARMIES[z.owner].name : rivals.length > 1 ? 'Enemy' : rivals.length ? ARMIES[rivals[0].id].name : 'Ants';
+      return `${z.control > 0 ? 'Capturing' : theirs} ${pct}%`;
+    }
+    return z.owner === 'player' ? 'Held' : z.owner === 'ants' ? 'Held by ants' : isRival(z.owner) ? `Held by ${ARMIES[z.owner].name}` : 'Neutral';
   }
 
   dispose(): void {

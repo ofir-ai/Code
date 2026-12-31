@@ -1,5 +1,5 @@
-import { BUILDING_DEFS, MAX_QUEUE, NODE_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName, buildingWeapon, unitName, type WeaponDef } from '../../shared/catalog';
-import type { BuildingState, NodeState, UnitActivity, UnitState, UnitType } from '../../shared/types';
+import { ARMIES, BUILDING_DEFS, MAX_QUEUE, NODE_DEFS, UNIT_DEFS, UPGRADE_DEFS, buildingName, buildingWeapon, unitName, type WeaponDef } from '../../shared/catalog';
+import { isRival, type BuildingState, type Faction, type NodeState, type RivalId, type UnitActivity, type UnitState, type UnitType } from '../../shared/types';
 import { say } from '../../shared/touch-text';
 import { isEnemy } from '../input/selection';
 import { el, escapeHtml, setClass, setStyle, setText } from './dom';
@@ -16,13 +16,17 @@ const CARGO = { plastic: 'plastic', power: 'power', food: 'crumbs' } as const;
 /** What a weapon can hit, when it is not simply the ground. */
 const REACH: Record<NonNullable<WeaponDef['targets']>, string | null> = { ground: null, air: 'Air only', both: 'Ground, air' };
 
+const armyOf = (f: Faction): RivalId | undefined => (isRival(f) ? f : undefined);
+/** 'Tan army. ' in front of what is said about their things. */
+const whose = (f: Faction): string => (isRival(f) ? `${ARMIES[f].name} army. ` : '');
+
 /** Middle panel: one entity in detail, or a mixed group by type. */
 export class SelectionPanel {
   readonly root = el('section', 'h-part h-pick');
   private signature = '';
   private readonly refs = new Map<string, HTMLElement>();
 
-  constructor(private readonly ctx: HudContext, private readonly icon: (k: IconKey, tan?: boolean) => string) {
+  constructor(private readonly ctx: HudContext, private readonly icon: (k: IconKey, army?: RivalId) => string) {
     this.root.setAttribute('aria-label', 'Selection');
     this.root.addEventListener('click', (e) => this.click(e));
   }
@@ -81,8 +85,8 @@ export class SelectionPanel {
     }
   }
 
-  private head(icon: IconKey, name: string, role: string, extra = '', tan = false): string {
-    return `<button class="h-portrait" data-focus tabindex="-1" aria-label="Centre on ${escapeHtml(name)}"><img src="${this.icon(icon, tan)}" alt=""></button>
+  private head(icon: IconKey, name: string, role: string, extra = '', army?: RivalId): string {
+    return `<button class="h-portrait" data-focus tabindex="-1" aria-label="Centre on ${escapeHtml(name)}"><img src="${this.icon(icon, army)}" alt=""></button>
       <div class="pick-main"><h2>${escapeHtml(name)}</h2><p class="h-role" data-r="role">${escapeHtml(role)}</p>
       <div class="h-hp"><i data-r="hp"></i><b data-r="hptext"></b></div>${extra}</div>`;
   }
@@ -107,9 +111,9 @@ export class SelectionPanel {
     if (reach) rows.push(['Hits', reach]);
     if (def.carry && u.faction === 'player') rows.push(['Load', `${def.carry}`]);
     rows.push(['Armour', `${def.armor}`], ['Speed', def.speed.toFixed(1)], ['Sight', `${def.vision}`]);
-    this.rebuild(`u${u.id}${u.faction}`, () => this.head(`u:${u.type}`, unitName(u.type, u.faction), def.role, '<p class="h-doing" data-r="doing"></p><div class="h-chips" data-r="chips"></div>', u.faction === 'tan') + this.stats(rows));
+    this.rebuild(`u${u.id}${u.faction}`, () => this.head(`u:${u.type}`, unitName(u.type, u.faction), def.role, '<p class="h-doing" data-r="doing"></p><div class="h-chips" data-r="chips"></div>', armyOf(u.faction)) + this.stats(rows));
     this.health(u.hp, u.maxHp);
-    const side = u.faction === 'ants' ? 'Enemy. ' : u.faction === 'tan' ? 'Tan army. ' : u.faction === 'ally' ? 'Friendly convoy. ' : '';
+    const side = u.faction === 'ants' ? 'Enemy. ' : u.faction === 'ally' ? 'Friendly convoy. ' : whose(u.faction);
     const order = u.orders[0]?.kind;
     const doing = u.faction === 'player' && u.activity === 'moving' && order === 'patrol' ? 'On patrol' : u.faction === 'player' && u.activity === 'idle' && order === 'hold' ? 'Holding ground' : DOING[u.activity];
     setText(this.ref('doing'), side + (isEnemy(u) ? def.description : doing));
@@ -173,9 +177,9 @@ export class SelectionPanel {
         }
         extra = `<p class="h-doing" data-r="doing"></p><div class="h-queue">${slots.join('')}${fitting}</div>`;
       } else if (kit) extra = `<p class="h-doing" data-r="doing"></p><div class="h-queue">${fitting}</div>`;
-      else extra = `<p class="h-doing">${b.faction === 'tan' ? 'Tan army. ' : ''}${escapeHtml(refit?.description ?? def.description)}</p>`;
+      else extra = `<p class="h-doing">${whose(b.faction)}${escapeHtml(refit?.description ?? def.description)}</p>`;
       const fitted = b.upgrades.filter((id) => !UPGRADE_DEFS[id].renames).map((id) => UPGRADE_DEFS[id].name);
-      return this.head(b.upgrades.length ? `b:${b.type}+${b.upgrades.join('+')}` : `b:${b.type}`, name, refit?.role ?? (fitted.length ? `With ${fitted.join(' and ')}` : def.role), extra, b.faction === 'tan') + this.stats(rows);
+      return this.head(b.upgrades.length ? `b:${b.type}+${b.upgrades.join('+')}` : `b:${b.type}`, name, refit?.role ?? (fitted.length ? `With ${fitted.join(' and ')}` : def.role), extra, armyOf(b.faction)) + this.stats(rows);
     });
     this.health(b.hp, b.maxHp);
     const fitText = kit ? `Fitting ${kit.name}: ${Math.ceil(kit.time * (1 - b.upgrading!.progress))} s` : '';

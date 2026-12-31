@@ -4,6 +4,7 @@ import {
   FOG_HIDDEN,
   FOG_VISIBLE,
   TICK_RATE,
+  isRival,
   type BuildingState,
   type EntityId,
   type NodeState,
@@ -137,14 +138,14 @@ export class AutoPlayer {
   }
   /** Enemies on screen that are up and about: in sight and not hidden by grass. */
   ants(near?: Vec2, radius = Infinity): UnitState[] {
-    return [...this.state.units.values()].filter((u) => (u.faction === 'ants' || u.faction === 'tan') && !u.concealed && !u.asleep && u.fallen <= 0 && this.fogAt(u) === FOG_VISIBLE && (!near || dist(u, near) <= radius));
+    return [...this.state.units.values()].filter((u) => (u.faction === 'ants' || isRival(u.faction)) && !u.concealed && !u.asleep && u.fallen <= 0 && this.fogAt(u) === FOG_VISIBLE && (!near || dist(u, near) <= radius));
   }
   /** Lost soldiers standing in a spot we can see. */
   strandedInSight(): UnitState[] {
     return [...this.state.units.values()].filter((u) => u.activity === 'stranded' && this.fogAt(u) === FOG_VISIBLE);
   }
   antBuildings(): BuildingState[] {
-    return [...this.state.buildings.values()].filter((b) => (b.faction === 'ants' || b.faction === 'tan') && this.fogAt(b) !== FOG_HIDDEN);
+    return [...this.state.buildings.values()].filter((b) => (b.faction === 'ants' || isRival(b.faction)) && this.fogAt(b) !== FOG_HIDDEN);
   }
   nodes(resource: ResourceKind): NodeState[] {
     return [...this.state.nodes.values()].filter((n) => n.resource === resource && n.amount > 0 && this.fogAt(n) !== FOG_HIDDEN);

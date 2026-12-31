@@ -1,4 +1,5 @@
 import { fieldOf } from '../campaign/battles';
+import { millionBattle } from '../campaign/battles/million';
 import { campaignOf, missionNumber } from '../shared/campaign';
 import type { MissionDef } from '../shared/mission';
 import { MAX_SAVES, type Play, type SaveInfo, type SaveStore } from '../shared/play';
@@ -7,7 +8,7 @@ import { button, formatTime, h } from './dom';
 
 export function playTitle(play: Play, missions: readonly MissionDef[]): string {
   if (play.kind === 'campaign') return `${campaignOf(play.mission)?.name}, mission ${missionNumber(play.mission)}: ${missions.find((m) => m.id === play.mission)?.title ?? ''}`;
-  return `Battle: ${fieldOf(play.setup).name}`;
+  return play.kind === 'million' ? millionBattle.title : `Battle: ${fieldOf(play.setup).name}`;
 }
 
 function detail(s: SaveInfo): string {

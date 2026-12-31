@@ -3,8 +3,8 @@ import { SURFACES, SURFACE_DEFS, type Surface, type TerrainGrid } from '../../sh
 import { FOG_VISIBLE, type BuildingType, type Faction, type SimState, type UnitState } from '../../shared/types';
 import type { Point } from '../input/selection';
 
-/** The other toy army. */
-const TAN = '#ffa04a';
+/** A soldier on the map, by whose it is. The red army is pinker than its plastic: ants and alarms are red already. */
+const DOTS: Record<Faction, string> = { player: '#c4f27a', ally: '#f0d18a', tan: '#ffa04a', blue: '#4db4ff', red: '#ff4f8b', ants: '#ff5b42', neutral: '#d8d4c4' };
 
 /** Fits a map into a square panel and converts both ways. */
 export class MinimapTransform {
@@ -224,12 +224,12 @@ export class Minimap {
       g.fillRect(t.ox + x * k - s / 2, t.oy + y * k - s / 2, s, s);
     };
     for (const z of state.hazards) this.lane(g, z);
-    for (const m of input.remembered) square(m.x, m.y, m.size, isAntBuilding(m.type) ? '#e8432c' : m.faction === 'tan' ? TAN : '#d8d4c4');
+    for (const m of input.remembered) square(m.x, m.y, m.size, isAntBuilding(m.type) ? '#e8432c' : DOTS[m.faction]);
     for (const b of state.buildings.values())
       if (b.faction === 'player' || b.faction === 'ally') square(b.x, b.y, b.size, input.selected(b.id) ? '#ffffff' : b.faction === 'player' ? '#a6e05a' : '#f0d18a');
     for (const u of state.units.values()) {
       if (!input.unitVisible(u)) continue;
-      g.fillStyle = input.selected(u.id) ? '#ffffff' : u.faction === 'player' ? '#c4f27a' : u.faction === 'ants' ? '#ff5b42' : u.faction === 'tan' ? TAN : u.faction === 'ally' ? '#f0d18a' : '#d8d4c4';
+      g.fillStyle = input.selected(u.id) ? '#ffffff' : DOTS[u.faction];
       const s = UNIT_DEFS[u.type].radius >= 0.6 ? dot * 1.5 : dot;
       g.fillRect(t.ox + u.x * k - s / 2, t.oy + u.y * k - s / 2, s, s);
     }

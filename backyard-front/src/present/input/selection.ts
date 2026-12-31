@@ -1,5 +1,5 @@
 import { COMBAT_UNITS, UNIT_DEFS, isAntUnit } from '../../shared/catalog';
-import type { BuildingState, EntityId, NodeState, SimState, UnitState } from '../../shared/types';
+import { isRival, type BuildingState, type EntityId, type NodeState, type SimState, type UnitState } from '../../shared/types';
 
 export interface Point {
   x: number;
@@ -171,5 +171,5 @@ export function allCombatUnits(state: SimState): EntityId[] {
   return out;
 }
 
-export const isEnemy = (e: { faction: string }): boolean => e.faction === 'ants' || e.faction === 'tan';
+export const isEnemy = (e: { faction: string }): boolean => e.faction === 'ants' || isRival(e.faction);
 export const isAnt = (u: UnitState): boolean => isAntUnit(u.type);

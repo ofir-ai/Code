@@ -16,7 +16,8 @@ export const STOCKS: Record<BattleStock, { name: string; text: string; plastic: 
   rich: { name: 'Rich', text: '1400 plastic, 300 power', plastic: 1400, power: 300, haulers: 8 },
 };
 
-const ROSTER: PlayerUnitType[] = [
+/** Everything a side can train. */
+export const ROSTER: PlayerUnitType[] = [
   'worker', 'trooper', 'scout', 'medic', 'lobber', 'sprayer', 'marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper',
   'scrapHauler', 'dozer', 'buggy', 'tank', 'halftrack', 'mortar', 'helicopter', 'stickerLayer', 'popbot', 'sprue', 'dash', 'mold',
 ];

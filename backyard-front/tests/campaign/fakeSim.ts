@@ -77,7 +77,7 @@ export class FakeSim {
       ambient: { lighting: mission.rules.lighting, seconds: 0, vision: 1 },
       mown: new Uint8Array(0),
       mownVersion: 0,
-      rival: null,
+      rivals: [],
     };
     for (const z of mission.zones) {
       this.zones.set(z.id, { ...z, capturable: !!z.capturable, owner: z.owner ?? 'neutral', control: 0, contested: false, visible: z.visible ?? true });

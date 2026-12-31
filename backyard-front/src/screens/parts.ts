@@ -146,6 +146,17 @@ export function battleArt(won: boolean): SVGSVGElement {
   return el;
 }
 
+/** Four flags on one stand, ours the tallest: the badge of the Million Battle. */
+export function millionArt(won: boolean): SVGSVGElement {
+  const flag = (tilt: number, pole: number, wide: number, colour: string) => {
+    const y = 73 - pole;
+    return `<g transform="rotate(${tilt} 50 73)"><path class="c" d="M48 73V${y - 3}h4v${pole + 3}z"/><path class="a"${won ? ` style="fill:${colour}"` : ''} d="M${wide < 0 ? 48 : 52} ${y}c${wide * 0.35}-5 ${wide * 0.65} 4 ${wide}-1v21c${-wide * 0.35} 5 ${-wide * 0.65}-4 ${-wide} 1z"/><path class="l" d="M${50 + wide * 0.35} ${y + 9}q${wide * 0.25} 3 ${wide * 0.5} 0" fill="none"/></g>`;
+  };
+  const el = svg('0 0 100 80', `${flag(-50, 46, -24, '#c2a878')}${flag(50, 46, 24, '#cc3340')}${flag(-20, 58, -24, '#3f7fd6')}${flag(16, 66, 28, '#668a3d')}<ellipse class="b" cx="50" cy="73" rx="30" ry="5"/>`, `part-art${won ? ' painted' : ''}`);
+  if (won) (['#668a3d', '#c2a878', '#55583f'] as const).forEach((c, i) => el.style.setProperty(`--part-${'abc'[i]}`, c));
+  return el;
+}
+
 /** Row of three round medals; `earned` of them filled. */
 export function medalPips(earned: number): HTMLElement {
   return h('span.pips', { role: 'img', 'aria-label': `${earned} of 3 medals` }, [0, 1, 2].map((i) => h('span', { class: i < earned ? 'pip on' : 'pip' })));

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { HEROES, MINE, UNIT_DEFS } from '../../src/shared/catalog';
-import type { TanDef } from '../../src/shared/mission';
+import type { RivalDef } from '../../src/shared/mission';
 import type { PlayerUnitType, SideId } from '../../src/shared/types';
 import { hashState } from '../../src/sim/hash';
 import { FULL_ROSTER, mission, rig, type FixtureOptions } from './fixtures';
 import { GameSimulation } from '../../src/sim/simulation';
 
-const TAN: TanDef = { plastic: 1000, power: 500 };
+const TAN: RivalDef = { plastic: 1000, power: 500 };
 const EVERYONE: PlayerUnitType[] = [...FULL_ROSTER, 'marksman', 'gunner', 'rocketeer', 'thumper', 'sweeper', ...HEROES];
 const both = (o: FixtureOptions = {}) => rig({ tan: TAN, ...o, rules: { units: EVERYONE, ...o.rules } });
 
@@ -25,7 +25,7 @@ describe('two toy armies', () => {
     expect(r.sim.issue({ type: 'train', building: hq('tan').id, unit: 'worker' }).ok).toBe(false);
     expect(r.sim.issue({ type: 'train', building: hq('tan').id, unit: 'worker' }, 'tan').ok).toBe(true);
     expect(r.sim.state.economy.plastic).toBe(1000);
-    expect(r.sim.state.rival!.economy.plastic).toBe(1000 - UNIT_DEFS.worker.cost.plastic);
+    expect(r.sim.state.rivals[0].economy.plastic).toBe(1000 - UNIT_DEFS.worker.cost.plastic);
     r.run(UNIT_DEFS.worker.buildTime + 1);
     expect(r.units('worker', 'tan')).toHaveLength(1);
     expect(r.units('worker', 'player')).toHaveLength(0);
@@ -187,7 +187,7 @@ describe('the computer commander', () => {
       const r = match(level, 3);
       let peak = 0;
       const t = r.until(() => {
-        peak = Math.max(peak, r.sim.state.rival!.economy.unitCount);
+        peak = Math.max(peak, r.sim.state.rivals[0].economy.unitCount);
         return ![...r.sim.state.buildings.values()].some((b) => b.faction === 'player');
       }, 1200, `${level} winning`);
       expect(peak).toBeGreaterThan(8);

@@ -147,7 +147,7 @@ export const BASICS: { title: string; text: string }[] = [
   { title: 'Mind the sky and the soil', text: 'Rifles only sting flying ants; Spring Half-Tracks and Sky Zappers bring them down. Where the soil heaves, a tunnel is about to open: close it fast.' },
   { title: 'Mind your step', text: 'The Tan army buries snap-cap mines. Sweepers, Corporal Dash and Lieutenant Mold see them; a Sweeper takes them apart. Your own mines work the same way.' },
   { title: 'Save when it goes well', text: 'Esc opens the pause menu, where any mission or battle can be saved and picked up later. The game also saves by itself every two minutes.' },
-  { title: 'Fight a battle', text: 'Battle in the main menu is a free match against the Tan army. Two Players is the same between two people on one home network, on computers, tablets or phones.' },
+  { title: 'Fight a battle', text: 'Battle in the main menu is a free match against the Tan army. Million Battle is one large stage against three armies at once, with more plastic than anybody can spend. Two Players is the same between two people on one home network, on computers, tablets or phones.' },
 ];
 
 /** What to do about the other army. */
@@ -156,6 +156,7 @@ export const TAN_GUIDE: { title: string; text: string; answer: string }[] = [
   { title: 'Tan vehicles', text: 'Windup Tanks and Spring Half-Tracks come with every bigger attack.', answer: 'Corkers and Lieutenant Mold. Two or three mines on the way in help too.' },
   { title: 'Tan positions', text: 'Cap Gun Nests, bunkers and towers cover every Tan Command Post, and mines lie in front of some.', answer: 'Thumpers and Marble Mortars reach further than anything that stands still. Send Sweepers first.' },
   { title: 'Tan heroes', text: 'Sergeant Rust, Corporal Burr and Lieutenant Flash. They recover when nobody shoots at them.', answer: 'Aim everything at one of them until it is over.' },
+  { title: 'Blue and Red', text: 'Two more armies from the same moulds, met only in the Million Battle. Blue likes helicopters and mortars, Red comes on foot and in numbers.', answer: 'Spring Half-Tracks against Blue, Rattlers and Lobbers against Red. Shots show through the fog: the map tells you where two of them are busy with each other.' },
 ];
 
 export const FIELD_GUIDE: { ant: AntUnitType; answer: string }[] = [
@@ -200,6 +201,14 @@ export function battleTips(r: { buildingsLost: number; unitsLost: number; unitsT
   if (r.unitsTrained < rival.unitsTrained * 0.75) return `They trained ${rival.unitsTrained} units, you trained ${r.unitsTrained}. More Haulers, a second Depot and a held supply point keep the Barracks busy.`;
   if (r.unitsLost > 25) return 'Look at what they bring before you answer: Corkers for tanks, Rattlers and Thumpers for a crowd, Longshots for single soldiers. Mixed groups lose less than one big one.';
   return 'Hold two supply points for a few minutes and the plastic wins the battle for you. Strike right after an attack of theirs has failed.';
+}
+
+/** And after the Million Battle, where money was never the trouble. */
+export function millionTips(r: { unitsLost: number; unitsTrained: number; time: number }, unitCap: number): string {
+  if (r.time < 600) return 'The first attacks come early: Tan from the north, Blue from the east. Two Cap Gun Nests and a Snap-Lid Bunker at each way in come first, the grand plans after that.';
+  if (r.unitsTrained < unitCap / 2) return `You trained ${r.unitsTrained} units, and there is room for ${unitCap} at a time. Three Barracks and two Workshops with full queues spend a million much better than one of each.`;
+  if (r.unitsLost > r.unitsTrained * 0.8) return 'Replace what falls before you march again, and upgrade the Barracks and Workshops: the plastic is there. Go for one army at a time, best while another one keeps it busy.';
+  return 'Do not wait too long. Every army that is out is one gate less to guard, so take Tan or Blue while they are busy with each other.';
 }
 
 /** Advice on the defeat screen, chosen by what went wrong. */

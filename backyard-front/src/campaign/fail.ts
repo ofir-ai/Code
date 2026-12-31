@@ -1,4 +1,5 @@
 import type { FailDef } from '../shared/mission';
+import { isRival } from '../shared/types';
 import type { Ledger } from './ledger';
 
 /** Compiles one defeat rule into a check polled every tick. */
@@ -38,7 +39,7 @@ export function compileFail(def: FailDef, ledger: Ledger): () => boolean {
         let lost = false;
         for (const id of def.zones) {
           const owner = ledger.state.zones.get(id)?.owner;
-          if (owner !== 'ants' && owner !== 'tan') since.delete(id);
+          if (!owner || (owner !== 'ants' && !isRival(owner))) since.delete(id);
           else if (!since.has(id)) since.set(id, ledger.time);
           if (since.has(id) && ledger.time - since.get(id)! >= def.seconds) lost = true;
         }

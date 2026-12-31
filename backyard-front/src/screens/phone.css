@@ -85,6 +85,8 @@
 /* A phone on its side: the sheet hangs on the left, the yard stays in view. */
 @media (max-height: 520px) and (orientation: landscape) {
   .sheet-menu { width: min(31em, 62%); gap: 0.6em; }
+  .menu-list > .btn-secondary { flex-direction: row; align-items: center; justify-content: flex-start; gap: 0.8em; }
+  .menu-grid { grid-template-columns: repeat(3, auto); }
   .game-title span { display: inline; }
   .game-title span + span { margin-left: 0.18em; }
   .menu-foot .part-art, .menu-foot br { display: none; }

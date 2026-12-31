@@ -1,6 +1,6 @@
 # Backyard Front
 
-A 3D real-time strategy game for browsers, on computers, tablets and phones. Lead a company of miniature plastic soldiers, build a base out of household junk, and take the backyard back from the Tan army, while ants, ladybirds and butterflies go about their day around you: two campaigns with 37 missions, six battlefields for free play, and battles between two players over your own network.
+A 3D real-time strategy game for browsers, on computers, tablets and phones. Lead a company of miniature plastic soldiers, build a base out of household junk, and take the backyard back from the Tan army, while ants, ladybirds and butterflies go about their day around you: two campaigns with 37 missions, one big stage against three rival armies with a million to spend, six battlefields for free play, and battles between two players over your own network.
 
 ## Play it
 
@@ -26,7 +26,7 @@ It is the same game with the same missions. As soon as a finger touches the scre
 
 ### Android: an app with its own icon
 
-`release/backyard-front.apk` is the whole game as an app for Android 8 and newer. It fills the screen, needs no internet connection and asks for no permissions.
+`release/backyard-front.apk` is the game as an app for Android 8 and newer. It fills the screen, needs no internet connection and asks for no permissions. The app is version 1.2.0: it has both campaigns and the battles, while the [Million Battle](#the-million-battle) is in the browser version only.
 
 1. Get `backyard-front.apk` onto the phone, for example by opening it on GitHub in the browser of the phone and choosing **Download**.
 2. Tap the downloaded file. Android asks once whether this browser or file manager may install apps: allow it, go back, and choose **Install**. Play Protect may add that it does not know the developer, because the app does not come from the store.
@@ -104,7 +104,7 @@ npm install
 npm run build
 ```
 
-The build is written to `release/index.html`, and everything else in `release` is removed. To make the Android app again, run `node android/build.mjs` afterwards; the top of that file names the packages it needs. For development with live reload, use `npm run dev`.
+The build is written to `release/index.html`, and everything else in `release` is removed. The Android app in the repository is still version 1.2.0, older than the page. To make a new one out of the page you have just built, run `node android/build.mjs` afterwards; the top of that file names the packages it needs. For development with live reload, use `npm run dev`.
 
 ## Controls
 
@@ -136,7 +136,20 @@ The full list is in the game under **How to play**. The first missions introduce
 - **The Tan Front.** The campaign the game starts with: 12 missions against a rival army of toy soldiers. The ants are part of the garden here. They carry crumbs along their road and bother nobody, except where a mission says so.
 - **The Ant War.** The older campaign: 25 missions against an ant colony. Missions 1 to 20 are fought in the garden, 21 to 25 at the back door and inside the house. Pick it with the tab in **Mission select**. Both campaigns are open from the start and keep separate progress; what you had already won is still there.
 - **Battle.** You against the Tan army on one of six maps, three in the garden and three in the house. Pick the commander (Easy, Normal, Hard), the plastic to start with, and whether ants join in.
+- **Million Battle.** One stage of its own, open from the start: four armies in the four corners of one yard, and you begin with 1,000,000 plastic and 1,000,000 power. See [below](#the-million-battle).
 - **Two players.** The same battles against another person, see above.
+
+### The Million Battle
+
+Choose **Million Battle** in the main menu. Every structure, unit, upgrade and support call is unlocked, and there is room for 150 units. Three rival armies come for your million, and they fight each other as gladly as they fight you.
+
+| Army | Where it sits | What it likes | What helps against it |
+| --- | --- | --- | --- |
+| Tan, Colonel Umber | North-west, in the sandbox | Tanks and half-tracks | Corkers |
+| Blue, Brigadier Cobalt | South-east, on the patio | Helicopters, Longshots, Foam Mortar Carts | Spring Half-Tracks, Sky Zappers |
+| Red, Major Madder | North-east, between the flower pots | Crowds on foot, Lobbers, Thumpers | Rattlers and Lobbers |
+
+An army is out when its last Command Post falls, whoever brought it down. Knock out all three to win; lose your own last Command Post, and the million is gone. The level follows **Settings > Difficulty**, and the game remembers your best time on each.
 
 ## What is in the box
 
@@ -220,7 +233,7 @@ The full list is in the game under **How to play**. The first missions introduce
 
 - Winning a mission unlocks the next one of its campaign. Unlocked missions can be replayed at any time.
 - Progress, best times, medals and settings are saved automatically after each mission.
-- A mission or a battle in progress can be saved from the pause menu (**Save game**) and picked up later under **Load game**. The game also saves on its own every two minutes. Battles between two players cannot be saved.
+- A mission or a battle in progress, the Million Battle included, can be saved from the pause menu (**Save game**) and picked up later under **Load game**. The game also saves on its own every two minutes. Battles between two players cannot be saved.
 - If the game runs slowly, set **Settings > Graphics** to Low, and check that hardware acceleration is on in the browser.
 - To delete all progress, use **Reset progress** in the main menu.
 
@@ -231,13 +244,14 @@ The full list is in the game under **How to play**. The first missions introduce
 | Command | What it does |
 | --- | --- |
 | `npm run typecheck` | TypeScript check |
-| `npm test` | Unit tests, map validation, and scripted playthroughs of all 37 missions |
+| `npm test` | Unit tests, map validation, and scripted playthroughs of all 37 missions and the Million Battle |
 | `node tests/browser/audio.cjs` | Offline Web Audio check for playback, mute, persistence, combat, vehicles and radio warnings |
 | `node tests/browser/controls.cjs` | Real mouse and keyboard run in Chromium, offline: missions 1 and 2 of the Ant War, the late-game kit in mission 20, mines, vacuum and specialists in missions 22 to 25, and the start of the Tan Front; also loads all 37 missions |
 | `node tests/browser/campaign.cjs` | Wins the Ant War in the production build through the menus, reopening the browser after each mission. `campaign.cjs 31 42` does the same with the Tan Front |
 | `node tests/browser/touch.cjs` | Emulated phones and tablets: the first mission of the Ant War won and that of the Tan Front begun with touch input only, building and orders on an upright phone, HUD and menus on nine screen sizes, sound, rotation, Back button |
-| `node tests/browser/android.cjs` | The Android app: its icon, permissions and signature, and the page inside it under the address it has in the app |
+| `node tests/browser/android.cjs` | The Android app: its icon, permissions and signature, and the page inside it under the address it has in the app. The app may be older than the page next to it |
 | `node tests/browser/battle.cjs` | A battle outside the campaign, and saving and loading in the middle of a mission |
+| `node tests/browser/million.cjs` | The Million Battle: its briefing, the two purses, three rival armies in three colours, a knock-out, winning, losing, saving and loading |
 | `node tests/browser/versus.cjs` | A battle between two browsers through `serve.mjs` |
 
 The browser checks need Playwright (`npm install --no-save playwright` and `npx playwright install chromium`) and a build in `release`. Add `?debug` to the page address to expose the app object as `window.__bf`; the checks rely on it.

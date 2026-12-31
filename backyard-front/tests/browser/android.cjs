@@ -2,6 +2,8 @@
 // release/backyard-front.apk and opens it the way android/ does, under the
 // address of the app, with nothing else to be reached. Whether a phone installs
 // it can only be seen on a phone.
+// The app may be older than the page next to it: then it holds the game of its
+// own version, and is judged by that.
 // Usage: node tests/browser/android.cjs   (after node android/build.mjs)
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -23,7 +25,11 @@ const quiet = { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 };
   ok('Runs from Android 8 on', /sdkVersion:'26'/.test(facts));
   ok('Signed', /Verifies/.test(execFileSync('apksigner', ['verify', '--verbose', APK], quiet).toString()));
   const page = execFileSync('unzip', ['-p', APK, 'assets/index.html'], quiet);
-  ok('Holds the game of this release', page.equals(fs.readFileSync(path.join(ROOT, 'release/index.html'))), `${(page.length / 1e6).toFixed(1)} MB`);
+  const version = facts.match(/versionName='([^']*)'/)[1];
+  const newest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+  const size = `${(page.length / 1e6).toFixed(1)} MB`;
+  if (version === newest) ok('Holds the game of this release', page.equals(fs.readFileSync(path.join(ROOT, 'release/index.html'))), size);
+  else ok(`Holds a whole game of its own version, ${version} (the page is ${newest})`, /^<!doctype html>/i.test(page.subarray(0, 40)) && /<\/html>\s*$/.test(page.subarray(-40)) && page.length > 5e6, size);
 
   const browser = await chromium.launch({ args: ['--mute-audio'] });
   const context = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });

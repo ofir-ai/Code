@@ -44,13 +44,15 @@ export interface BattleStore {
   /** Best time in seconds against a commander on a field, if it was ever won. */
   best(field: string, level: CommanderLevel): number | null;
   /** True for a new best time. */
-  recordVictory(setup: BattleSetup, time: number): boolean;
+  recordVictory(setup: Pick<BattleSetup, 'field' | 'level'>, time: number): boolean;
 }
 
 /** What is being played, and all that is needed to set it up again. */
 export type Play =
   | { kind: 'campaign'; mission: number }
   | { kind: 'battle'; setup: BattleSetup }
+  /** The one stage against three armies at once. */
+  | { kind: 'million' }
   /** Against a person on another computer. `seat` is the corner of this one. */
   | { kind: 'versus'; setup: BattleSetup; seat: SideId; foe: string };
 

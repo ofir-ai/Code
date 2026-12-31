@@ -3,7 +3,7 @@ import { BUILDING_DEFS, HEROES, MAX_QUEUE, UNIT_DEFS, UPGRADE_DEFS } from '../sh
 import type { Command } from '../shared/commands';
 import type { CommanderDef, CommanderLevel } from '../shared/mission';
 import { Rng } from '../shared/rng';
-import { FOG_HIDDEN, FOG_VISIBLE, type PlayerBuildingType, type PlayerUnitType, type UpgradeId, type Vec2 } from '../shared/types';
+import { FOG_HIDDEN, FOG_VISIBLE, type PlayerBuildingType, type PlayerUnitType, type SideId, type UpgradeId, type Vec2 } from '../shared/types';
 import { buildingExplored, foes, spottedBy } from './combat';
 import { buildProblem, checkPlacement, hasUpgrade, issueCommand, supportProblem, trainProblem, upgradeProblem } from './commands';
 import { nodeReachable } from './economy';
@@ -15,7 +15,10 @@ import { seconds, type Side, type World } from './world';
  * Leads one toy army without a person: gathers, builds, trains, defends,
  * scouts and attacks. It gives the same commands a player gives, pays the same
  * prices and looks only at what its own army sees. The one thing it is told is
- * where the other army started, which every map shows in its briefing anyway.
+ * where the others started, which every map shows in its briefing anyway.
+ *
+ * Between several armies each attack goes against one of them: rather a close
+ * one than a far one, rather whoever came by last, and seldom the same twice.
  */
 
 interface Temper {
@@ -81,6 +84,16 @@ interface Squad {
   ordered: number;
 }
 
+/** Another army, as far as this commander is concerned. */
+interface Enemy {
+  side: Side;
+  /** Where it started. */
+  post: Vec2;
+}
+
+/** `n` of them, picked evenly from the whole list so that every kind is among them. */
+const some = <T>(list: readonly T[], n: number): T[] => (n >= list.length ? [...list] : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]));
+
 const worthOf = (u: SimUnit): number => (UNIT_DEFS[u.type].cost.plastic + UNIT_DEFS[u.type].cost.power) * (0.35 + 0.65 * (u.hp / u.maxHp));
 
 export class Commander {
@@ -88,9 +101,13 @@ export class Commander {
   private readonly temper: Temper;
   private readonly full: boolean;
   private readonly step: number;
-  private readonly rival: Vec2;
+  private readonly enemies: readonly Enemy[];
+  /** Whom the current attack is meant for, or the last one. */
+  private prey: Enemy;
+  /** Who was seen at the gates last. */
+  private grudge: SideId | null = null;
   private home: Vec2 = { x: 0, y: 0 };
-  /** Unit vector from the base toward the other army. */
+  /** Unit vector from the base toward the other armies. */
   private front: Vec2 = { x: 1, y: 0 };
   private nextAttack: number;
   private attacks = 0;
@@ -126,14 +143,19 @@ export class Commander {
     this.full = def.style !== 'garrison';
     this.step = Math.max(2, seconds(t.pace));
     this.nextAttack = seconds(this.temper.firstAttack);
-    const theirs = w.buildingList.filter((b) => foes(side.id, b) && b.faction !== 'ants');
-    const post = theirs.find((b) => b.type === 'hq') ?? theirs[0] ?? w.unitList.find((u) => foes(side.id, u) && u.faction !== 'ants');
-    this.rival = post ? { x: post.x, y: post.y } : { x: w.nav.w / 2, y: w.nav.h / 2 };
+    this.enemies = w.sides
+      .filter((s) => s !== side)
+      .map((s) => {
+        const theirs = w.buildingList.filter((b) => sideOf(b.faction) === s.id);
+        const post = theirs.find((b) => b.type === 'hq') ?? theirs[0] ?? w.unitList.find((u) => sideOf(u.faction) === s.id);
+        return { side: s, post: post ? { x: post.x, y: post.y } : { x: w.nav.w / 2, y: w.nav.h / 2 } };
+      });
+    this.prey = this.enemies[0];
   }
 
   update(): void {
     const { w } = this;
-    if (w.tick % this.step !== (this.side.id === 'tan' ? 1 : 0)) return;
+    if (this.side.out || w.tick % this.step !== w.sides.indexOf(this.side) % this.step) return;
     this.census();
     if (!this.bases.length && !this.army.length) return;
     if (this.crew.length) {
@@ -175,8 +197,19 @@ export class Commander {
     const hq = this.bases.find((b) => b.type === 'hq') ?? this.bases.find((b) => b.type !== 'barricade');
     if (hq) this.home = { x: hq.x, y: hq.y };
     else if (this.army.length && !this.home.x) this.home = { x: this.army[0].x, y: this.army[0].y };
-    const dx = this.rival.x - this.home.x, dy = this.rival.y - this.home.y, d = hypot(dx, dy) || 1;
+    // Between several armies the front is wherever most of them come from.
+    let dx = 0, dy = 0;
+    for (const e of this.standing()) {
+      dx += e.post.x - this.home.x;
+      dy += e.post.y - this.home.y;
+    }
+    const d = hypot(dx, dy) || 1;
     this.front = { x: dx / d, y: dy / d };
+  }
+
+  /** The armies that are still in it. */
+  private standing(): readonly Enemy[] {
+    return this.enemies.length > 1 ? this.enemies.filter((e) => !e.side.out) : this.enemies;
   }
 
   private count(type: string): number {
@@ -335,7 +368,7 @@ export class Commander {
       let haul = Infinity;
       for (const b of drops) haul = Math.min(haul, hypot(b.x - n.x, b.y - n.y));
       if (haul < 9) left += n.amount;
-      else if (!this.threatAt(n, 12) && hypot(n.x - this.rival.x, n.y - this.rival.y) > 20) {
+      else if (!this.threatAt(n, 12) && this.standing().every((e) => hypot(n.x - e.post.x, n.y - e.post.y) > 20)) {
         const s = hypot(n.x - this.home.x, n.y - this.home.y) - n.amount * 0.02;
         if (s < bestS) {
           bestS = s;
@@ -391,7 +424,7 @@ export class Commander {
 
   private readonly mix = (t: PlayerUnitType): number => {
     const { def } = this;
-    let k = def.mix ? (def.mix.includes(t) ? 1 : 0) : (MIX[t] ?? 0);
+    let k = Array.isArray(def.mix) ? (def.mix.includes(t) ? 1 : 0) : ((def.mix ?? MIX)[t] ?? 0);
     if (!k) return 0;
     let heavy = 0, light = 0, air = 0, ants = 0;
     for (const f of this.foesSeen) {
@@ -454,7 +487,7 @@ export class Commander {
     if (this.side.economy.power > 140 && !supportProblem(this.w, 'airmail', this.side)) this.order({ type: 'support', support: 'airmail', x: 0, y: 0 });
   }
 
-  /** Mines across the way the other army will come. */
+  /** Mines across the way the others will come. */
   private sweepers(): void {
     const { w, side, front } = this;
     let laid = 0;
@@ -490,7 +523,10 @@ export class Commander {
         worst = f;
       }
     }
-    if (worst) this.alarm = { x: worst.x, y: worst.y, tick: w.tick };
+    if (worst) {
+      this.alarm = { x: worst.x, y: worst.y, tick: w.tick };
+      this.grudge = sideOf(worst.faction) ?? this.grudge;
+    }
     // Shelled by something out of sight: go and look where the shots come from.
     if (!worst) {
       for (const b of this.bases) {
@@ -536,11 +572,26 @@ export class Commander {
     this.nextAttack = Math.max(this.nextAttack, this.w.tick + seconds(this.temper.interval * 0.6));
   }
 
-  /** What to go for: whatever structure of the other army is known and closest, else where it started. */
+  /** Whom to attack next. */
+  private pick(): Enemy {
+    const open = this.standing();
+    if (open.length < 2) return open[0] ?? this.prey;
+    let best = open[0], bestS = Infinity;
+    for (const e of open) {
+      const s = hypot(e.post.x - this.home.x, e.post.y - this.home.y) * this.rng.range(0.6, 1.4) * (e.side.id === this.grudge ? 0.7 : 1) * (this.attacks && e === this.prey ? 1.3 : 1);
+      if (s < bestS) {
+        bestS = s;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  /** What to go for: whatever structure of that army is known and closest, else where it started. */
   private target(from: Vec2): Vec2 {
-    let best: Vec2 = this.rival, bestS = Infinity;
+    let best = this.prey.post, bestS = Infinity;
     for (const b of this.w.buildingList) {
-      if (b.dead || !foes(this.side.id, b) || b.faction === 'ants' || b.type === 'barricade' || !buildingExplored(this.side, b)) continue;
+      if (b.dead || sideOf(b.faction) !== this.prey.side.id || b.type === 'barricade' || !buildingExplored(this.side, b)) continue;
       const s = hypot(b.x - from.x, b.y - from.y) - (b.type === 'hq' ? 8 : 0);
       if (s < bestS) {
         bestS = s;
@@ -561,7 +612,9 @@ export class Commander {
       const want = Math.max(3, Math.floor(Math.min(temper.maxSize, temper.size + temper.growth * this.attacks) * Math.max(0.3, 1 - 0.5 * late)));
       if (men.length < want) return;
       // Hurt ones stay and are patched up.
-      const fit = men.filter((u) => u.hp > u.maxHp * 0.45).slice(0, Math.max(want, Math.floor(men.length * 0.85)));
+      const well = men.filter((u) => u.hp > u.maxHp * 0.45);
+      const fit = this.def.measured ? some(well, want) : well.slice(0, Math.max(want, Math.floor(men.length * 0.85)));
+      this.prey = this.pick();
       const target = this.target(this.home);
       const d = hypot(target.x - this.home.x, target.y - this.home.y) || 1;
       const back = Math.min(16, d * 0.4);
@@ -581,7 +634,7 @@ export class Commander {
     const c = this.centre(men);
     let worth = 0;
     for (const u of men) worth += worthOf(u);
-    if (!c || worth < s.worth * 0.25) return this.recall();
+    if (!c || worth < s.worth * 0.25 || this.prey.side.out) return this.recall();
     const goal = s.phase === 'gather' ? s.stage : s.target;
     if (s.phase === 'gather') {
       const there = men.filter((u) => hypot(u.x - s.stage.x, u.y - s.stage.y) < 8).length;

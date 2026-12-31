@@ -15,7 +15,7 @@ import { isLit } from './light';
 import { buryMine, updateMines } from './mines';
 import { moveUnits } from './movement';
 import { updateSleepers } from './sleepers';
-import { convertTag, convoyTick, updateAuras, updatePads, updateStranded, updateSupport, updateZones, Water } from './special';
+import { convertTag, convoyTick, updateAuras, updatePads, updateRuins, updateStranded, updateSupport, updateZones, Water } from './special';
 import { updateToyUnit } from './units';
 import { seconds, World } from './world';
 
@@ -29,7 +29,7 @@ export class GameSimulation implements Simulation {
   private readonly fogs: Fog[];
   private readonly colony: Colony;
   private readonly water: Water;
-  private readonly commander: Commander | null;
+  private readonly commanders: Commander[];
 
   constructor(mission: MissionDef, options: SimOptions) {
     const w = new World(mission, options);
@@ -44,8 +44,10 @@ export class GameSimulation implements Simulation {
     for (const m of mission.start.mines ?? []) buryMine(w, m.faction ?? 'tan', m.x, m.y);
     this.water = new Water(w);
     this.colony = new Colony(w);
-    const lead = mission.tan?.commander;
-    this.commander = lead && w.tan ? new Commander(w, w.tan, lead, options.difficulty, options.seed ^ 0x5a17) : null;
+    this.commanders = w.rivals.flatMap((side, i) => {
+      const lead = mission[side.id]?.commander;
+      return lead ? [new Commander(w, side, lead, options.difficulty, (options.seed ^ 0x5a17) + i * 0x1f35)] : [];
+    });
     w.rebuildCells();
     this.look();
     updateCounters(w);
@@ -87,7 +89,7 @@ export class GameSimulation implements Simulation {
   }
 
   issue(command: Command, side: SideId = 'player'): CommandResult {
-    const army = side === 'tan' ? this.world.tan : this.world.player;
+    const army = this.world.side(side);
     if (!army) return { ok: false, code: 'notAllowed', message: 'That army is not here.' };
     const r = issueCommand(this.world, command, army);
     updateCounters(this.world);
@@ -124,7 +126,7 @@ export class GameSimulation implements Simulation {
       u.prevY = u.y;
       u.prevFacing = u.facing;
     }
-    this.commander?.update();
+    for (const c of this.commanders) c.update();
     this.colony.update();
     w.rebuildCells();
     updateSleepers(w);
@@ -153,6 +155,7 @@ export class GameSimulation implements Simulation {
     updateProjectiles(w);
     updateStranded(w);
     updateZones(w);
+    updateRuins(w);
     w.sweep();
     if (w.tick % FOG_TICKS === 0) this.look();
     updateCounters(w);

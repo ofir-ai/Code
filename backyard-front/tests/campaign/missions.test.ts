@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { millionBattle } from '../../src/campaign/battles/million';
 import { MISSIONS, missionsOf } from '../../src/campaign/missions';
 import { createSession } from '../../src/app/session';
 import { ANT_BUILDINGS, BUILDING_DEFS, NODE_DEFS, SPEAKERS, SUPPORTS, SUPPORT_DEFS, TUNNEL_GROUP, UNIT_DEFS, UPGRADES, UPGRADE_DEFS, isAntUnit } from '../../src/shared/catalog';
@@ -249,7 +250,8 @@ describe('the Tan front', () => {
   });
 });
 
-describe.each(MISSIONS.map((m) => [`${m.id} ${m.title}`, m] as const))('mission %s', (_name, m) => {
+/** The stage outside the campaigns has to stand up to the same checks. */
+describe.each([...MISSIONS, millionBattle].map((m) => [`${m.id} ${m.title}`, m] as const))('mission %s', (_name, m) => {
   const check = inspectMap(m);
   const { width: w, height: h } = m.map;
   const walkers = standable(check.cleared, w, h, 0.4);

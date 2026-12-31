@@ -1,5 +1,5 @@
 import type { FailCode } from './commands';
-import type { BuildingType, EntityId, Faction, ResourceKind, SideId, SupportId, UnitType, UpgradeId, Vec2, ZoneOwner } from './types';
+import type { BuildingType, EntityId, Faction, ResourceKind, RivalId, SideId, SupportId, UnitType, UpgradeId, Vec2, ZoneOwner } from './types';
 
 export type ShotKind = 'rifle' | 'mg' | 'lob' | 'cannon' | 'spray' | 'zap' | 'bite' | 'acid' | 'foam' | 'flak' | 'spitUp' | 'snipe' | 'rocket' | 'mine';
 
@@ -41,9 +41,10 @@ export type SimEvent =
   /** A pad ran out of glue or dried up. */
   | { type: 'padSpent'; id: EntityId; x: number; y: number }
   | { type: 'minePlaced'; id: EntityId; faction: SideId; x: number; y: number }
-  /** A Sweeper of the other army has it on the map now. */
-  | { type: 'mineFound'; id: EntityId; faction: SideId; x: number; y: number }
-  | { type: 'mineBlown'; id: EntityId; faction: SideId; x: number; y: number }
+  /** A Sweeper of the army `by` has it on the map now. */
+  | { type: 'mineFound'; id: EntityId; faction: SideId; by: SideId; x: number; y: number }
+  /** Somebody of `by` stepped on it. */
+  | { type: 'mineBlown'; id: EntityId; faction: SideId; by: Faction; x: number; y: number }
   | { type: 'mineCleared'; id: EntityId; faction: SideId; x: number; y: number }
   /** The soil starts to move; the exit opens after `eta` seconds. */
   | { type: 'soilDisturbed'; id: EntityId; x: number; y: number; eta: number }
@@ -71,7 +72,9 @@ export type SimEvent =
   /** Flattened by a machine; a unitDied or buildingDestroyed event goes with it. */
   | { type: 'crushed'; unit: UnitType | null; faction: Faction; x: number; y: number }
   | { type: 'supportCalled'; support: SupportId; faction: SideId; x: number; y: number; eta: number }
-  | { type: 'supportArrived'; support: SupportId; faction: SideId; x: number; y: number };
+  | { type: 'supportArrived'; support: SupportId; faction: SideId; x: number; y: number }
+  /** Its last Command Post fell, and `by` fired the last shot. The rest of its base goes to pieces now. */
+  | { type: 'armyOut'; army: RivalId; by: SideId | null; x: number; y: number };
 
 /** Emitted by the mission runtime (campaign layer). */
 export type MissionEvent =

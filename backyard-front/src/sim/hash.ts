@@ -61,7 +61,7 @@ export function hashState(sim: Simulation, seat: SideId = 'player'): string {
     for (let k = 0; k < v.fog.length; k++) f = (Math.imul(f, 31) + v.fog[k]) | 0;
     num(f);
   };
-  const sides: SideView[] = s.rival ? [s, s.rival] : [s];
+  const sides: SideView[] = [s, ...s.rivals];
   for (const v of swapped ? sides.reverse() : sides) side(v);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

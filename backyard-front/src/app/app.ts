@@ -1,3 +1,4 @@
+import { millionBattle } from '../campaign/battles/million';
 import { createBattleStore } from '../campaign/battles/store';
 import { MISSIONS } from '../campaign/missions';
 import { campaignOf } from '../shared/campaign';
@@ -12,8 +13,8 @@ import { Lockstep } from '../net/lockstep';
 import type { MissionDef } from '../shared/mission';
 import type { BattleSetup, BattleStore, Lobby, OpenGame, Play, RecordedSession, SaveInfo, SaveStore, SavedGame } from '../shared/play';
 import type { ProgressStore, Settings } from '../shared/save';
-import { TICK_SECONDS, type MissionStats } from '../shared/types';
-import type { GameView, GameViewOptions, MenuBackdrop, Screens } from '../shared/ui';
+import { TICK_SECONDS } from '../shared/types';
+import type { GameView, GameViewOptions, MenuBackdrop, MissionResult, Screens } from '../shared/ui';
 import { AUTOSAVE, Playback, capture, createSaveStore, missionOf } from './saves';
 import { Handheld } from './handheld';
 import { createSession } from './session';
@@ -31,6 +32,8 @@ const AUTOSAVE_FROM = 20;
 const PATIENCE = 1.5;
 /** Milliseconds per frame spent on playing a saved game back. */
 const PLAYBACK_SLICE = 45;
+
+const anySeed = () => Math.floor(Math.random() * 0x7fffffff);
 
 /**
  * Top-level state machine: menus <-> briefing -> gameplay -> result. Owns the
@@ -56,7 +59,7 @@ export class App {
   private outcomeTimer = 0;
   private resultShown = false;
   /** Time and stats at the moment the outcome was decided. */
-  private final: { time: number; stats: MissionStats; rival: MissionStats | null } | null = null;
+  private final: Pick<MissionResult, 'time' | 'stats' | 'left' | 'rivals'> | null = null;
   private savedAt = 0;
   /** Everything that happened since the view was last drawn. */
   private events: GameEvent[] = [];
@@ -80,10 +83,15 @@ export class App {
       openMission: (id) => this.openBriefing(id),
       startMission: (id) => this.startMission(id),
       startBattle: (setup) => this.startBattle(setup),
+      openMillion: () => {
+        this.endMission();
+        this.screens.showBriefing(millionBattle);
+      },
+      startMillion: () => this.startMillion(),
       openLobby: () => this.openLobby(),
       hostBattle: (setup) => {
         this.lobby.waiting = setup;
-        this.link?.host(setup, Math.floor(Math.random() * 0x7fffffff));
+        this.link?.host(setup, anySeed());
         this.showLobby();
       },
       joinBattle: (game) => this.link?.join(game),
@@ -155,14 +163,20 @@ export class App {
   }
 
   /** Every battle is dealt anew, so the computer never plays the same one twice. */
-  startBattle(setup: BattleSetup, seed = Math.floor(Math.random() * 0x7fffffff)): void {
+  startBattle(setup: BattleSetup, seed = anySeed()): void {
     const play: Play = { kind: 'battle', setup };
     this.begin(play, createSession(missionOf(play)!, { seed }));
+  }
+
+  /** The same goes for the Million Battle, which follows the difficulty in the settings. */
+  startMillion(seed = anySeed()): void {
+    this.begin({ kind: 'million' }, createSession(millionBattle, { seed, difficulty: this.progress.data.settings.difficulty }));
   }
 
   private restart(): void {
     if (this.play?.kind === 'campaign') this.startMission(this.play.mission);
     else if (this.play?.kind === 'battle') this.startBattle(this.play.setup);
+    else if (this.play?.kind === 'million') this.startMillion();
   }
 
   private begin(play: Play, session: RecordedSession, resume?: GameViewOptions['resume']): void {
@@ -406,8 +420,8 @@ export class App {
   }
 
   private tally(): NonNullable<App['final']> {
-    const { time, stats, rival } = this.session!.state;
-    return { time, stats: { ...stats }, rival: rival && { ...rival.stats } };
+    const { time, stats, economy, rivals } = this.session!.state;
+    return { time, stats: { ...stats }, left: { plastic: economy.plastic, power: economy.power }, rivals: rivals.map((r) => ({ army: r.id, stats: { ...r.stats }, out: r.out })) };
   }
 
   private finish(outcome: 'victory' | 'defeat', reason: string): void {
@@ -420,19 +434,12 @@ export class App {
     mixer?.say(outcome === 'victory' ? 'won' : 'lost', 5);
     this.screens.setBanner(null);
     const { mission, runtime } = session;
-    const { time, stats, rival } = this.final!;
-    const base = {
-      mission,
-      reason,
-      time,
-      stats,
-      rival,
-      objectives: runtime.objectives,
-    };
+    const { time, stats } = this.final!;
+    const base = { mission, reason, ...this.final!, objectives: runtime.objectives };
     if (this.play?.kind === 'versus') {
       this.screens.showResult({ ...base, outcome, foe: this.play.foe, medals: 0, unlocked: null, newBest: false });
-    } else if (outcome === 'victory' && this.play?.kind === 'battle') {
-      const newBest = this.battles.recordVictory(this.play.setup, time);
+    } else if (outcome === 'victory' && (this.play?.kind === 'battle' || this.play?.kind === 'million')) {
+      const newBest = this.battles.recordVictory(this.play.kind === 'battle' ? this.play.setup : { field: this.play.kind, level: session.difficulty }, time);
       this.screens.showResult({ ...base, outcome: 'victory', medals: 0, unlocked: null, newBest });
     } else if (outcome === 'victory') {
       const before = this.progress.data.missions[mission.id]?.bestTime ?? null;

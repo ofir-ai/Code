@@ -1,6 +1,6 @@
 import { cos, hypot, sin } from '../shared/dmath';
 import { SUPPORTS, SUPPORT_DEFS, buildingWeapon } from '../shared/catalog';
-import { TICK_SECONDS, type Faction } from '../shared/types';
+import { TICK_SECONDS, isRival, type Faction, type SideId } from '../shared/types';
 import { applyDamage, foes, fireInPassing, hostile, slowDown, spottedBy } from './combat';
 import { isPlayerSide, isUp, sameSide, sideOf, type SimUnit } from './entities';
 import { settleSpot } from './formation';
@@ -20,31 +20,32 @@ export const isFighter = (u: SimUnit): boolean => !u.def.civilian && !u.air;
 export function updateZones(w: World): void {
   if (w.tick % 2) return;
   const dt = TICK_SECONDS * 2;
-  // Where the Tan army takes part, zones are between the two armies and the ants only get in the way.
-  const enemy = w.tan ? 'tan' : 'ants';
   for (const z of w.zones.values()) {
-    let player = 0, theirs = 0, ants = 0;
+    const inside = new Set<SideId | 'ants'>();
     for (const u of w.near(z.x, z.y, z.radius, near)) {
       if (u.stranded || !isFighter(u) || !isUp(u)) continue;
-      if (u.faction === 'ants') ants++;
-      else if (u.faction === 'tan') theirs++;
-      else if (isPlayerSide(u.faction)) player++;
+      const who = u.faction === 'ants' ? 'ants' : sideOf(u.faction);
+      if (who) inside.add(who);
     }
-    if (!w.tan) theirs = ants;
-    z.contested = w.tan ? (player > 0 ? 1 : 0) + (theirs > 0 ? 1 : 0) + (ants > 0 ? 1 : 0) > 1 : player > 0 && ants > 0;
+    z.contested = inside.size > 1;
     if (!z.capturable || z.contested) continue;
+    // Where other armies take part, zones are between the armies and the ants only get in the way.
+    const taker = [...inside].find((who) => who !== 'ants' || !w.rivals.length);
+    const theirs = z.owner !== 'player' && z.owner !== 'neutral';
     const step = dt / Math.max(0.5, w.zoneDefs.get(z.id)?.captureTime ?? 8);
-    if (player) z.control = Math.min(1, z.control + step);
-    else if (theirs) z.control = Math.max(-1, z.control - step);
+    if (taker === 'player') z.control = Math.min(1, z.control + step);
+    // What a third army holds has to be nobody's first.
+    else if (taker && theirs && z.owner !== taker) z.control = Math.min(0, z.control + step);
+    else if (taker) z.control = Math.max(-1, z.control - step);
     else {
       // Left alone, the meter slides back to whoever holds the place.
-      const rest = z.owner === 'player' ? 1 : z.owner === enemy ? -1 : 0;
+      const rest = z.owner === 'player' ? 1 : theirs ? -1 : 0;
       z.control += Math.max(-step * 0.5, Math.min(step * 0.5, rest - z.control));
     }
     let owner = z.owner;
     if (z.control >= 1) owner = 'player';
-    else if (z.control <= -1) owner = enemy;
-    else if ((z.owner === 'player' && z.control <= 0) || (z.owner === enemy && z.control >= 0)) owner = 'neutral';
+    else if (z.control <= -1) owner = theirs ? z.owner : (taker ?? z.owner);
+    else if ((z.owner === 'player' && z.control <= 0) || (theirs && z.control >= 0)) owner = 'neutral';
     if (owner !== z.owner) {
       z.owner = owner;
       w.emit({ type: 'zoneCaptured', zone: z.id, owner });
@@ -53,7 +54,7 @@ export function updateZones(w: World): void {
   for (const z of w.zones.values()) {
     const supply = w.zoneDefs.get(z.id)?.supply;
     if (!supply || w.tick % seconds(supply.every)) continue;
-    const side = z.owner === 'player' ? w.player : z.owner === 'tan' ? w.tan : null;
+    const side = w.side(z.owner);
     if (!side) continue;
     side.economy.plastic += supply.plastic;
     w.emit({ type: 'zoneSupply', zone: z.id, faction: side.id, plastic: supply.plastic, x: z.x, y: z.y });
@@ -130,7 +131,7 @@ export function convoyTick(w: World, u: SimUnit): void {
     u.activity = 'idle';
     w.emit({ type: 'convoyArrived', id: u.id, tag: u.tag });
     // Theirs drive on, out of our reach.
-    if (u.faction === 'tan') w.leave(u);
+    if (isRival(u.faction)) w.leave(u);
     return;
   }
   if (!last && d < 1.2) {
@@ -160,7 +161,7 @@ function checkEscort(w: World, u: SimUnit): void {
     c.clearSince = w.tick;
     if (!c.halted) {
       c.halted = true;
-      if (u.faction !== 'tan' && w.tick - c.lastEvent > seconds(6)) {
+      if (!isRival(u.faction) && w.tick - c.lastEvent > seconds(6)) {
         c.lastEvent = w.tick;
         c.announced = true;
         w.emit({ type: 'convoyHalted', id: u.id, reason });
@@ -178,9 +179,9 @@ function checkEscort(w: World, u: SimUnit): void {
 /** A column lets its escort go first. */
 const behind = (u: SimUnit, v: SimUnit): boolean => (v.x - u.x) * cos(u.facing) + (v.y - u.y) * sin(u.facing) < 0.5;
 
-/** A finished Tan gun position covers this stretch of road. */
+/** A finished gun position of another army covers this stretch of road. */
 function underGuns(w: World, u: SimUnit, reach: number): boolean {
-  for (const b of w.buildings.values()) if (b.faction === 'tan' && b.complete && !b.dead && buildingWeapon(b) && hypot(b.x - u.x, b.y - u.y) < reach + b.size / 2) return true;
+  for (const b of w.buildings.values()) if (isRival(b.faction) && b.complete && !b.dead && buildingWeapon(b) && hypot(b.x - u.x, b.y - u.y) < reach + b.size / 2) return true;
   return false;
 }
 
@@ -314,6 +315,21 @@ export function updateSupport(w: World): void {
     w.emit({ type: 'supportArrived', support: d.support, faction: d.side, x: d.x, y: d.y });
   }
   w.deliveries = w.deliveries.filter((d) => d.tick > w.tick);
+}
+
+// --- armies that are out ---------------------------------------------------------------------
+
+/** Tiles per second at which an army falls apart around its last Command Post. */
+const RUIN_SPEED = 11;
+
+export function updateRuins(w: World): void {
+  for (const r of w.ruins) {
+    const reach = (w.tick - r.since) * TICK_SECONDS * RUIN_SPEED;
+    const caught = (e: { faction: Faction; x: number; y: number }) => e.faction === r.side && hypot(e.x - r.x, e.y - r.y) <= reach;
+    for (const b of w.buildingList) if (caught(b)) w.killBuilding(b);
+    for (const u of w.unitList) if (caught(u)) w.leave(u);
+    for (const m of w.mines.values()) if (caught(m)) w.mines.delete(m.id);
+  }
 }
 
 // --- water --------------------------------------------------------------------------------

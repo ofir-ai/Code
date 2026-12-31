@@ -3,10 +3,13 @@ import type { BattleStore } from '../../shared/play';
 import { browserStorage, type KeyValueStorage } from '../progress';
 import { FIELDS } from './fields';
 import { readSetup } from './index';
+import { millionBattle } from './million';
 
 const KEY = 'backyard-front.battles.v1';
 const NAME_LENGTH = 16;
 const LEVELS: CommanderLevel[] = ['easy', 'normal', 'hard'];
+/** Everywhere a best time can be set: the battlefields, and the Million Battle. */
+const PLACES = [...FIELDS.map((f) => f.id), millionBattle.mode!];
 
 /** Remembers the last choice and the best times. Battles never touch the campaign. */
 export function createBattleStore(storage: KeyValueStorage | null = browserStorage()): BattleStore {
@@ -18,10 +21,10 @@ export function createBattleStore(storage: KeyValueStorage | null = browserStora
     const raw = JSON.parse(storage?.getItem(KEY) ?? 'null') as { last?: unknown; name?: unknown; times?: Record<string, unknown> } | null;
     last = readSetup(raw?.last);
     if (typeof raw?.name === 'string') name = raw.name.slice(0, NAME_LENGTH);
-    for (const f of FIELDS)
+    for (const place of PLACES)
       for (const level of LEVELS) {
-        const t = raw?.times?.[slot(f.id, level)];
-        if (typeof t === 'number' && t > 0 && Number.isFinite(t)) times[slot(f.id, level)] = t;
+        const t = raw?.times?.[slot(place, level)];
+        if (typeof t === 'number' && t > 0 && Number.isFinite(t)) times[slot(place, level)] = t;
       }
   } catch {
     // Unreadable: start over.

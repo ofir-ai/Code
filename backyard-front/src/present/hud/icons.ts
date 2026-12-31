@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { UPGRADE_DEFS, isAntBuilding } from '../../shared/catalog';
-import type { BuildingType, NodeType, SupportId, UnitType, UpgradeId } from '../../shared/types';
+import type { BuildingType, NodeType, RivalId, SupportId, UnitType, UpgradeId } from '../../shared/types';
 import { buildingModel, cachedModel, nodeModel, unitModel, upgradeModel } from '../gfx/cache';
 import type { Model } from '../gfx/geo';
 import { Instance, ModelBatch, composeMatrix } from '../gfx/material';
@@ -54,19 +54,19 @@ export class IconStudio {
     this.world.uHazeRange.value.set(1000, 2000, 0);
   }
 
-  /** `tan` gives the same toy in the colour of the other army. */
-  get(key: IconKey, tan = false): string {
-    const id = tan ? `${key}~tan` : key;
+  /** `army` gives the same toy in the colour of another army. */
+  get(key: IconKey, army?: RivalId): string {
+    const id = army ? `${key}~${army}` : key;
     let url = cache.get(id);
-    if (!url) cache.set(id, (url = this.shoot(key, tan)));
+    if (!url) cache.set(id, (url = this.shoot(key, army)));
     return url;
   }
 
-  private shoot(key: IconKey, tan: boolean): string {
+  private shoot(key: IconKey, army?: RivalId): string {
     const [kind, type] = key.split(':') as [string, string];
     const ant = kind === 'u' ? type.startsWith('ant') : kind === 'b' && isAntBuilding(type.split('+')[0] as BuildingType);
     const inst = new Instance();
-    if (!ant) [inst.r, inst.g, inst.b] = tan ? FACTION_TINT.tan : type === 'truck' ? FACTION_TINT.ally : FACTION_TINT.player;
+    if (!ant) [inst.r, inst.g, inst.b] = army ? FACTION_TINT[army] : type === 'truck' ? FACTION_TINT.ally : FACTION_TINT.player;
     if (type === 'worker' || type === 'scrapHauler') inst.cargo = 1;
     if (type === 'antWorker') inst.cargo = 3;
     const m = composeMatrix(new THREE.Matrix4(), 0, 0, 0, kind === 'u' ? 0.72 : 0.35);

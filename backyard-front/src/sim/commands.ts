@@ -202,7 +202,7 @@ function reachableGoal(w: World, u: SimUnit, comp: number, x: number, y: number)
 function attack(w: World, side: Side, units: SimUnit[], target: EntityId, queue: boolean): CommandResult {
   const t = w.target(target);
   if (!t) return fail('invalidTarget', 'That target is gone.');
-  if (!foes(side.id, t)) return fail('invalidTarget', w.tan ? 'You can only attack the enemy.' : 'You can only attack ants and their structures.');
+  if (!foes(side.id, t)) return fail('invalidTarget', w.rivals.length ? 'You can only attack the enemy.' : 'You can only attack ants and their structures.');
   if (t.kind === 'unit' ? !spottedBy(side.id, t) : !buildingExplored(side, t)) return fail('invalidTarget', 'That target is out of sight.');
   if (!units.some((u) => u.def.weapon)) return fail('cannotAttack', 'These units cannot attack.');
   if (!units.some((u) => reaches(u, t))) return fail('cannotAttack', 'These units cannot reach a flying target.');
