@@ -1,0 +1,153 @@
+import type { MissionDef } from '../../shared/mission';
+import { at, prop, props, strew, wall } from './kit';
+
+/**
+ * The lawn below the back door. The other army has settled on the doorstep,
+ * under the cat flap; two supply points lie between the bases.
+ */
+export const mission21: MissionDef = {
+  id: 21,
+  title: 'Wrong Colour',
+  focus: 'The Tan army',
+  briefing: {
+    situation:
+      'The ants went home, and we slept for a day. Then the cat flap opened. Soldiers came out, plastic, two inches tall, the same helmet, the same boots, and every one of them the colour of cold tea. They are building on our doorstep, and they did not say hello.',
+    orders: [
+      'Fit the Barracks with a Specialist Locker and train Corkers against their tanks.',
+      'Take the two supply points between the bases.',
+      'Destroy the Tan Command Post on the doorstep.',
+    ],
+    advice: [
+      'They have what we have: rifles, Gun Nests and tanks. Numbers alone will not do it. Corkers crack armour, Rattlers mow down infantry, Longshots pick off whoever is behind.',
+      'A supply point pays plastic for as long as you hold it. It pays them just as gladly.',
+      'Their Gun Nests cover the doormat. Shell them from outside their reach, or go around.',
+    ],
+  },
+  debrief:
+    'The doorstep is ours again. In the rubble we found a box flap with small print on it: "Contents: 50 soldiers, two colours." Nobody has said anything about it. Colonel Resin has folded it twice and sat on it.',
+  map: {
+    width: 108,
+    height: 84,
+    seed: 121,
+    base: 'lawn',
+    backdrop: 'house',
+    patches: [
+      { surface: 'patio', shape: 'rect', x: 0, y: 0, w: 108, h: 20, rough: 0 },
+      { surface: 'stone', shape: 'rect', x: 66, y: 0, w: 36, h: 17, rough: 0 },
+      { surface: 'rug', shape: 'rect', x: 74, y: 18, w: 22, h: 9, rough: 0 },
+      { surface: 'dirt', shape: 'circle', x: 17, y: 67, r: 13, rough: 2.2 },
+      { surface: 'dirt', shape: 'path', points: [at(26, 60), at(34, 50), at(37, 40), at(52, 30), at(72, 24)], width: 4 },
+      { surface: 'dirt', shape: 'path', points: [at(28, 66), at(50, 66), at(68, 60), at(80, 48), at(85, 30)], width: 4 },
+      { surface: 'mulch', shape: 'circle', x: 78, y: 55, r: 9, rough: 1.8 },
+      { surface: 'mud', shape: 'circle', x: 30, y: 33, r: 4.5, rough: 1.2 },
+      { surface: 'tallgrass', shape: 'circle', x: 56, y: 46, r: 7, rough: 2 },
+      { surface: 'tallgrass', shape: 'circle', x: 12, y: 36, r: 6, rough: 1.8 },
+      { surface: 'tallgrass', shape: 'circle', x: 98, y: 64, r: 6, rough: 1.8 },
+    ],
+    hills: [
+      { x: 17, y: 67, r: 15, height: 0.5, plateau: 0.6 },
+      { x: 56, y: 72, r: 9, height: 1 },
+      { x: 98, y: 44, r: 9, height: 1.2 },
+    ],
+    hoses: [{ points: [at(0, 26), at(12, 27), at(22, 24), at(29, 27), at(36, 23), at(44, 24)], color: 'green' }],
+    props: [
+      ...wall('planterBox', 48, 12, 48, 24, 3, 7),
+      ...wall('planterBox', 62, 2, 62, 14, 3, 7),
+      prop('boot', 58, 27, { rot: 0.5 }),
+      prop('wateringCan', 26, 13, { rot: 0.3 }),
+      prop('flowerpot', 10, 10, { variant: 2 }),
+      prop('flowerpotTipped', 64, 38, { rot: 0.8 }),
+      prop('bucket', 100, 27, { variant: 1 }),
+      prop('stump', 44, 56),
+      prop('gnome', 88, 60, { variant: 2 }),
+      prop('ball', 40, 78, { variant: 2 }),
+      ...wall('log', 66, 50, 72, 45, 1.6, 8),
+      ...props('rock', [[44, 40], [26, 44], [54, 57], [92, 38], [70, 68], [6, 48], [84, 72]]),
+      ...props('brick', [[40, 30, 0.6], [70, 32, 0.2], [96, 34, 1.4]]),
+      ...props('pebble', [[33, 56], [48, 36], [62, 62], [76, 38], [20, 50]]),
+      ...props('mushroom', [[8, 40], [102, 60], [52, 42]]),
+      ...strew(['clover', 'daisy', 'grassTuft', 'leaf'], 211, 2, 28, 104, 54, 120),
+      ...strew(['leaf', 'bottleCap', 'petal'], 212, 2, 2, 60, 17, 22),
+    ],
+  },
+  rules: {
+    buildings: ['hq', 'depot', 'barracks', 'power', 'workshop', 'barricade', 'gunnest', 'tower', 'bunker'],
+    units: ['worker', 'trooper', 'scout', 'medic', 'lobber', 'marksman', 'gunner', 'rocketeer', 'scrapHauler', 'dozer', 'tank', 'buggy', 'halftrack'],
+    upgrades: ['annex', 'locker'],
+    unitCap: 60,
+    lighting: 'afternoon',
+  },
+  start: {
+    plastic: 600,
+    power: 60,
+    camera: at(19, 65),
+    units: [
+      { unit: 'worker', x: 17, y: 72, count: 6 },
+      { unit: 'trooper', x: 25, y: 60, count: 8 },
+      { unit: 'medic', x: 23, y: 63 },
+      { unit: 'scout', x: 27, y: 63 },
+      // Two Longshots, on a rock since Thursday, too proud to climb down.
+      { unit: 'marksman', x: 96, y: 45, count: 2, stranded: true, tag: 'lookouts' },
+      // The Tan army.
+      { unit: 'worker', x: 90, y: 3, count: 5, faction: 'tan' },
+      { unit: 'trooper', x: 80, y: 15, count: 5, faction: 'tan', facing: 2 },
+      { unit: 'gunner', x: 86, y: 15, count: 2, faction: 'tan', facing: 2 },
+      { unit: 'trooper', x: 38, y: 36, count: 3, faction: 'tan', guard: { radius: 7 }, facing: 2.2 },
+      { unit: 'trooper', x: 78, y: 50, count: 3, faction: 'tan', guard: { radius: 7 }, facing: 2.6 },
+      { unit: 'trooper', x: 92, y: 48, count: 2, faction: 'tan', guard: { radius: 5 }, facing: 0 },
+    ],
+    buildings: [
+      { building: 'hq', tx: 14, ty: 64 },
+      { building: 'barracks', tx: 21, ty: 65 },
+      { building: 'gunnest', tx: 27, ty: 57 },
+      { building: 'hq', tx: 82, ty: 5, faction: 'tan', tag: 'doorstep' },
+      { building: 'barracks', tx: 75, ty: 8, faction: 'tan' },
+      { building: 'workshop', tx: 90, ty: 9, faction: 'tan' },
+      { building: 'power', tx: 78, ty: 2, faction: 'tan' },
+      { building: 'gunnest', tx: 76, ty: 20, faction: 'tan' },
+      { building: 'gunnest', tx: 91, ty: 21, faction: 'tan' },
+      { building: 'gunnest', tx: 68, ty: 13, faction: 'tan' },
+    ],
+    nodes: [
+      { node: 'toyRobot', x: 9, y: 63, amount: 1500 },
+      { node: 'toyTruck', x: 21, y: 75, amount: 1500 },
+      { node: 'batteryPack', x: 9, y: 73, amount: 800 },
+      { node: 'toyCastle', x: 47, y: 74, amount: 2200 },
+      { node: 'toyTruck', x: 14, y: 45, amount: 1300 },
+      { node: 'toyTruck', x: 97, y: 4, amount: 2600 },
+      { node: 'toyRobot', x: 71, y: 4, amount: 2600 },
+    ],
+  },
+  zones: [
+    { id: 'tap', label: 'Garden tap', x: 37, y: 41, radius: 5, capturable: true, captureTime: 7, supply: { plastic: 12, every: 6 } },
+    { id: 'herbs', label: 'Herb bed', x: 79, y: 54, radius: 5, capturable: true, captureTime: 7, supply: { plastic: 12, every: 6 } },
+  ],
+  tan: {
+    plastic: 350,
+    power: 120,
+    rules: { units: ['worker', 'trooper', 'scout', 'medic', 'gunner', 'tank'], upgrades: ['locker'], unitCap: 34 },
+    commander: { style: 'garrison', firstAttack: 260, interval: 130, size: 5, growth: 1.5, maxSize: 14, mix: ['trooper', 'gunner', 'tank', 'medic'] },
+  },
+  ants: { waves: [] },
+  objectives: [
+    { id: 'locker', kind: 'upgrade', upgrade: 'locker', count: 1, text: 'Fit a Specialist Locker', hint: 'Select the Barracks. The Locker opens the racks for Longshots, Rattlers and Corkers.' },
+    { id: 'corkers', kind: 'train', unit: 'rocketeer', count: 2, text: 'Train two Corkers', hint: 'They need the Locker and a Battery Station. A cork goes through a Windup Tank like a finger through foil.', after: ['locker'] },
+    { id: 'supply', kind: 'capture', zones: ['tap', 'herbs'], text: 'Take both supply points', hint: 'Stand in the ring until the flag is yours. From then on it pays you.' },
+    { id: 'conquer', kind: 'conquer', text: 'Destroy the Tan Command Post', hint: 'On the doorstep, behind three Cap Gun Nests.', markers: [at(84, 7)] },
+    { id: 'lookouts', kind: 'rescue', tag: 'lookouts', count: 2, optional: true, text: 'Fetch the two Longshots in the east', hint: 'They sit on the rise east of the herb bed.' },
+  ],
+  fail: [{ kind: 'noHq', finished: true, reason: 'The Command Post is gone, and there is a tan flag on it.' }],
+  triggers: [
+    { id: 'hello', when: { kind: 'time', at: 3 }, do: [{ kind: 'message', speaker: 'scout', text: 'Colonel, I have been closer. They are us. Same mould, same seam down the back. Only the colour is off.' }] },
+    { id: 'umber', when: { kind: 'time', at: 34 }, do: [{ kind: 'message', speaker: 'rival', text: 'Green soldiers. This is Colonel Umber. We were promised a garden. You are standing in it.', tone: 'warning' }, { kind: 'ping', x: 84, y: 7, tone: 'warning' }] },
+    { id: 'answer', when: { kind: 'time', at: 50 }, do: [{ kind: 'message', speaker: 'command', text: 'I know that voice. It is my voice. Get the Locker fitted, somebody, before I have to think about it.' }] },
+    { id: 'armour', when: { kind: 'time', at: 200 }, do: [{ kind: 'message', speaker: 'scout', text: 'Their Workshop is busy. I hear springs. That means tanks, and soon.', tone: 'warning' }] },
+    { id: 'taken', when: { kind: 'objective', id: 'supply', delay: 1 }, do: [{ kind: 'message', speaker: 'engineer', text: 'Both supply points are ours. Listen to that. That is the sound of somebody else not getting plastic.', tone: 'success' }] },
+    { id: 'found', when: { kind: 'rescued', tag: 'lookouts' }, do: [{ kind: 'message', speaker: 'field', text: 'Two Longshots, sunburnt, no words. One of them pointed at the doorstep and held up four fingers. I think it means hello.', tone: 'success' }] },
+  ],
+  tips: [
+    { id: 'locker', text: 'Select the Barracks and fit the Specialist Locker. New soldiers appear in its list.', when: { kind: 'time', at: 8 }, until: { kind: 'objective', id: 'locker' } },
+    { id: 'behind', text: 'Longshots and Corkers fold when anything gets close. Keep Troopers or Rattlers in front of them.', when: { kind: 'objective', id: 'corkers', delay: 3 }, until: { kind: 'seconds', seconds: 16 } },
+  ],
+  parTime: 720,
+};

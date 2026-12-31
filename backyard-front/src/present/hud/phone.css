@@ -1,0 +1,190 @@
+/*
+ * The HUD on a phone: the battlefield first. hud.ts sets .compact on phones and
+ * .tall on a phone held upright. Only what matters right now is on the screen:
+ *   nothing picked     totals, menu, map, two buttons
+ *   something picked   a small panel with a cross, up to four buttons and "More"
+ *   .more              the drawer above that row
+ *   .shopping          the structures, alone
+ *   .aiming, .placing  one line that says what the next tap does
+ * No frames, no runner, no shadows: dark glass with light letters.
+ */
+.compact {
+  --glass: rgba(20, 26, 14, 0.66);
+  --key: rgba(58, 78, 34, 0.82);
+}
+.compact .h-part { background: var(--glass); box-shadow: none; border-radius: 0.7em; }
+.compact .h-well { background: none; box-shadow: none; }
+
+/* Upper edge: totals on the left, menu on the right ------------------------------ */
+.compact .hud-top { left: var(--l); right: var(--r); gap: 0.5em; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+.compact .hud-top::before { display: none; }
+.compact .hud-top .h-part { padding: 0; gap: 0.4em; }
+.compact .hud-top .res { padding: 0 0.3em; pointer-events: none; }
+.compact .hud-top .h-well { height: 2.1em; padding: 0 0.35em; gap: 0.25em; }
+.compact .hud-top .h-well b { min-width: 0; font-size: 1.15em; }
+.compact .hud-top .h-well small, .compact .hud-top .h-well.none { display: none; }
+.compact .hud-top .time { background: none; }
+.hud.compact .hud-top button { width: 40px; min-width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--glass); box-shadow: none; }
+.compact .hud-top .menu span { display: none; }
+.hud.compact .hud-top .h-idle { width: auto; padding: 0 0.7em 0 0.55em; border-radius: 20px; color: var(--yellow); }
+.compact .h-idle:not(.some) { display: none; }
+
+/* One column to read: the order, then one message at a time ------------------------ */
+.compact .hud-left { top: calc(var(--t) + 2.5em); width: 25em; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4em; }
+.compact .hud-centre { display: contents; }
+.compact .hud-left > *, .compact .h-alerts { flex: 0 1 auto; max-width: 100%; }
+.compact .h-orders { padding: 0; }
+.compact .h-orders > h2, .hud.compact .h-orders .h-more { display: none; }
+.compact .h-orders .h-list { margin: 0; gap: 0; }
+.hud.compact .h-goal { background: none; box-shadow: none; min-height: 36px; padding: 0.3em 0.6em; align-items: center; text-align: left; }
+.compact .h-goal .h-text { font-size: 1em; }
+.compact .h-goal .h-count { font-size: 1em; }
+.compact .h-goal .h-box { margin: 0; }
+.compact .h-orders:not(.open) :is(.h-goal:not(.current), .h-hint, .h-track) { display: none; }
+.compact .h-orders:not(.open) .h-box, .compact .h-orders.folded .h-text { display: none; }
+.compact .h-orders:not(.open) .h-flag { display: block; width: 1.2em; height: 1.2em; color: var(--yellow); }
+.compact .h-orders:not(.open) .h-count:empty { display: none; }
+.compact .h-orders:not(.open) .h-goal { display: flex; justify-content: center; gap: 0.45em; }
+.hud.compact .h-orders.folded .h-goal { min-width: 36px; }
+.compact .h-orders.open { background: rgba(20, 26, 14, 0.86); padding: 0.2em 0; }
+/* The clock is something to look up, not to look at. */
+.compact .h-orders .h-well { display: none; }
+.compact .h-orders.open .h-well { display: flex; align-items: center; gap: 0.5em; padding: 0.2em 0.6em 0.4em; color: var(--plastic-300); font-variant-numeric: tabular-nums; }
+
+.compact .h-waves { display: flex; }
+.hud.compact .h-wave, .hud.compact .h-wave.major { min-height: 36px; font-size: 1em; padding: 0 0.5em; gap: 0.35em; border-radius: 0.7em; box-shadow: none; }
+.compact .h-wave b { display: none; }
+.compact .h-wave .h-eta { background: none; padding: 0; font-size: 1.1em; }
+.compact .h-wave.near .h-eta { background: none; color: var(--yellow); }
+.compact .h-waves:empty, .compact .h-alerts:empty, .compact .h-radio:empty { display: none; }
+.compact .h-alerts, .compact .h-radio { flex: 1 0 100%; justify-items: start; }
+.hud.compact .h-alert { min-height: 36px; padding: 0 0.8em; background: rgba(20, 26, 14, 0.8); border-radius: 0.7em; }
+.compact .h-alert small { display: none; }
+
+.compact .h-radio { position: static; width: auto; }
+.compact .h-msg { display: flex; align-items: center; gap: 0.5em; padding: 0.3em 0.7em 0.35em 0.35em; background: var(--glass); border-radius: 0.7em; box-shadow: none; pointer-events: auto; }
+.compact .h-msg b { display: none; }
+.compact .h-msg img { width: 2.3em; height: 2.3em; border-radius: 50%; }
+.compact .h-nobody { width: 1.5em; height: 1.5em; }
+.compact .h-msg p { font-size: 0.97em; line-height: 1.25; }
+.compact .h-tip { padding: 0.45em 2.7em 0.5em 0.7em; border-radius: 0.7em; }
+.compact .h-tip p { font-size: 1em; line-height: 1.28; }
+/* One voice at a time: a tip waits until the radio is silent, both wait for the list. */
+.compact .hud-left:has(.h-msg) .h-tip, .compact .hud-left:has(.h-orders.open) :is(.h-tip, .h-radio, .h-alerts) { display: none; }
+
+/* Lower edge ------------------------------------------------------------------------ */
+.compact .hud-bottom { gap: 0.5em; grid-template: "groups groups side" 1fr "map pick side" auto / auto minmax(0, 1fr) auto; pointer-events: none; }
+.compact .h-mapbox { width: 7em; height: 7em; padding: 0.25em; }
+.compact .h-mapbox canvas { box-shadow: none; border-radius: 0.5em; opacity: 0.9; }
+.compact .h-side { display: grid; grid-area: side; position: relative; justify-items: end; gap: 0.4em; }
+.compact .h-side > * { grid-area: auto; }
+
+/* Buttons */
+.compact .h-tools { display: flex; justify-content: flex-end; }
+.hud.compact :is(.h-tools button, .h-grid button, .h-moar, .h-groups button, [data-tool='drop']) { background: var(--key); box-shadow: inset 0 0 0 1px rgba(223, 233, 191, 0.16); border-radius: 0.8em; }
+.hud.compact :is(.h-tools button, .h-grid button, .h-moar, .h-groups button, [data-tool='drop']):active { background: var(--plastic-500); transform: none; }
+.hud.compact :is(.h-tools button.on, .h-grid button.active, .h-moar.on, .h-groups button.on) { background: var(--yellow); color: var(--ink); }
+.compact .h-card { background: none; padding: 0; width: auto; display: flex; gap: 0.35em; pointer-events: none; }
+.compact .h-card.blank { display: none; }
+.compact .h-grid { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.35em; }
+.hud.compact :is(.h-grid button, .h-moar, .h-tools button) { pointer-events: auto; width: max(4em, 48px); min-width: 0; height: max(4em, 48px); padding: 0; flex: none; display: grid; justify-items: center; align-content: center; gap: 0.1em; }
+.hud.compact .h-moar[hidden] { display: none; }
+.hud.compact .h-grid button:has(img) { align-content: end; padding-bottom: 0.2em; }
+.compact .h-grid img { width: 3em; height: 3em; margin: 0 0 -0.45em 0.4em; }
+.compact :is(.h-grid .h-glyph, .h-moar .h-ico, .h-tools .h-ico) { width: 1.7em; height: 1.7em; margin: 0; filter: none; }
+.compact :is(.h-grid .h-name, .h-moar span, .h-tools span) { font-size: 0.82em; line-height: 1.05; white-space: normal; text-align: center; max-width: 100%; }
+.compact .h-grid .h-price { font-size: 0.92em; background: none; padding: 0; text-shadow: 0 0 0.25em #000, 0 0 0.15em #000; }
+.hud.compact .h-grid button.off { background: rgba(48, 56, 38, 0.72); }
+
+/* What is picked: a line, not a panel */
+.compact .hud-bottom .h-middle { display: flex; align-items: center; gap: 0.35em; }
+.hud.compact [data-tool='drop'] { pointer-events: auto; flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; }
+.compact [data-tool='drop'] span { display: none; }
+.compact .h-pick { height: auto; min-height: 40px; min-width: 0; width: auto; max-width: 21em; padding: 0.25em 0.6em 0.25em 0.25em; gap: 0.5em; align-items: center; }
+.hud.compact .h-pick.slim { display: none; }
+/* The build tool folds selector lists into :is(), which makes some of them stronger than they look. */
+.compact:is(.aiming, .shopping) .h-middle, .tall.more .h-middle { display: none !important; }
+.hud.compact .h-portrait { width: max(2.8em, 36px); height: max(2.8em, 36px); border-radius: 0.55em; box-shadow: none; }
+.compact :is(.h-stats, .h-role, .pick-group h2, .h-chips, .h-doing) { display: none; }
+.compact .h-doing.warn { display: block; }
+.compact .pick-main { gap: 0.25em; min-width: 6.5em; }
+.compact .pick-main h2 { font-size: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compact :is(.h-hp, .h-work) { height: 0.45em; }
+.compact :is(.h-hp, .h-work) b { display: none; }
+/* Something that takes no orders is there to be read about. */
+.compact .hud-bottom:has(.h-card.blank) .h-pick :is(.h-role, .h-work b, .h-hp b) { display: block; }
+.compact .hud-bottom:has(.h-card.blank) .h-pick .h-hp { height: 1.2em; }
+.compact .hud-bottom:has(.h-card.blank) .h-pick .h-hp b { font-size: 0.9em; }
+.compact .h-pick .h-role { font-size: 0.92em; line-height: 1.2; margin: 0; }
+
+.compact .h-queue { gap: 0.25em; margin: 0; }
+.compact .h-slot { width: 38px; height: 38px; border-radius: 0.5em; }
+.compact .h-slot.empty { display: none; }
+.compact .h-pick:has(.h-slot:not(.empty)) .h-portrait { display: none; }
+.compact .pick-main:has(.h-slot:not(.empty)) { display: grid; grid-template: "name queue" 1fr "hp queue" auto / minmax(0, 1fr) auto; gap: 0.25em 0.5em; padding-left: 0.35em; }
+.compact .pick-main:has(.h-slot:not(.empty)) h2 { grid-area: name; align-self: end; }
+.compact .pick-main:has(.h-slot:not(.empty)) .h-hp { grid-area: hp; }
+.compact .pick-main .h-queue { grid-area: queue; }
+.compact .pick-main:has([data-queue-index='2']) { grid-template: "queue" auto / auto; min-width: 0; padding: 0; }
+.compact .pick-main:has([data-queue-index='2']) :is(h2, .h-hp) { display: none; }
+
+.compact .h-pick:has(.pick-group) { padding: 0.25em; }
+.compact .pick-group { overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
+.compact .h-kinds { flex-wrap: nowrap; gap: 0.25em; }
+.hud.compact .h-kind { width: 40px; height: 40px; flex: none; padding: 0; background: none; box-shadow: none; align-content: center; touch-action: pan-x; }
+.compact .h-kind img { width: 34px; height: 34px; }
+.compact .h-kind span { display: none; }
+.compact .h-kind b { top: 0; right: 0.1em; font-size: 1.1em; }
+.compact .h-mini { height: 0.25em; margin: 0; }
+
+.compact .h-groups { grid-area: groups; }
+.hud.compact .h-groups button { min-width: 38px; height: 36px; padding: 0 0.5em; pointer-events: auto; }
+.hud.compact .h-groups button::before { font-size: 1.2em; }
+.compact .h-groups b { font-size: 0.9em; opacity: 0.75; }
+.compact:is(.aiming, .shopping) .h-groups { display: none; }
+
+/* The drawer */
+.compact .h-drawer { display: flex; gap: 0.35em; }
+.compact.more .h-drawer { display: grid; grid-template-columns: repeat(3, auto); }
+.compact .h-side:has(.h-card:not(.blank)) .h-drawer { position: absolute; right: 0; bottom: calc(100% + 0.4em); width: max-content; }
+.compact.more .h-drawer { padding: 0.45em; background: rgba(20, 26, 14, 0.8); border-radius: 1em; pointer-events: auto; }
+.compact .h-rest { display: none; }
+.compact.more .h-rest { display: contents; }
+.compact.more .h-tools { display: contents; }
+.compact.more .h-veil { display: block; position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+
+/* The structures, alone on the screen */
+.compact.shopping .h-mapbox { display: none; }
+.compact.shopping .hud-bottom { grid-template: "side" auto / 100%; }
+.compact.shopping :is(.h-side, .h-card) { justify-self: stretch; justify-items: center; justify-content: center; }
+.compact.shopping .h-grid { justify-content: center; }
+.compact.shopping .h-drawer { display: none; }
+
+/* What the next tap does */
+.compact.aiming :is(.h-card, .h-drawer) { display: none; }
+.compact.placing .h-mapbox { display: none; }
+.compact.placing .hud-bottom { grid-template: "side" auto / 100%; }
+.compact.placing .h-side { justify-items: center; }
+.compact .h-aim { width: auto; max-width: 100%; padding: 0.35em 0.35em 0.35em 0.9em; gap: 0.5em; background: rgba(20, 26, 14, 0.8); }
+.compact.aiming .h-aim { display: flex; align-items: center; }
+.compact .h-aim > div { flex: 1 1 auto; min-width: 0; max-width: 21em; }
+.compact .h-aim h2 { font-size: 0.95em; }
+.compact .h-aim p { font-size: 0.97em; line-height: 1.2; min-height: 0; }
+.hud.compact .h-aim button { flex: none; height: 44px; padding: 0 1em; font-size: 1em; border-radius: 0.8em; background: var(--key); box-shadow: none; }
+.hud.compact .h-aim.placing button[data-aim='place'] { background: var(--orange); box-shadow: none; }
+.hud.compact .h-aim.placing.bad button[data-aim='place'] { background: #4a5838; }
+
+/* Said once, near the thumbs */
+.compact .h-toast { font-size: 1em; padding: 0.4em 0.9em; border-radius: 0.8em; box-shadow: none; }
+.compact .h-tooltip { left: 50%; right: auto; bottom: auto; top: calc(var(--t) + 3.4em); transform: translateX(-50%); width: min(22em, calc(100% - 1.2em)); padding: 0.5em 0.7em; }
+.compact .h-outcome { top: 22%; }
+.compact .h-outcome strong { font-size: 3em; }
+.compact .h-zone { font-size: 0.9em; padding: 0.1em 0.5em; background: rgba(20, 26, 14, 0.6); }
+
+/* Held upright: the panel lies above the buttons, both beside the map. */
+.tall .hud-left { width: min(26em, calc(100% - var(--l) - var(--r))); }
+.tall .hud-bottom { grid-template: "groups groups" 1fr "map pick" auto "map side" auto / auto minmax(0, 1fr); }
+.tall .hud-bottom .h-middle { justify-content: flex-end; }
+.tall .h-pick { max-width: 100%; }
+.tall .h-side { justify-self: end; max-width: 100%; }
+.hud.tall :is(.h-grid button, .h-moar, .h-tools button) { width: max(3.6em, 44px); }
